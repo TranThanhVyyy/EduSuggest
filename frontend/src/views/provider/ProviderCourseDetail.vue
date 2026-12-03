@@ -46,7 +46,7 @@ async function refreshCourse() {
     }
     timeline.value = mappedReviews.map((review) => ({ action: review.action, detail: review.feedback, createdAt: review.createdAt }))
   } catch (error) {
-    loadError.value = providerErrorMessage(error, 'Không thể tải khóa học từ Backend.')
+    loadError.value = providerErrorMessage(error, 'Không thể tải thông tin khóa học từ hệ thống.')
   }
 }
 
@@ -54,7 +54,6 @@ onMounted(refreshCourse)
 
 const isEditable = computed(() => course.value && [
   PROVIDER_STATUS.draft,
-  PROVIDER_STATUS.rejected,
   PROVIDER_STATUS.changesRequested,
 ].includes(course.value.status))
 const canSubmit = computed(() => isEditable.value && Boolean(course.value?.title && course.value?.categoryId && lessonCount.value))
@@ -64,6 +63,13 @@ function formatDate(value) {
   if (!value) return 'Chưa có dữ liệu'
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? 'Chưa có dữ liệu' : new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+}
+
+function formatPrice(value) {
+  if (value === null || value === undefined || value === '') return 'Chưa đặt giá'
+  const n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) return 'Miễn phí'
+  return `${Math.round(n).toLocaleString('vi-VN')} ₫`
 }
 
 function statusClass(status) {
@@ -79,7 +85,7 @@ async function confirmSubmit() {
   try {
     await submitProviderCourseRecord(courseId)
     await refreshCourse()
-    toastMessage.value = 'Đã gửi khóa học. Trạng thái đã được tải lại từ Backend.'
+    toastMessage.value = 'Đã gửi khóa học và cập nhật trạng thái mới nhất.'
     submitConfirmOpen.value = false
   } catch (error) {
     modalError.value = providerErrorMessage(error, 'Không thể gửi kiểm duyệt.')
@@ -104,7 +110,7 @@ async function confirmSubmit() {
           <p class="text-xs font-semibold uppercase tracking-wide text-muted">{{ course.category || 'Chưa chọn danh mục' }} · {{ course.id }}</p>
           <h2 class="mt-2 text-2xl font-bold tracking-tight text-navy">{{ course.title || 'Khóa học chưa đặt tên' }}</h2>
           <p class="mt-2 max-w-3xl text-sm leading-6 text-muted">{{ course.shortDescription || course.description }}</p>
-          <span class="mt-3 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold" :class="statusClass(course.status)">{{ PROVIDER_STATUS_LABELS[course.status] || course.status }}</span>
+          <span class="mt-3 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold" :class="statusClass(course.status)">{{ PROVIDER_STATUS_LABELS[course.status] || 'Chưa xác định' }}</span>
         </div>
       </div>
       <div class="flex flex-wrap gap-2">
@@ -114,11 +120,12 @@ async function confirmSubmit() {
       </div>
     </section>
 
-    <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      <article class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-xs text-muted">Tạo ngày</p><p class="mt-1 text-sm font-semibold text-navy">{{ formatDate(course.createdAt) }}</p></article>
-      <article class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-xs text-muted">Gửi kiểm duyệt</p><p class="mt-1 text-sm font-semibold text-navy">{{ formatDate(course.submittedAt) }}</p></article>
-      <article class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-xs text-muted">Nội dung</p><p class="mt-1 text-sm font-semibold text-navy">{{ lessonCount }} bài học</p></article>
-      <article class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-xs text-muted">Trạng thái hiển thị</p><p class="mt-1 text-sm font-semibold text-navy">{{ course.status === PROVIDER_STATUS.approved ? (course.visibility ? (course.visibility === 'VISIBLE' ? 'Đang hiển thị' : 'Đã ẩn') : 'Chưa có dữ liệu Backend') : 'Chưa công khai' }}</p></article>
+    <section class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <article class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-xs text-muted">Học phí</p><p class="mt-1 text-sm font-bold text-navy tabular-nums">{{ formatPrice(course.price) }}</p></article>
+      <article class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-xs text-muted">Học viên đã mua</p><p class="mt-1 text-sm font-bold text-teal-dark tabular-nums">{{ (course.buyerCount ?? 0).toLocaleString('vi-VN') }} người</p></article>
+      <article class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-xs text-muted">Nội dung</p><p class="mt-1 text-sm font-semibold text-navy tabular-nums">{{ lessonCount }} bài học</p></article>
+      <article class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-xs text-muted">Trạng thái hiển thị</p><p class="mt-1 text-sm font-semibold text-navy">{{ course.status === PROVIDER_STATUS.approved ? (course.visibility ? (course.visibility === 'VISIBLE' ? 'Đang hiển thị' : 'Đã ẩn') : 'Chưa có dữ liệu') : 'Chưa công khai' }}</p></article>
+      <article class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-xs text-muted">Tạo ngày</p><p class="mt-1 text-sm font-semibold text-navy tabular-nums">{{ formatDate(course.createdAt) }}</p></article>
     </section>
 
     <section class="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.6fr)]">
@@ -152,7 +159,7 @@ async function confirmSubmit() {
 
         <article class="rounded-2xl border border-slate-200 bg-white p-5">
           <div class="flex items-center justify-between gap-3">
-            <div><h3 class="text-lg font-bold text-navy">Tài liệu đính kèm</h3><p class="mt-1 text-xs text-muted">Metadata và URL được tải từ Backend; upload tệp chưa được hỗ trợ.</p></div>
+            <div><h3 class="text-lg font-bold text-navy">Tài liệu đính kèm</h3></div>
             <RouterLink :to="{ name: 'provider-materials', params: { id: course.id } }" class="text-sm font-semibold text-primary hover:underline">Quản lý tài liệu</RouterLink>
           </div>
           <ul v-if="course.materials.length" class="mt-4 divide-y divide-slate-100">
@@ -169,19 +176,19 @@ async function confirmSubmit() {
       <aside class="space-y-5">
         <article class="rounded-2xl border border-slate-200 bg-white p-5">
           <h3 class="font-bold text-navy">Tiến trình kiểm duyệt</h3>
-          <p class="mt-1 text-xs text-muted">Reviewer phụ trách: {{ course.reviewerName || 'Chưa có dữ liệu phân công' }}</p>
+          <p class="mt-1 text-xs text-muted">Chuyên gia phụ trách: {{ course.reviewerName || 'Chưa phân công' }}</p>
           <ol class="mt-4 space-y-4">
             <li v-for="(entry, index) in timeline" :key="`${entry.action}-${index}`" class="flex gap-3">
               <span class="mt-1 size-2.5 shrink-0 rounded-full" :class="index === timeline.length - 1 ? 'bg-primary' : 'bg-slate-300'"></span>
               <div><p class="text-sm font-semibold text-navy">{{ entry.action }}</p><p v-if="entry.detail" class="mt-1 text-xs text-muted">{{ entry.detail }}</p><p class="mt-1 text-xs text-muted">{{ formatDate(entry.createdAt) }}</p></div>
             </li>
           </ol>
-          <p v-if="!timeline.length" class="mt-4 text-sm text-muted">Chưa có dữ liệu lịch sử kiểm duyệt.</p>
+          <p v-if="!timeline.length" class="mt-4 text-sm text-muted">Chưa có lịch sử kiểm duyệt.</p>
         </article>
 
         <article v-if="[PROVIDER_STATUS.rejected, PROVIDER_STATUS.changesRequested].includes(course.status)" class="rounded-2xl border border-slate-200 bg-white p-5">
-          <h3 class="font-bold text-navy">Phản hồi Reviewer</h3>
-          <p class="mt-2 whitespace-pre-line text-sm leading-6 text-muted">{{ course.reviewFeedback || 'Chưa có nhận xét hoặc lý do được lưu trong dữ liệu hiện tại.' }}</p>
+          <h3 class="font-bold text-navy">Phản hồi chuyên gia</h3>
+          <p class="mt-2 whitespace-pre-line text-sm leading-6 text-muted">{{ course.reviewFeedback || 'Chưa có nhận xét cho khóa học này.' }}</p>
           <RouterLink :to="{ name: 'provider-course-feedback', params: { id: course.id } }" class="mt-3 inline-flex text-sm font-semibold text-primary hover:underline">Xem phản hồi</RouterLink>
         </article>
 
@@ -192,7 +199,7 @@ async function confirmSubmit() {
             <RouterLink :to="{ name: 'provider-materials', params: { id: course.id } }" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-navy hover:bg-background">Tài liệu</RouterLink>
             <RouterLink :to="{ name: 'provider-reviews' }" class="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-navy hover:bg-background">Theo dõi kiểm duyệt</RouterLink>
           </div>
-          <p class="mt-3 text-xs leading-5 text-muted">Không có thao tác công khai. Tình trạng hiển thị cần được Backend xác nhận.</p>
+          <p class="mt-3 text-xs leading-5 text-muted">Khóa học chỉ hiển thị công khai sau khi được Chuyên gia phê duyệt và Quản trị viên kích hoạt hiển thị.</p>
         </article>
       </aside>
     </section>
@@ -207,7 +214,7 @@ async function confirmSubmit() {
       @close="submitConfirmOpen = false"
       @confirm="confirmSubmit"
     >
-      <p>Khóa học sẽ được chuyển sang trạng thái chờ kiểm duyệt. Provider không thể tự phê duyệt hoặc công khai nội dung.</p>
+      <p>Khóa học sẽ được chuyển sang trạng thái chờ kiểm duyệt. Nhà phát triển khóa học không thể tự phê duyệt hoặc công khai nội dung.</p>
     </AdminModal>
     <ToastMessage :message="toastMessage" @close="toastMessage = ''" />
   </div>

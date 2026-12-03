@@ -779,19 +779,124 @@ def admin_list_queue_jobs(
     target_type: str | None = None,
     limit: int = 50,
     offset: int = 0,
-) -> list[HangDoiPhanCong]:
+) -> list[dict[str, Any]]:
+    from models import BaiHoc, NhaCungCapKhoaHoc
+
     stmt = select(HangDoiPhanCong)
     if status:
         stmt = stmt.where(HangDoiPhanCong.trangThai == status)
     if target_type:
         stmt = stmt.where(HangDoiPhanCong.loaiDoiTuong == target_type)
-    return list(
+    jobs = list(
         db.scalars(
             stmt.order_by(HangDoiPhanCong.ngayTao.desc(), HangDoiPhanCong.maCongViec.desc())
             .offset(offset)
             .limit(min(limit, 100))
         ).all()
     )
+    if not jobs:
+        return []
+
+    course_ids = list({int(j.maKhoaHoc) for j in jobs if j.maKhoaHoc is not None})
+    material_ids = list({int(j.maTaiLieu) for j in jobs if j.maTaiLieu is not None})
+
+    course_map: dict[int, KhoaHoc] = {}
+    lesson_count_map: dict[int, int] = {}
+    if course_ids:
+        courses = list(
+            db.scalars(
+                select(KhoaHoc)
+                .options(
+                    joinedload(KhoaHoc.danhMuc),
+                    joinedload(KhoaHoc.nhaCungCap).joinedload(NhaCungCapKhoaHoc.nguoiDung),
+                )
+                .where(KhoaHoc.maKhoaHoc.in_(course_ids))
+            )
+            .unique()
+            .all()
+        )
+        course_map = {int(c.maKhoaHoc): c for c in courses}
+        lesson_count_map = {
+            int(cid): int(cnt)
+            for cid, cnt in db.execute(
+                select(BaiHoc.maKhoaHoc, func.count(BaiHoc.maBaiHoc))
+                .where(BaiHoc.maKhoaHoc.in_(course_ids))
+                .group_by(BaiHoc.maKhoaHoc)
+            ).all()
+        }
+
+    material_map: dict[int, TaiLieu] = {}
+    if material_ids:
+        materials = list(
+            db.scalars(
+                select(TaiLieu)
+                .options(
+                    joinedload(TaiLieu.baiHoc)
+                    .joinedload(BaiHoc.khoaHoc)
+                    .joinedload(KhoaHoc.danhMuc)
+                )
+                .where(TaiLieu.maTaiLieu.in_(material_ids))
+            )
+            .unique()
+            .all()
+        )
+        material_map = {int(m.maTaiLieu): m for m in materials}
+
+    out: list[dict[str, Any]] = []
+    for job in jobs:
+        title = None
+        category_name = None
+        provider_name = None
+        lesson_count = None
+        level = None
+        price = None
+
+        if job.maKhoaHoc is not None and int(job.maKhoaHoc) in course_map:
+            c = course_map[int(job.maKhoaHoc)]
+            title = c.tieuDe
+            category_name = c.danhMuc.tenDanhMuc if c.danhMuc else None
+            if c.nhaCungCap and c.nhaCungCap.nguoiDung:
+                provider_name = c.nhaCungCap.nguoiDung.hoTen or c.nhaCungCap.nguoiDung.tenTaiKhoan
+            lesson_count = lesson_count_map.get(int(job.maKhoaHoc), 0)
+            level = c.trinhDo
+            price = float(c.gia) if c.gia is not None else None
+        elif job.maTaiLieu is not None and int(job.maTaiLieu) in material_map:
+            m = material_map[int(job.maTaiLieu)]
+            title = m.tieuDe
+            if m.baiHoc and m.baiHoc.khoaHoc and m.baiHoc.khoaHoc.danhMuc:
+                category_name = m.baiHoc.khoaHoc.danhMuc.tenDanhMuc
+
+        out.append(
+            {
+                "maCongViec": int(job.maCongViec),
+                "loaiDoiTuong": job.loaiDoiTuong,
+                "maKhoaHoc": job.maKhoaHoc,
+                "maTaiLieu": job.maTaiLieu,
+                "tieuDeDoiTuong": title,
+                "tenDanhMuc": category_name,
+                "tenNhaCungCap": provider_name,
+                "soLuongBaiHoc": lesson_count,
+                "trinhDo": level,
+                "gia": price,
+                "soVongKiemDuyet": int(job.soVongKiemDuyet),
+                "loaiSuKien": job.loaiSuKien,
+                "maPhanCongNguon": job.maPhanCongNguon,
+                "khoaChongTrung": job.khoaChongTrung,
+                "trangThai": job.trangThai,
+                "uuTien": int(job.uuTien),
+                "soLanThu": int(job.soLanThu),
+                "soLanThuToiDa": int(job.soLanThuToiDa),
+                "thoiDiemChayTiepTheo": job.thoiDiemChayTiepTheo,
+                "maWorker": job.maWorker,
+                "leaseGeneration": int(job.leaseGeneration),
+                "hanXuLy": job.hanXuLy,
+                "lyDoCho": job.lyDoCho,
+                "loiGanNhat": job.loiGanNhat,
+                "ngayTao": job.ngayTao,
+                "ngayCapNhat": job.ngayCapNhat,
+            }
+        )
+    return out
 
 
 def admin_get_workload_summary(db: Session) -> list[dict[str, Any]]:

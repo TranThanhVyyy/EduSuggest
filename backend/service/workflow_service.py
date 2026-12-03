@@ -196,9 +196,9 @@ def _get_owned_course(
 
 
 def _require_editable_course(course: KhoaHoc) -> None:
-    if course.trangThaiDuyet not in (None, "REJECTED", "NEEDS_REVISION"):
+    if course.trangThaiDuyet not in (None, "DRAFT", "NEEDS_REVISION"):
         raise WorkflowForbiddenError(
-            "Only draft, rejected, or revision-requested courses may be edited."
+            "Chỉ khóa học ở trạng thái bản nháp hoặc yêu cầu chỉnh sửa mới được phép chỉnh sửa."
         )
 
 
@@ -506,15 +506,18 @@ def create_expert_account(
     db: Session, payload: AdminCreateExpertRequest
 ) -> tuple[NguoiDung, ChuyenGia, str]:
     username = payload.tenTaiKhoan
-    email = str(payload.email).strip().lower()
-    for lock_key in sorted((email, f"username:{username}")):
+    email = str(payload.email).strip().lower() if payload.email else None
+    lock_keys = [f"username:{username}"]
+    if email:
+        lock_keys.append(email)
+    for lock_key in sorted(lock_keys):
         db.execute(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
             {"key": lock_key},
         )
     if user_repository.get_by_username(db, username) is not None:
         raise WorkflowConflictError("Tên tài khoản đã tồn tại trong hệ thống.")
-    if user_repository.get_by_email(db, email) is not None:
+    if email and user_repository.get_by_email(db, email) is not None:
         raise WorkflowConflictError("Email đã được sử dụng cho một tài khoản khác.")
 
     expert_role = role_repository.get_by_name(db, "EXPERT")
@@ -700,27 +703,11 @@ def list_expert_candidates(
 def grant_expert_role(
     db: Session, user_id: int, payload: GrantExpertRoleRequest
 ) -> NguoiDung:
-    user = user_repository.get_by_id(db, user_id)
-    expert_role = role_repository.get_by_name(db, "EXPERT")
-    if user is None:
-        raise WorkflowNotFoundError("User was not found.")
-    if expert_role is None:
-        raise WorkflowConflictError("The EXPERT role is not configured.")
-    if _role_name(user) != "USER":
-        raise WorkflowConflictError("Only USER accounts may be assigned the EXPERT role.")
-    if workflow_repository.get_expert_profile(db, user_id) is not None:
-        raise WorkflowConflictError("An expert profile already exists.")
-
-    user.maVaiTro = expert_role.maVaiTro
-    db.add(
-        ChuyenGia(
-            maNguoiDung=user_id,
-            chuyenMon=payload.chuyenMon,
-            tieuSu=payload.tieuSu,
-        )
+    _ = (db, user_id, payload)
+    raise WorkflowForbiddenError(
+        "Chức năng nâng cấp tài khoản học viên thành chuyên gia đã được loại bỏ. "
+        "Vui lòng tạo tài khoản chuyên gia riêng tại mục Quản lý chuyên gia."
     )
-    db.commit()
-    return user_repository.get_by_id(db, user_id) or user
 
 
 def update_admin_user_status(
@@ -884,6 +871,29 @@ def update_expert_profile(
         profile.soNamKinhNghiem = changes["soNamKinhNghiem"]
     if "chuyenMon" in changes:
         profile.chuyenMon = changes["chuyenMon"]
+
+    user_record = user_repository.get_by_id(db, user_id)
+    if user_record is not None:
+        if "hoTen" in changes and changes["hoTen"] is not None:
+            user_record.hoTen = changes["hoTen"]
+        if "soDienThoai" in changes:
+            user_record.soDienThoai = changes["soDienThoai"]
+        if "email" in changes:
+            new_email = changes["email"]
+            if new_email:
+                db.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                    {"key": new_email},
+                )
+                existing_owner = user_repository.get_by_email(db, new_email)
+                if (
+                    existing_owner is not None
+                    and int(existing_owner.maNguoiDung) != int(user_id)
+                ):
+                    raise WorkflowConflictError(
+                        "Email này đã được sử dụng cho một tài khoản khác."
+                    )
+            user_record.email = new_email
 
     specialties_changed = (
         "primarySpecialtyId" in changes or "secondarySpecialtyIds" in changes
@@ -1082,6 +1092,10 @@ def create_provider_course(
         maDanhMuc=payload.maDanhMuc,
         tieuDe=payload.tieuDe,
         moTa=payload.moTa,
+        mucTieu=payload.mucTieu,
+        doiTuong=payload.doiTuong,
+        kienThucTienQuyet=payload.kienThucTienQuyet,
+        ketQuaDatDuoc=payload.ketQuaDatDuoc,
         hinhAnh=payload.hinhAnh,
         gia=payload.gia,
         trinhDo=payload.trinhDo,
@@ -1100,6 +1114,71 @@ def create_provider_course(
 def list_provider_courses(db: Session, user_id: int) -> list[KhoaHoc]:
     _get_provider_profile(db, user_id)
     return workflow_repository.list_owned_courses(db, user_id)
+
+
+def list_provider_courses_enriched(db: Session, user_id: int) -> list[dict]:
+    from models import BaiHoc, DangKyKhoaHoc
+
+    _get_provider_profile(db, user_id)
+    courses = workflow_repository.list_owned_courses(db, user_id)
+    if not courses:
+        return []
+    course_ids = [int(c.maKhoaHoc) for c in courses]
+    lesson_counts = dict(
+        db.execute(
+            select(BaiHoc.maKhoaHoc, func.count(BaiHoc.maBaiHoc))
+            .where(BaiHoc.maKhoaHoc.in_(course_ids))
+            .group_by(BaiHoc.maKhoaHoc)
+        ).all()
+    )
+    buyer_counts = dict(
+        db.execute(
+            select(DangKyKhoaHoc.maKhoaHoc, func.count(func.distinct(DangKyKhoaHoc.maNguoiDung)))
+            .where(
+                DangKyKhoaHoc.maKhoaHoc.in_(course_ids),
+                DangKyKhoaHoc.trangThaiQuyenHoc == "ACTIVE",
+            )
+            .group_by(DangKyKhoaHoc.maKhoaHoc)
+        ).all()
+    )
+    out: list[dict] = []
+    for c in courses:
+        cid = int(c.maKhoaHoc)
+        out.append(
+            {
+                "maKhoaHoc": cid,
+                "maNhaCungCap": c.maNhaCungCap,
+                "maDanhMuc": c.maDanhMuc,
+                "maNguoiDuyet": c.maNguoiDuyet,
+                "tieuDe": c.tieuDe,
+                "moTa": c.moTa,
+                "hinhAnh": c.hinhAnh,
+                "gia": c.gia,
+                "trinhDo": c.trinhDo,
+                "thoiLuong": c.thoiLuong,
+                "trangThaiDuyet": c.trangThaiDuyet,
+                "trangThaiHienThi": c.trangThaiHienThi,
+                "lyDoTuChoi": c.lyDoTuChoi,
+                "ngayDuyet": c.ngayDuyet,
+                "ngayTao": c.ngayTao,
+                "ngayCapNhat": c.ngayCapNhat,
+                "soLuongBaiHoc": int(lesson_counts.get(cid, 0) or 0),
+                "soNguoiMua": int(buyer_counts.get(cid, 0) or 0),
+            }
+        )
+    return out
+
+
+def get_course_active_buyer_count(db: Session, course_id: int) -> int:
+    from models import DangKyKhoaHoc
+
+    cnt = db.scalar(
+        select(func.count(func.distinct(DangKyKhoaHoc.maNguoiDung))).where(
+            DangKyKhoaHoc.maKhoaHoc == course_id,
+            DangKyKhoaHoc.trangThaiQuyenHoc == "ACTIVE",
+        )
+    )
+    return int(cnt or 0)
 
 
 def get_provider_course(db: Session, user_id: int, course_id: int) -> KhoaHoc:
@@ -1266,8 +1345,24 @@ def update_provider_lesson(
     lesson = workflow_repository.get_owned_lesson(db, course, lesson_id)
     if lesson is None:
         raise WorkflowNotFoundError("Lesson was not found in this course.")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    old_video_url = (lesson.duongDanVideo or "").strip()
+    updates = payload.model_dump(exclude_unset=True)
+    for field, value in updates.items():
         setattr(lesson, field, value)
+    if "duongDanVideo" in updates:
+        new_video_url = (lesson.duongDanVideo or "").strip()
+        lesson.loaiNoiDung = "VIDEO" if new_video_url else "TEXT"
+        if new_video_url != old_video_url:
+            if "thoiLuongVideoGiay" not in updates:
+                lesson.thoiLuongVideoGiay = None
+            db.execute(
+                text(
+                    'UPDATE "LichSuHocTap" '
+                    'SET "viTriXemCuoiGiay" = NULL, "viTriXaNhatGiay" = NULL '
+                    'WHERE "maBaiHoc" = :lesson_id'
+                ),
+                {"lesson_id": lesson_id},
+            )
     course.ngayCapNhat = _now()
     db.commit()
     return lesson
@@ -1404,19 +1499,224 @@ def list_admin_courses(db: Session) -> list[KhoaHoc]:
     return workflow_repository.list_all_courses(db)
 
 
+def list_admin_courses_enriched(db: Session) -> list[dict]:
+    from models import BaiHoc, HangDoiPhanCong, PhanCongKiemDuyet
+    from sqlalchemy.orm import joinedload
+
+    courses = list(
+        db.scalars(
+            select(KhoaHoc)
+            .options(
+                joinedload(KhoaHoc.danhMuc),
+                joinedload(KhoaHoc.nhaCungCap).joinedload(NhaCungCapKhoaHoc.nguoiDung),
+            )
+            .order_by(KhoaHoc.maKhoaHoc.desc())
+        )
+        .unique()
+        .all()
+    )
+    if not courses:
+        return []
+
+    course_ids = [int(c.maKhoaHoc) for c in courses]
+    lesson_counts = dict(
+        db.execute(
+            select(BaiHoc.maKhoaHoc, func.count(BaiHoc.maBaiHoc))
+            .where(BaiHoc.maKhoaHoc.in_(course_ids))
+            .group_by(BaiHoc.maKhoaHoc)
+        ).all()
+    )
+
+    active_assignments = list(
+        db.scalars(
+            select(PhanCongKiemDuyet)
+            .options(joinedload(PhanCongKiemDuyet.chuyenGia).joinedload(ChuyenGia.nguoiDung))
+            .where(
+                PhanCongKiemDuyet.maKhoaHoc.in_(course_ids),
+                PhanCongKiemDuyet.trangThai.in_(("ASSIGNED", "ACCEPTED", "IN_PROGRESS")),
+            )
+            .order_by(PhanCongKiemDuyet.maPhanCong.desc())
+        )
+        .unique()
+        .all()
+    )
+    active_by_course: dict[int, PhanCongKiemDuyet] = {}
+    for pc in active_assignments:
+        if pc.maKhoaHoc is not None and int(pc.maKhoaHoc) not in active_by_course:
+            active_by_course[int(pc.maKhoaHoc)] = pc
+
+    queue_jobs = list(
+        db.scalars(
+            select(HangDoiPhanCong)
+            .where(
+                HangDoiPhanCong.loaiDoiTuong == "COURSE",
+                HangDoiPhanCong.maKhoaHoc.in_(course_ids),
+            )
+            .order_by(HangDoiPhanCong.maCongViec.desc())
+        ).all()
+    )
+    latest_job_by_course: dict[int, HangDoiPhanCong] = {}
+    for job in queue_jobs:
+        if job.maKhoaHoc is not None and int(job.maKhoaHoc) not in latest_job_by_course:
+            latest_job_by_course[int(job.maKhoaHoc)] = job
+
+    enriched: list[dict] = []
+    for c in courses:
+        cid = int(c.maKhoaHoc)
+        provider_name = None
+        if c.nhaCungCap and c.nhaCungCap.nguoiDung:
+            provider_name = c.nhaCungCap.nguoiDung.hoTen or c.nhaCungCap.nguoiDung.tenTaiKhoan
+        pc = active_by_course.get(cid)
+        job = latest_job_by_course.get(cid)
+        assigned_expert = None
+        assigned_status = None
+        if pc is not None:
+            assigned_status = pc.trangThai
+            if pc.chuyenGia and pc.chuyenGia.nguoiDung:
+                assigned_expert = pc.chuyenGia.nguoiDung.hoTen or pc.chuyenGia.nguoiDung.tenTaiKhoan
+        unassigned_reason = None
+        if c.trangThaiDuyet == "PENDING" and pc is None:
+            if job is not None:
+                unassigned_reason = job.lyDoCho or job.loiGanNhat
+            elif int(c.soVongKiemDuyetHienTai or 0) == 0:
+                unassigned_reason = "Chưa ghi nhận lần gửi kiểm duyệt hợp lệ từ nhà phát triển khóa học."
+            else:
+                unassigned_reason = (
+                    "Đang ở trạng thái chờ duyệt nhưng thiếu lệnh phân công; "
+                    "cần kiểm tra lịch sử gửi trước khi khôi phục."
+                )
+        enriched.append(
+            {
+                "maKhoaHoc": cid,
+                "maNhaCungCap": c.maNhaCungCap,
+                "maDanhMuc": c.maDanhMuc,
+                "maNguoiDuyet": c.maNguoiDuyet,
+                "tieuDe": c.tieuDe,
+                "moTa": c.moTa,
+                "hinhAnh": c.hinhAnh,
+                "gia": c.gia,
+                "trinhDo": c.trinhDo,
+                "thoiLuong": c.thoiLuong,
+                "trangThaiDuyet": c.trangThaiDuyet,
+                "trangThaiHienThi": c.trangThaiHienThi,
+                "lyDoTuChoi": c.lyDoTuChoi,
+                "ngayDuyet": c.ngayDuyet,
+                "ngayTao": c.ngayTao,
+                "ngayCapNhat": c.ngayCapNhat,
+                "soVongKiemDuyetHienTai": int(c.soVongKiemDuyetHienTai or 0),
+                "tenDanhMuc": c.danhMuc.tenDanhMuc if c.danhMuc else None,
+                "tenNhaCungCap": provider_name,
+                "soLuongBaiHoc": int(lesson_counts.get(cid, 0) or 0),
+                "chuyenGiaPhanCong": assigned_expert,
+                "trangThaiPhanCong": assigned_status,
+                "lyDoChuaPhanCong": unassigned_reason,
+                "trangThaiHangDoi": job.trangThai if job else None,
+                "ngayTaoHangDoi": job.ngayTao if job else None,
+                "thoiDiemChayTiepTheoHangDoi": (
+                    job.thoiDiemChayTiepTheo if job else None
+                ),
+            }
+        )
+    return enriched
+
+
+def get_admin_course_detail(db: Session, course_id: int) -> dict:
+    from models import BaiHoc, HangDoiPhanCong, PhanCongKiemDuyet
+    from sqlalchemy.orm import joinedload, selectinload
+
+    course = db.scalars(
+        select(KhoaHoc)
+        .options(
+            joinedload(KhoaHoc.danhMuc),
+            joinedload(KhoaHoc.nhaCungCap).joinedload(NhaCungCapKhoaHoc.nguoiDung),
+            selectinload(KhoaHoc.baiHocs).selectinload(BaiHoc.taiLieus),
+        )
+        .where(KhoaHoc.maKhoaHoc == course_id)
+    ).unique().first()
+    if course is None:
+        raise WorkflowNotFoundError("Không tìm thấy khóa học.")
+
+    reviews = list(
+        db.scalars(
+            select(DanhGiaChuyenGia)
+            .options(joinedload(DanhGiaChuyenGia.chuyenGia).joinedload(ChuyenGia.nguoiDung))
+            .where(DanhGiaChuyenGia.maKhoaHoc == course_id)
+            .order_by(DanhGiaChuyenGia.maDanhGia.desc())
+        )
+        .unique()
+        .all()
+    )
+    assignments = list(
+        db.scalars(
+            select(PhanCongKiemDuyet)
+            .options(joinedload(PhanCongKiemDuyet.chuyenGia).joinedload(ChuyenGia.nguoiDung))
+            .where(PhanCongKiemDuyet.maKhoaHoc == course_id)
+            .order_by(PhanCongKiemDuyet.maPhanCong.desc())
+        )
+        .unique()
+        .all()
+    )
+    latest_job = db.scalars(
+        select(HangDoiPhanCong)
+        .where(
+            HangDoiPhanCong.loaiDoiTuong == "COURSE",
+            HangDoiPhanCong.maKhoaHoc == course_id,
+        )
+        .order_by(HangDoiPhanCong.maCongViec.desc())
+        .limit(1)
+    ).first()
+
+    active_pc = next(
+        (pc for pc in assignments if pc.trangThai in ("ASSIGNED", "ACCEPTED", "IN_PROGRESS")),
+        None,
+    )
+    assigned_expert = None
+    assigned_status = None
+    if active_pc is not None:
+        assigned_status = active_pc.trangThai
+        if active_pc.chuyenGia and active_pc.chuyenGia.nguoiDung:
+            assigned_expert = active_pc.chuyenGia.nguoiDung.hoTen or active_pc.chuyenGia.nguoiDung.tenTaiKhoan
+
+    unassigned_reason = None
+    if course.trangThaiDuyet == "PENDING" and active_pc is None:
+        if latest_job is not None:
+            unassigned_reason = latest_job.lyDoCho or latest_job.loiGanNhat
+        elif int(course.soVongKiemDuyetHienTai or 0) == 0:
+            unassigned_reason = "Khóa học chờ duyệt trước khi bật hàng đợi tự động (chưa có lệnh phân công)"
+        else:
+            unassigned_reason = "Chưa có lệnh trong hàng đợi phân công tự động"
+
+    return {
+        "course": course,
+        "tenDanhMuc": course.danhMuc.tenDanhMuc if course.danhMuc else None,
+        "chuyenGiaPhanCong": assigned_expert,
+        "trangThaiPhanCong": assigned_status,
+        "lyDoChuaPhanCong": unassigned_reason,
+        "trangThaiHangDoi": latest_job.trangThai if latest_job else None,
+        "reviews": reviews,
+        "assignments": assignments,
+    }
+
+
 def set_course_visibility(
     db: Session, course_id: int, visibility: str
 ) -> KhoaHoc:
     course = workflow_repository.get_course_for_update(db, course_id)
     if course is None:
-        raise WorkflowNotFoundError("Course was not found.")
+        raise WorkflowNotFoundError("Không tìm thấy khóa học.")
     if course.trangThaiDuyet != "APPROVED":
         raise WorkflowForbiddenError(
-            "Only EXPERT-approved courses may change visibility."
+            "Chỉ khóa học đã được chuyên gia phê duyệt mới có thể thay đổi trạng thái hiển thị."
         )
     course.trangThaiHienThi = visibility
     course.ngayCapNhat = _now()
     db.commit()
+    try:
+        from service import recommendation_service
+
+        recommendation_service.invalidate_recommendation_cache()
+    except Exception:
+        pass
     return course
 
 
@@ -1657,25 +1957,215 @@ def list_user_enrollments(db: Session, user_id: int) -> list[DangKyKhoaHoc]:
     return workflow_repository.list_enrollments(db, user_id)
 
 
-def get_user_learning_course(db: Session, user_id: int, course_id: int) -> tuple[KhoaHoc, set[int]]:
-    course = get_user_course(db, course_id)
-    if workflow_repository.get_enrollment(db, user_id, course_id) is None:
-        raise WorkflowForbiddenError("Enroll in this course before accessing its lessons.")
-    histories = workflow_repository.list_learning_history(db, user_id)
-    completed = {
-        item.maBaiHoc for item in histories
-        if item.maKhoaHoc == course_id and item.tienDo == "COMPLETED" and item.maBaiHoc is not None
+def _is_history_completed(item: LichSuHocTap | None) -> bool:
+    if item is None:
+        return False
+    return bool(getattr(item, "daHoanThanh", False)) or (item.tienDo in ("COMPLETED", "100.0"))
+
+
+def compute_lesson_progress_snapshot(
+    lesson: BaiHoc,
+    history: LichSuHocTap | None,
+) -> dict:
+    completed = _is_history_completed(history)
+    last_pos = history.viTriXemCuoiGiay if history is not None else None
+    max_pos = history.viTriXaNhatGiay if history is not None else None
+    video_dur = lesson.thoiLuongVideoGiay
+
+    video_pct: float | None = None
+    if video_dur is not None and video_dur > 0 and max_pos is not None:
+        video_pct = round(min(100.0, (max_pos / video_dur) * 100.0), 2)
+
+    if completed:
+        status_code = "COMPLETED"
+    elif (
+        bool(getattr(lesson, "yeuCauKiemTra", False))
+        and video_pct is not None
+        and video_pct >= 100.0
+    ):
+        status_code = "PENDING_QUIZ"
+    elif history is not None and (
+        (last_pos is not None and last_pos > 0)
+        or (max_pos is not None and max_pos > 0)
+        or (history.tienDo is not None and history.tienDo != "")
+    ):
+        status_code = "IN_PROGRESS"
+    else:
+        status_code = "NOT_STARTED"
+
+    return {
+        "daHoanThanh": completed,
+        "viTriXemCuoiGiay": last_pos,
+        "viTriXaNhatGiay": max_pos,
+        "phanTramVideo": video_pct,
+        "trangThaiHoc": status_code,
+        "thoiDiemHoanThanh": history.thoiDiemHoanThanh if history is not None else None,
+        "ngayCapNhat": (history.ngayCapNhat or history.ngayTao) if history is not None else None,
     }
-    return course, completed
+
+
+def _require_active_enrollment(
+    db: Session, user_id: int, course_id: int, *, for_update: bool = False
+) -> DangKyKhoaHoc:
+    enrollment = workflow_repository.get_enrollment(
+        db, user_id, course_id, for_update=for_update
+    )
+    if enrollment is None or getattr(enrollment, "trangThaiQuyenHoc", "ACTIVE") != "ACTIVE":
+        raise WorkflowForbiddenError(
+            "Bạn cần có quyền học đang hoạt động cho khóa học này."
+        )
+    return enrollment
+
+
+def _recalculate_enrollment_progress(
+    db: Session,
+    enrollment: DangKyKhoaHoc,
+    course: KhoaHoc,
+    user_id: int,
+    now: datetime,
+) -> tuple[int, int, Decimal]:
+    histories = workflow_repository.list_learning_history(db, user_id)
+    lesson_ids = {lesson.maBaiHoc for lesson in course.baiHocs}
+    completed_ids = {
+        item.maBaiHoc
+        for item in histories
+        if item.maKhoaHoc == course.maKhoaHoc
+        and item.maBaiHoc in lesson_ids
+        and _is_history_completed(item)
+    }
+    total = len(lesson_ids)
+    percentage = Decimal(str(round((len(completed_ids) / total) * 100, 2))) if total else Decimal("0")
+    enrollment.tienDo = percentage
+    enrollment.ngayHoanThanh = now if total and percentage >= 100 else None
+    return total, len(completed_ids), percentage
+
+
+def get_user_learning_course(
+    db: Session, user_id: int, course_id: int
+) -> tuple[KhoaHoc, dict[int, LichSuHocTap]]:
+    course = get_user_course(db, course_id)
+    _require_active_enrollment(db, user_id, course_id)
+    histories = workflow_repository.list_learning_history(db, user_id)
+    by_lesson = {
+        item.maBaiHoc: item
+        for item in histories
+        if item.maKhoaHoc == course_id and item.maBaiHoc is not None
+    }
+    return course, by_lesson
+
+
+def update_user_lesson_progress(
+    db: Session,
+    user_id: int,
+    course_id: int,
+    lesson_id: int,
+    *,
+    vi_tri_xem_cuoi_giay: int,
+    thoi_luong_video_giay: int | None = None,
+    client_timestamp_ms: int | None = None,
+    da_ket_thuc_video: bool = False,
+) -> dict:
+    course = get_user_course(db, course_id, for_update=True)
+    enrollment = _require_active_enrollment(db, user_id, course_id, for_update=True)
+    lesson = workflow_repository.get_owned_lesson(db, course, lesson_id)
+    if lesson is None:
+        raise WorkflowNotFoundError("Không tìm thấy bài học trong khóa học này.")
+    if vi_tri_xem_cuoi_giay < 0:
+        raise WorkflowConflictError("Vị trí xem video không được âm.")
+
+    now = _now()
+    # Authoritative video duration comes strictly from verified BaiHoc.thoiLuongVideoGiay.
+    # NEVER allow learner progress requests to mutate shared lesson metadata.
+    effective_duration = (
+        int(lesson.thoiLuongVideoGiay)
+        if lesson.thoiLuongVideoGiay is not None and int(lesson.thoiLuongVideoGiay) > 0
+        else None
+    )
+    clamped_pos = int(vi_tri_xem_cuoi_giay)
+    if effective_duration is not None:
+        if da_ket_thuc_video:
+            clamped_pos = effective_duration
+        else:
+            clamped_pos = min(clamped_pos, effective_duration)
+
+    history = workflow_repository.get_lesson_history(
+        db, user_id, course_id, lesson_id, for_update=True
+    )
+    if history is None:
+        history = LichSuHocTap(
+            maNguoiDung=user_id,
+            maKhoaHoc=course_id,
+            maBaiHoc=lesson_id,
+            tienDo="IN_PROGRESS",
+            viTriXemCuoiGiay=clamped_pos,
+            viTriXaNhatGiay=clamped_pos,
+            daHoanThanh=False,
+            ngayTao=now,
+            ngayCapNhat=now,
+        )
+        db.add(history)
+        db.flush()
+    else:
+        # Clock-skew-safe out-of-order guard:
+        # Only treat clientTimestampMs as stale if it is reasonably close to server UTC (<= 60s skew)
+        # AND older than stored ngayCapNhat by > 1s. Never break learners whose device clock is skewed.
+        is_stale = False
+        if client_timestamp_ms is not None and history.ngayCapNhat is not None:
+            now_ms = int(now.replace(tzinfo=UTC).timestamp() * 1000)
+            stored_dt = history.ngayCapNhat
+            if stored_dt.tzinfo is None:
+                stored_dt = stored_dt.replace(tzinfo=UTC)
+            stored_ms = int(stored_dt.timestamp() * 1000)
+            if abs(client_timestamp_ms - now_ms) <= 60_000 and client_timestamp_ms < stored_ms - 1000:
+                is_stale = True
+        if not is_stale:
+            history.viTriXemCuoiGiay = clamped_pos
+            history.ngayCapNhat = now
+        prev_max = history.viTriXaNhatGiay if history.viTriXaNhatGiay is not None else 0
+        if effective_duration is not None:
+            prev_max = min(prev_max, effective_duration)
+        history.viTriXaNhatGiay = max(prev_max, clamped_pos)
+
+    # Check video completion condition (NEVER auto-complete if quiz is required!)
+    video_reached_end = da_ket_thuc_video or (
+        effective_duration is not None
+        and effective_duration > 0
+        and history.viTriXaNhatGiay is not None
+        and history.viTriXaNhatGiay >= effective_duration
+    )
+    if video_reached_end and not bool(getattr(lesson, "yeuCauKiemTra", False)):
+        if not _is_history_completed(history):
+            history.daHoanThanh = True
+            history.tienDo = "COMPLETED"
+            history.thoiDiemHoanThanh = now
+            history.ngayCapNhat = now
+
+    total, completed_cnt, course_pct = _recalculate_enrollment_progress(
+        db, enrollment, course, user_id, now
+    )
+    db.commit()
+    snap = compute_lesson_progress_snapshot(lesson, history)
+    return {
+        "maKhoaHoc": int(course_id),
+        "maBaiHoc": int(lesson_id),
+        "thoiLuongVideoGiay": effective_duration,
+        **snap,
+        "tongBaiHoc": total,
+        "baiHocHoanThanh": completed_cnt,
+        "tienDoKhoaHoc": course_pct,
+    }
 
 
 def complete_user_lesson(db: Session, user_id: int, course_id: int, lesson_id: int) -> tuple[KhoaHoc, set[int]]:
     course = get_user_course(db, course_id, for_update=True)
-    if workflow_repository.get_enrollment(db, user_id, course_id, for_update=True) is None:
-        raise WorkflowForbiddenError("Enroll in this course before updating lesson progress.")
+    enrollment = _require_active_enrollment(db, user_id, course_id, for_update=True)
     lesson = workflow_repository.get_owned_lesson(db, course, lesson_id)
     if lesson is None:
         raise WorkflowNotFoundError("Lesson was not found in this course.")
+    if bool(getattr(lesson, "yeuCauKiemTra", False)):
+        raise WorkflowForbiddenError(
+            "Bài học này yêu cầu vượt qua bài kiểm tra bắt buộc để hoàn thành."
+        )
     history = workflow_repository.get_lesson_history(db, user_id, course_id, lesson_id, for_update=True)
     now = _now()
     if history is None:
@@ -1684,44 +2174,46 @@ def complete_user_lesson(db: Session, user_id: int, course_id: int, lesson_id: i
             maKhoaHoc=course_id,
             maBaiHoc=lesson_id,
             tienDo="COMPLETED",
+            daHoanThanh=True,
+            thoiDiemHoanThanh=now,
             ngayTao=now,
+            ngayCapNhat=now,
         )
         db.add(history)
-    elif history.tienDo != "COMPLETED":
+        db.flush()
+    elif not _is_history_completed(history):
         history.tienDo = "COMPLETED"
-        history.ngayTao = now
-    enrollment = workflow_repository.get_enrollment(db, user_id, course_id, for_update=True)
-    completed = {
-        item.maBaiHoc for item in workflow_repository.list_learning_history(db, user_id)
-        if item.maKhoaHoc == course_id and item.tienDo == "COMPLETED" and item.maBaiHoc is not None
-    }
-    completed.add(lesson_id)
-    total = len(course.baiHocs)
-    percentage = round((len(completed & {item.maBaiHoc for item in course.baiHocs}) / total) * 100, 2) if total else 0
-    enrollment.tienDo = percentage
-    enrollment.ngayHoanThanh = now if total and percentage >= 100 else None
+        history.daHoanThanh = True
+        history.thoiDiemHoanThanh = history.thoiDiemHoanThanh or now
+        history.ngayCapNhat = now
+    _recalculate_enrollment_progress(db, enrollment, course, user_id, now)
     try:
         db.commit()
     except Exception:
         db.rollback()
         raise
+    completed = {
+        item.maBaiHoc
+        for item in workflow_repository.list_learning_history(db, user_id)
+        if item.maKhoaHoc == course_id and _is_history_completed(item) and item.maBaiHoc is not None
+    }
     return course, completed
 
 
 def get_user_progress(db: Session, user_id: int, course_id: int):
     course = get_user_course(db, course_id)
-    if workflow_repository.get_enrollment(db, user_id, course_id) is None:
-        raise WorkflowForbiddenError("Enroll in this course before viewing its progress.")
+    _require_active_enrollment(db, user_id, course_id)
     history = workflow_repository.list_learning_history(db, user_id)
     relevant = [item for item in history if item.maKhoaHoc == course_id]
     lesson_ids = {lesson.maBaiHoc for lesson in course.baiHocs}
     completed = {
-        item.maBaiHoc for item in relevant
-        if item.tienDo == "COMPLETED" and item.maBaiHoc in lesson_ids
+        item.maBaiHoc
+        for item in relevant
+        if _is_history_completed(item) and item.maBaiHoc in lesson_ids
     }
     total = len(lesson_ids)
     percentage = round((len(completed) / total) * 100, 2) if total else 0
-    latest = max((item.ngayTao for item in relevant if item.ngayTao), default=None)
+    latest = max((item.ngayCapNhat or item.ngayTao for item in relevant if (item.ngayCapNhat or item.ngayTao)), default=None)
     return total, len(completed), percentage, latest
 
 
@@ -1810,9 +2302,9 @@ def update_provider_material_by_id(
     if material is None:
         raise WorkflowNotFoundError("Material was not found for this provider.")
 
-    if material.trangThaiDuyet not in {"DRAFT", "REJECTED", "NEEDS_REVISION"}:
+    if material.trangThaiDuyet not in {"DRAFT", "NEEDS_REVISION"}:
         raise WorkflowConflictError(
-            "Only draft, rejected, or needs-revision materials can be edited."
+            "Chỉ tài liệu ở trạng thái bản nháp hoặc yêu cầu chỉnh sửa mới được phép chỉnh sửa."
         )
 
     allowed_fields = {
@@ -1888,9 +2380,9 @@ def delete_provider_material_by_id(
     )
     if material is None:
         raise WorkflowNotFoundError("Material was not found for this provider.")
-    if material.trangThaiDuyet not in {"DRAFT", "REJECTED", "NEEDS_REVISION"}:
+    if material.trangThaiDuyet not in {"DRAFT", "NEEDS_REVISION"}:
         raise WorkflowConflictError(
-            "Only draft, rejected, or needs-revision materials can be deleted."
+            "Chỉ tài liệu ở trạng thái bản nháp hoặc yêu cầu chỉnh sửa mới được phép xóa."
         )
 
     has_review = bool(material.danhGiaChuyenGias) or (
@@ -1919,9 +2411,9 @@ def submit_provider_material(
     )
     if material is None:
         raise WorkflowNotFoundError("Material was not found for this provider.")
-    if material.trangThaiDuyet not in {"DRAFT", "REJECTED", "NEEDS_REVISION"}:
+    if material.trangThaiDuyet not in {"DRAFT", "NEEDS_REVISION"}:
         raise WorkflowConflictError(
-            "Only draft, rejected, or needs-revision materials can be submitted."
+            "Chỉ tài liệu ở trạng thái bản nháp hoặc yêu cầu chỉnh sửa mới được phép gửi kiểm duyệt."
         )
     if not material.tieuDe or not material.duongDanTep:
         raise WorkflowConflictError("Title and file path are required for submission.")

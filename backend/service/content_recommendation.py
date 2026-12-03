@@ -14,8 +14,76 @@ from decimal import Decimal
 _TAG_RE = re.compile(r"<[^>]+>")
 _URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 _TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_TOKEN_V2_RE = re.compile(r"[^\W]+", re.UNICODE)
 _STOP_WORDS = frozenset(
     ["a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "in", "into", "is", "it", "of", "on", "or", "that", "the", "this", "to", "was", "with", "va", "và", "la", "là", "cua", "của", "cho", "trong", "các", "cac", "nhung", "những", "voi", "với", "duoc", "được", "co", "có", "mot", "một", "nhieu", "nhiều", "tren", "trên", "duoi", "dưới", "ve", "về", "tai", "tại", "khi", "den", "đến", "theo", "nhu", "như", "da", "đã", "dang", "đang", "se", "sẽ", "can", "cần", "hoc", "học", "khoa", "khóa", "bai", "bài", "mon", "môn", "noi", "nội", "dung", "co", "cơ", "ban", "bản", "nguoi", "người", "dung", "dùng", "he", "hệ", "thong", "thống"]
+)
+_TECH_REPLACEMENTS_V2: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?i)\bc\+\+(?![a-z0-9])"), " tech_cpp "),
+    (re.compile(r"(?i)\bc#(?![a-z0-9])"), " tech_csharp "),
+    (re.compile(r"(?i)\basp\.net\b"), " tech_aspnet tech_dotnet "),
+    (re.compile(r"(?i)(?<![a-z0-9])\.net\b"), " tech_dotnet "),
+    (re.compile(r"(?i)\bnode\.?js\b"), " tech_nodejs "),
+    (re.compile(r"(?i)\bnext\.?js\b"), " tech_nextjs tech_react "),
+    (re.compile(r"(?i)\bvue\.?js\b|\bvue\s*3\b"), " tech_vuejs "),
+    (re.compile(r"(?i)\breact\s+native\b"), " tech_reactnative tech_mobile "),
+    (re.compile(r"(?i)\breact\.?js\b|\breact\b"), " tech_react "),
+    (re.compile(r"(?i)\bui\s*/\s*ux\b|\bux\s*/\s*ui\b|\buiux\b"), " tech_uiux "),
+    (re.compile(r"(?i)\bci\s*/\s*cd\b|\bcicd\b"), " tech_cicd tech_devops "),
+    (re.compile(r"(?i)\brest(?:ful)?\s*api\b"), " tech_restapi "),
+    (re.compile(r"(?i)\bgraphql\b"), " tech_graphql "),
+    (re.compile(r"(?i)\btypescript\b"), " tech_typescript "),
+    (re.compile(r"(?i)\bjavascript\b|\bjs\b"), " tech_javascript "),
+    (re.compile(r"(?i)\bhtml5?\b"), " tech_html "),
+    (re.compile(r"(?i)\bcss3?\b"), " tech_css "),
+    (re.compile(r"(?i)\btailwind(?:\s*css)?\b"), " tech_tailwind tech_css "),
+    (re.compile(r"(?i)\bpostgresql\b|\bpostgres\b"), " tech_postgresql tech_sql "),
+    (re.compile(r"(?i)\bmysql\b"), " tech_mysql tech_sql "),
+    (re.compile(r"(?i)\bnosql\b"), " tech_nosql "),
+    (re.compile(r"(?i)\bsql\b"), " tech_sql "),
+    (re.compile(r"(?i)\bfastapi\b"), " tech_fastapi tech_python "),
+    (re.compile(r"(?i)\bdjango\b"), " tech_django tech_python "),
+    (re.compile(r"(?i)\bspring\s*boot\b"), " tech_springboot tech_java "),
+    (re.compile(r"(?i)\bmachine\s+learning\b|\bmáy\s+học\b"), " tech_ml "),
+    (re.compile(r"(?i)\bdeep\s+learning\b|\bhọc\s+sâu\b"), " tech_dl tech_ml "),
+    (re.compile(r"(?i)\bcomputer\s+vision\b|\bthị\s+giác\s+máy\s+tính\b"), " tech_cv tech_dl "),
+    (re.compile(r"(?i)\bgenerative\s+ai\b|\bgen\s*ai\b|\bllm\b"), " tech_genai tech_nlp "),
+    (re.compile(r"(?i)\bnlp\b|\bxử\s+lý\s+ngôn\s+ngữ\s+tự\s+nhiên\b"), " tech_nlp "),
+    (re.compile(r"(?i)\bkubernetes\b|\bk8s\b"), " tech_kubernetes tech_devops "),
+    (re.compile(r"(?i)\bdocker\b"), " tech_docker tech_devops "),
+    (re.compile(r"(?i)\bterraform\b"), " tech_terraform tech_devops "),
+    (re.compile(r"(?i)\baws\b"), " tech_aws tech_cloud "),
+    (re.compile(r"(?i)\bazure\b"), " tech_azure tech_cloud "),
+    (re.compile(r"(?i)\bgcp\b|\bgoogle\s+cloud\b"), " tech_gcp tech_cloud "),
+    (re.compile(r"(?i)\bflutter\b"), " tech_flutter tech_mobile "),
+    (re.compile(r"(?i)\bswift(?:ui)?\b|\bios\b"), " tech_ios tech_mobile "),
+    (re.compile(r"(?i)\bkotlin\b|\bandroid\b"), " tech_android tech_mobile "),
+    (re.compile(r"(?i)\bfigma\b"), " tech_figma tech_uiux "),
+    (re.compile(r"(?i)\bpower\s*bi\b"), " tech_powerbi tech_analytics "),
+    (re.compile(r"(?i)\btableau\b"), " tech_tableau tech_analytics "),
+    (re.compile(r"(?i)\bpandas\b"), " tech_pandas tech_python "),
+    (re.compile(r"(?i)\bpytorch\b|\btensorflow\b"), " tech_dl tech_python "),
+    (re.compile(r"(?i)\bspring\b"), " tech_java "),
+)
+_STOP_WORDS_V2 = frozenset(
+    _STOP_WORDS
+    | {
+        "mục", "tiêu", "tập", "cốt", "lõi", "động", "dụng", "cấu", "hình", "khai",
+        "lý", "trình", "ứng", "phân", "tự", "lập", "toàn", "ưu", "tích", "thực",
+        "thiết", "tối", "chuẩn", "kết", "kế", "khởi", "quy", "hiệu", "xây", "dựng",
+        "tổng", "quan", "giới", "thiệu", "hướng", "dẫn", "kiến", "thức", "kỹ", "năng",
+        "tài", "ví", "dụ", "chương", "phần", "phương", "pháp", "nền", "tảng", "diện",
+        "chuyên", "sâu", "căn", "nâng", "cao", "tế", "hiện", "đại", "phát", "triển",
+        "quản", "công", "cụ", "dự", "án", "hành", "chính", "đầu", "cuối", "bước",
+        "qua", "sau", "trước", "cùng", "giúp", "bạn", "viên", "nắm", "vững", "hiểu",
+        "rõ", "áp", "vào", "làm", "việc", "ngoài", "từ", "bằng", "cách", "thông",
+        "số", "khác", "nhau", "tạo", "ra", "sử", "dành", "mới", "bắt", "chất",
+        "lượng", "đảm", "bảo", "tính", "hoạt", "chạy", "kiểm", "tra", "mô", "phỏng",
+        "thử", "nghiệm", "đánh", "giá", "báo", "cáo", "nguyên",
+        "course", "lesson", "module", "guide", "tutorial", "introduction", "overview",
+        "practical", "project", "modern", "complete", "basic", "advanced", "using",
+        "build", "learn", "master", "fundamentals", "hands", "step",
+    }
 )
 _FIELD_WEIGHTS = {
     "title": 0.40,
@@ -24,6 +92,31 @@ _FIELD_WEIGHTS = {
     "lessons": 0.15,
     "materials": 0.05,
 }
+_FIELD_WEIGHTS_V2_COURSE = {
+    "title": 0.45,
+    "category": 0.25,
+    "description": 0.20,
+    "lessons": 0.08,
+    "materials": 0.02,
+}
+_FIELD_WEIGHTS_V2_MATERIAL = {
+    "title": 0.45,
+    "category": 0.28,
+    "description": 0.17,
+    "lessons": 0.05,
+    "materials": 0.05,
+}
+_BIGRAM_WEIGHT_V2 = 0.65
+_MAX_DF_RATIO_V2 = 0.65
+
+
+def get_active_engine_version() -> str:
+    try:
+        from config.config import get_settings
+        ver = (get_settings().recommendation_engine_version or "v2").strip().lower()
+        return "v1" if ver == "v1" else "v2"
+    except Exception:
+        return "v2"
 
 
 @dataclass(frozen=True)
@@ -110,6 +203,19 @@ def normalize_text(value: str | None) -> str:
     return " ".join(value.split())
 
 
+def normalize_text_v2(value: str | None) -> str:
+    if not value:
+        return ""
+    s = html.unescape(value)
+    s = _TAG_RE.sub(" ", s)
+    s = _URL_RE.sub(" ", s)
+    s = unicodedata.normalize("NFC", s)
+    for pattern, repl in _TECH_REPLACEMENTS_V2:
+        s = pattern.sub(repl, s)
+    s = s.casefold()
+    return " ".join(s.split())
+
+
 def tokenize(value: str | None) -> tuple[str, ...]:
     normalized = normalize_text(value)
     return tuple(
@@ -117,6 +223,24 @@ def tokenize(value: str | None) -> tuple[str, ...]:
         for token in _TOKEN_RE.findall(normalized)
         if len(token) > 1 and token not in _STOP_WORDS
     )
+
+
+def tokenize_v2(value: str | None, *, include_bigrams: bool = True) -> tuple[str, ...]:
+    normalized = normalize_text_v2(value)
+    unigrams = [
+        token
+        for token in _TOKEN_V2_RE.findall(normalized)
+        if (len(token) > 1 or token == "r")
+        and token not in _STOP_WORDS_V2
+        and not token.isdigit()
+    ]
+    if not include_bigrams or len(unigrams) < 2:
+        return tuple(unigrams)
+    bigrams = [
+        f"__bigram__{unigrams[idx]}_{unigrams[idx + 1]}"
+        for idx in range(len(unigrams) - 1)
+    ]
+    return tuple(unigrams + bigrams)
 
 
 def _course_fields(course: CourseFeatures) -> dict[str, tuple[str, ...]]:
@@ -129,20 +253,40 @@ def _course_fields(course: CourseFeatures) -> dict[str, tuple[str, ...]]:
     }
 
 
-def _weighted_terms(fields: Mapping[str, Iterable[str]]) -> Counter[str]:
+def _weighted_terms(
+    fields: Mapping[str, Iterable[str]], *, is_material: bool = False
+) -> Counter[str]:
     terms: Counter[str] = Counter()
+    use_v2 = get_active_engine_version() == "v2"
+    weights = (
+        (_FIELD_WEIGHTS_V2_MATERIAL if is_material else _FIELD_WEIGHTS_V2_COURSE)
+        if use_v2
+        else _FIELD_WEIGHTS
+    )
     for field_name, values in fields.items():
-        tokens = [token for value in values for token in tokenize(value)]
+        if use_v2:
+            tokens = [token for value in values for token in tokenize_v2(value, include_bigrams=True)]
+        else:
+            tokens = [token for value in values for token in tokenize(value)]
         if not tokens:
             continue
-        weight = _FIELD_WEIGHTS.get(field_name, 1.0)
-        denominator = len(tokens)
-        terms.update({token: weight * count / denominator for token, count in Counter(tokens).items()})
+        weight = weights.get(field_name, 1.0)
+        if weight <= 0:
+            continue
+        if use_v2:
+            uni_count = sum(1 for tok in tokens if not tok.startswith("__bigram__")) or len(tokens)
+            for token, count in Counter(tokens).items():
+                tf = 1.0 + math.log(count) if count > 0 else 0.0
+                scale = _BIGRAM_WEIGHT_V2 if token.startswith("__bigram__") else 1.0
+                terms[token] += weight * scale * (tf / uni_count)
+        else:
+            denominator = len(tokens)
+            terms.update({token: weight * count / denominator for token, count in Counter(tokens).items()})
     return terms
 
 
 def _course_terms(course: CourseFeatures) -> Counter[str]:
-    return _weighted_terms(_course_fields(course))
+    return _weighted_terms(_course_fields(course), is_material=False)
 
 
 def _idf(corpus: Sequence[Mapping[str, float]]) -> dict[str, float]:
@@ -150,6 +294,16 @@ def _idf(corpus: Sequence[Mapping[str, float]]) -> dict[str, float]:
     for document in corpus:
         document_frequency.update(document.keys())
     size = max(len(corpus), 1)
+    use_v2 = get_active_engine_version() == "v2"
+    if use_v2:
+        apply_max_df = size >= 10
+        max_df = int(math.floor(size * _MAX_DF_RATIO_V2)) if apply_max_df else size
+        result: dict[str, float] = {}
+        for term, frequency in document_frequency.items():
+            if apply_max_df and frequency > max_df and not term.startswith("tech_"):
+                continue
+            result[term] = math.log((size + 1.0) / (frequency + 1.0)) + 1.0
+        return result
     return {
         term: math.log(1 + (size + 1) / (frequency + 1))
         for term, frequency in document_frequency.items()
@@ -159,6 +313,7 @@ def _idf(corpus: Sequence[Mapping[str, float]]) -> dict[str, float]:
 def _vector(
     terms: Mapping[str, float], inverse_document_frequency: Mapping[str, float]
 ) -> dict[str, float]:
+    use_v2 = get_active_engine_version() == "v2"
     result: dict[str, float] = {}
     for term, frequency in terms.items():
         if frequency <= 0:
@@ -166,7 +321,10 @@ def _vector(
         idf = inverse_document_frequency.get(term, 0.0)
         if idf <= 0:
             continue
-        result[term] = (1 + math.log(frequency)) * idf if frequency >= 1 else frequency * idf
+        if use_v2:
+            result[term] = math.log1p(frequency * 10.0) * idf
+        else:
+            result[term] = (1 + math.log(frequency)) * idf if frequency >= 1 else frequency * idf
     return result
 
 
@@ -274,13 +432,22 @@ def _course_pair_score(
     )
     duration_score = _ratio_similarity(left.duration, right.duration)
     price_score = _ratio_similarity(left.price, right.price)
-    components = (
-        (0.60, text_score),
-        (0.20, category_score),
-        (0.08, level_score),
-        (0.06, duration_score),
-        (0.06, price_score),
-    )
+    if get_active_engine_version() == "v2":
+        components = (
+            (0.72, text_score),
+            (0.22, category_score),
+            (0.04, level_score),
+            (0.01, duration_score),
+            (0.01, price_score),
+        )
+    else:
+        components = (
+            (0.60, text_score),
+            (0.20, category_score),
+            (0.08, level_score),
+            (0.06, duration_score),
+            (0.06, price_score),
+        )
     reasons: list[str] = []
     if text_score is not None and text_score > 0:
         reasons.append("CONTENT_SIMILARITY")
@@ -413,10 +580,12 @@ def _profile_pair_score(
     c_terms = candidate_terms if candidate_terms is not None else _course_terms(candidate)
     all_corpus_terms = corpus_terms if corpus_terms is not None else [_course_terms(course) for course in profile.corpus]
     if profile.text_counts and c_terms:
+        min_shared = 1 if get_active_engine_version() == "v2" else 2
         text_score: float | None = _text_similarity(
             profile.text_counts,
             c_terms,
             all_corpus_terms,
+            minimum_shared_terms=min_shared,
             idf_cache=idf_cache,
             left_vec_cache=profile_vec_cache,
         )
@@ -437,13 +606,22 @@ def _profile_pair_score(
     )
     duration_score = _ratio_similarity(profile.duration, candidate.duration)
     price_score = _ratio_similarity(profile.price, candidate.price)
-    components = (
-        (0.60, text_score),
-        (0.20, category_score),
-        (0.08, level_score),
-        (0.06, duration_score),
-        (0.06, price_score),
-    )
+    if get_active_engine_version() == "v2":
+        components = (
+            (0.72, text_score),
+            (0.22, category_score),
+            (0.04, level_score),
+            (0.01, duration_score),
+            (0.01, price_score),
+        )
+    else:
+        components = (
+            (0.60, text_score),
+            (0.20, category_score),
+            (0.08, level_score),
+            (0.06, duration_score),
+            (0.06, price_score),
+        )
     reasons: list[str] = []
     if text_score is not None and text_score > 0:
         reasons.append("CONTENT_SIMILARITY")
@@ -582,7 +760,7 @@ def _material_fields(material: MaterialFeatures) -> dict[str, tuple[str, ...]]:
 
 
 def _material_terms(material: MaterialFeatures) -> Counter[str]:
-    return _weighted_terms(_material_fields(material))
+    return _weighted_terms(_material_fields(material), is_material=True)
 
 
 def rank_standalone_materials(
@@ -590,6 +768,7 @@ def rank_standalone_materials(
     materials: Sequence[MaterialFeatures],
     *,
     limit: int = 10,
+    precomputed_terms: Mapping[int, Counter[str]] | None = None,
 ) -> tuple[list[RankedItem], str, bool]:
     public_materials = [m for m in materials if m.is_public]
     if not public_materials:
@@ -598,7 +777,13 @@ def rank_standalone_materials(
     usable_materials: dict[int, MaterialFeatures] = {}
     material_terms: dict[int, Counter[str]] = {}
     for material in public_materials:
-        terms = _material_terms(material)
+        terms = (
+            precomputed_terms.get(material.material_id)
+            if precomputed_terms is not None
+            else None
+        )
+        if terms is None:
+            terms = _material_terms(material)
         if terms:
             usable_materials[material.material_id] = material
             material_terms[material.material_id] = terms
@@ -637,7 +822,8 @@ def rank_standalone_materials(
             if material.category_id is not None and category_total
             else 0.0
         )
-        combined_score = 0.70 * text_score + 0.30 * category_score
+        w_text, w_cat = (0.72, 0.28) if get_active_engine_version() == "v2" else (0.70, 0.30)
+        combined_score = w_text * text_score + w_cat * category_score
         reasons: list[str] = []
         if text_score > 0:
             reasons.append("CONTENT_SIMILARITY")

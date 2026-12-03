@@ -1,5 +1,8 @@
 import logging
+from logging.handlers import RotatingFileHandler
+import os
 from pathlib import Path
+import re
 from typing import ClassVar
 
 from config.config import BACKEND_DIR, get_settings
@@ -7,6 +10,29 @@ from config.context import request_id
 
 SUCCESS = logging.INFO + 5
 logging.addLevelName(SUCCESS, "SUCCESS")
+
+_SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._\-]+"), r"\1[REDACTED]"),
+    (
+        re.compile(
+            r"(?i)([?&](?:vnp_token|vnp_SecureHash|vnp_secure_hash|access_token|refresh_token|token)=)[^&\s'\"]+"
+        ),
+        r"\1[REDACTED]",
+    ),
+    (
+        re.compile(
+            r'(?i)(["\']?(?:vnp_token|vnp_SecureHash|vnp_secure_hash|tokenMaHoa|PAYMENT_TOKEN_ENCRYPTION_KEY|VNPAY_HASH_SECRET|SECRET_KEY|matKhau|password)["\']?\s*[:=]\s*["\']?)[^"\',\s}&]+'
+        ),
+        r"\1[REDACTED]",
+    ),
+)
+
+
+def redact_sensitive_text(text: str) -> str:
+    redacted = text
+    for pattern, repl in _SECRET_PATTERNS:
+        redacted = pattern.sub(repl, redacted)
+    return redacted
 
 
 class ContextFilter(logging.Filter):
@@ -20,11 +46,30 @@ class OnlineExceptionFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         formatted = super().format(record)
-        return (
+        single_line = (
             formatted.replace("\r\n", " | ")
             .replace("\n", " | ")
             .replace("\r", " | ")
         )
+        return redact_sensitive_text(single_line)
+
+
+class WindowsSafeRotatingFileHandler(RotatingFileHandler):
+    """RotatingFileHandler safe under Windows multi-process access.
+
+    - Limits each log file to `maxBytes` (default 10 MB) with at most `backupCount` (default 5) backups.
+    - Uses `delay=True` so processes that emit no log lines do not lock the file unnecessarily.
+    - If another Windows process briefly holds the file handle during rollover, skips rollover cleanly
+      instead of raising PermissionError and crashing the request or worker.
+    """
+
+    def doRollover(self) -> None:
+        try:
+            super().doRollover()
+        except PermissionError:
+            # Another process holds the handle on Windows; re-open cleanly and retry next cycle.
+            if self.stream is None or self.stream.closed:
+                self.stream = self._open()
 
 
 def _level_from_name(level_name: str) -> int:
@@ -57,14 +102,22 @@ def configure_logging() -> None:
         console_handler._edusuggest_handler = "console"
         root_logger.addHandler(console_handler)
 
-    log_path = Path(settings.system_log_file)
+    # Allow process-specific override via SYSTEM_LOG_FILE while keeping 10 MB x 5 rotation.
+    raw_log_file = os.environ.get("SYSTEM_LOG_FILE") or settings.system_log_file
+    log_path = Path(raw_log_file)
     if not log_path.is_absolute():
         log_path = BACKEND_DIR / log_path
     log_path.parent.mkdir(parents=True, exist_ok=True)
 
     file_handler = handlers.get("file")
     if file_handler is None:
-        file_handler = logging.FileHandler(log_path, encoding="utf-8")
+        file_handler = WindowsSafeRotatingFileHandler(
+            log_path,
+            maxBytes=settings.system_log_max_bytes,
+            backupCount=settings.system_log_backup_count,
+            encoding="utf-8",
+            delay=True,
+        )
         file_handler._edusuggest_handler = "file"
         root_logger.addHandler(file_handler)
 
@@ -73,7 +126,11 @@ def configure_logging() -> None:
         handler.setFormatter(formatter)
         handler.addFilter(context_filter)
 
-    logging.getLogger("sqlalchemy.engine.Engine").setLevel(max(level, logging.INFO))
+    # Keep SQLAlchemy Engine quiet (WARNING+) by default to prevent multi-hundred-MB SQL log bloat.
+    # Warnings & errors are always preserved; opt-in SQL debug logging via LOG_SQL_QUERIES=True.
+    sql_level = logging.INFO if settings.log_sql_queries else logging.WARNING
+    logging.getLogger("sqlalchemy.engine.Engine").setLevel(sql_level)
+    logging.getLogger("sqlalchemy.pool").setLevel(logging.WARNING)
 
 
 configure_logging()

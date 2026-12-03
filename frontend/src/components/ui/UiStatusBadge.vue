@@ -21,7 +21,7 @@ const props = defineProps({
   },
 })
 
-// Bảng ánh xạ trạng thái nghiệp vụ EduSuggest chuẩn hóa
+// Bảng ánh xạ trạng thái nghiệp vụ EduSuggest-UTE chuẩn hóa
 const STATUS_MAP = {
   // Trạng thái kiểm duyệt khóa học (Provider & Reviewer)
   ChoKiemDuyet: { tone: 'warning', label: 'Chờ kiểm duyệt' },

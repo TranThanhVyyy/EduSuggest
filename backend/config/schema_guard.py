@@ -15,8 +15,19 @@ REQUIRED_ORM_COLUMNS: tuple[tuple[str, str], ...] = (
     ("DangKyKhoaHoc", "trangThaiQuyenHoc"),
     ("DangKyKhoaHoc", "ngayThuHoi"),
     ("DangKyKhoaHoc", "lyDoThuHoi"),
+    ("DangKyKhoaHoc", "moiTruongThanhToan"),
+    ("DonHang", "moiTruongThanhToan"),
     ("ThanhToan", "daThuTien"),
     ("ThanhToan", "soTienDaThuThucTe"),
+    ("ThanhToan", "moiTruongThanhToan"),
+    ("ThanhToan", "maPhuongThuc"),
+    ("HoanTienNgoaiLe", "moiTruongThanhToan"),
+    ("BaiHoc", "loaiNoiDung"),
+    ("BaiHoc", "thoiLuongVideoGiay"),
+    ("BaiHoc", "yeuCauKiemTra"),
+    ("LichSuHocTap", "viTriXemCuoiGiay"),
+    ("LichSuHocTap", "viTriXaNhatGiay"),
+    ("LichSuHocTap", "daHoanThanh"),
 )
 
 REQUIRED_MARKETPLACE_TABLES: tuple[str, ...] = (
@@ -26,6 +37,7 @@ REQUIRED_MARKETPLACE_TABLES: tuple[str, ...] = (
     "DonHang",
     "ChiTietDonHang",
     "ThanhToan",
+    "PhuongThucThanhToan",
 )
 
 REQUIRED_FINANCIAL_TABLES: tuple[str, ...] = (
@@ -36,7 +48,7 @@ REQUIRED_FINANCIAL_TABLES: tuple[str, ...] = (
     "TacVuDoiSoatThanhToan",
 )
 
-REQUIRED_ALEMBIC_REVISION = "e5f6a7b8c9d0"
+REQUIRED_ALEMBIC_REVISION = "b8c9d0e1f2a3"
 
 
 class SchemaCompatibilityError(RuntimeError):
@@ -60,7 +72,7 @@ def verify_database_schema_compatibility(
                 SELECT table_name, column_name
                 FROM information_schema.columns
                 WHERE table_schema = 'public'
-                  AND table_name IN ('DangKyKhoaHoc', 'ThanhToan')
+                  AND table_name IN ('DangKyKhoaHoc', 'DonHang', 'ThanhToan', 'HoanTienNgoaiLe', 'BaiHoc', 'LichSuHocTap')
                 """
             )
         ).fetchall()

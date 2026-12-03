@@ -1,0 +1,51 @@
+{
+ "start": "2026-11-27T00:07:26.004Z",
+ "round": 0,
+ "idle": 0,
+ "errors": 1,
+ "status": "error",
+ "history": [
+  {
+   "at": "2026-11-27T00:14:37.626Z",
+   "mode": "manual",
+   "status": "error",
+   "fails": 0,
+   "round": 0,
+   "reused": false,
+   "stopHookActive": false
+  }
+ ],
+ "max": 3,
+ "marker": {
+  "page": null,
+  "url": "http://127.0.0.1:5173/admin/experts-overview",
+  "root": null,
+  "kind": "software",
+  "category": "quản trị chuyên gia kiểm duyệt",
+  "primary": "Quản lý hồ sơ",
+  "rounds": 3,
+  "start": "2026-11-27T00:07:26.004Z",
+  "by": "gate.mjs --start"
+ },
+ "manual": true,
+ "fp": "18c2a6c8deebe3f6",
+ "page": "http://127.0.0.1:5173/admin/experts-overview",
+ "found": {
+  "fails": [],
+  "warns": [],
+  "crashed": [
+   "the copy (the page showed no <main>, <section> or <h1> to lint)",
+   "consistency.mjs could not walk 1440, 390",
+   "check.mjs could not run (exit 2: check: timed out)"
+  ],
+  "seconds": {
+   "consistency": 2,
+   "layout": 240
+  }
+ },
+ "open": [],
+ "waived": [],
+ "warnCount": 0,
+ "note": "the copy (the page showed no <main>, <section> or <h1> to lint); consistency.mjs could not walk 1440, 390; check.mjs could not run (exit 2: check: timed out)",
+ "at": "2026-11-27T00:14:37.627Z"
+}

@@ -243,9 +243,9 @@ onMounted(loadProfileAndApplication)
       </section>
 
       <section class="border-t border-border pt-6">
-        <p class="ui-eyebrow">Nhà cung cấp</p>
-        <h2 class="mt-2 text-lg font-medium text-navy">{{ isProvider ? 'Tài khoản nhà cung cấp' : 'Đăng ký trở thành nhà cung cấp' }}</h2>
-        <p class="mt-2 text-sm text-muted">{{ isProvider ? 'Bạn có thể quản lý nội dung nhà cung cấp của mình.' : application ? `Trạng thái hồ sơ: ${applicationLabel(applicationStatus)}` : 'Gửi hồ sơ để đề nghị xét duyệt vai trò nhà cung cấp.' }}</p>
+        <p class="ui-eyebrow">Nhà phát triển khóa học</p>
+        <h2 class="mt-2 text-lg font-medium text-navy">{{ isProvider ? 'Tài khoản nhà phát triển khóa học' : 'Đăng ký trở thành nhà phát triển khóa học' }}</h2>
+        <p class="mt-2 text-sm text-muted">{{ isProvider ? 'Bạn có thể quản lý nội dung nhà phát triển khóa học của mình.' : application ? `Trạng thái hồ sơ: ${applicationLabel(applicationStatus)}` : 'Gửi hồ sơ để đề nghị xét duyệt vai trò nhà phát triển khóa học.' }}</p>
         <RouterLink v-if="isProvider" :to="{ name: 'provider-dashboard' }" class="mt-4 inline-flex items-center gap-2 text-sm font-medium text-secondary hover:underline">Quản lý khóa học <ArrowRight :size="15" aria-hidden="true" /></RouterLink>
         <RouterLink v-else-if="applicationStatus === 'pending'" :to="{ name: 'provider-application' }" class="mt-4 inline-flex items-center gap-2 text-sm font-medium text-secondary hover:underline">Xem hồ sơ đã gửi <ArrowRight :size="15" aria-hidden="true" /></RouterLink>
         <RouterLink v-else :to="{ name: 'provider-application' }" class="mt-4 inline-flex items-center gap-2 text-sm font-medium text-secondary hover:underline">{{ applicationStatus === 'rejected' ? 'Cập nhật hồ sơ' : 'Mở biểu mẫu đăng ký' }} <ArrowRight :size="15" aria-hidden="true" /></RouterLink>

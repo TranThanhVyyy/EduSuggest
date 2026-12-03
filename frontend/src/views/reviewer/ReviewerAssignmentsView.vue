@@ -242,7 +242,7 @@ watch([statusFilter, targetTypeFilter], () => {
               <span class="rounded bg-subtle px-1.5 py-0.5 font-mono text-[11px] font-semibold text-navy">
                 {{ item.loaiDoiTuong === 'COURSE' ? 'Khóa học' : 'Tài liệu' }} #{{ item.maDoiTuong }}
               </span>
-              <span class="font-mono text-[11px] text-muted">PC#{{ item.maPhanCong }} · Vòng {{ item.soVongKiemDuyet }}</span>
+              <span class="font-mono text-[11px] text-muted">Mã #{{ item.maPhanCong }} · Vòng {{ item.soVongKiemDuyet }}</span>
               <UiStatusBadge
                 :tone="STATUS_META[item.trangThai]?.tone || 'neutral'"
                 :label="STATUS_META[item.trangThai]?.label || item.trangThai"

@@ -1,4 +1,4 @@
-<script setup>
+ <script setup>
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { authState } from '@/service/authState'
@@ -10,7 +10,7 @@ const landingRoute = computed(() => {
   return { name: routeName === 'access-denied' ? 'home' : routeName }
 })
 const role = computed(() => getRoleName())
-</script>
+</script> 
 
 <template>
   <main class="mx-auto flex min-h-[65vh] max-w-2xl items-center px-4 py-12 sm:px-6">

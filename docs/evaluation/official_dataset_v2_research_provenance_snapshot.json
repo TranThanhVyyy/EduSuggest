@@ -1,0 +1,56 @@
+{
+  "database": "EduSuggest",
+  "revision": "a7b8c9d0e1f2",
+  "research_learners": 26,
+  "research_experts": 13,
+  "research_experts_verified": 13,
+  "research_expert_category_coverage": 24,
+  "enrollments_by_source": [
+    {
+      "source": "LEGACY",
+      "status": "ACTIVE",
+      "count": 150
+    },
+    {
+      "source": "SANDBOX_PURCHASE",
+      "status": "ACTIVE",
+      "count": 3
+    },
+    {
+      "source": "FREE",
+      "status": "ACTIVE",
+      "count": 1
+    }
+  ],
+  "orders_by_status_env": [
+    {
+      "status": "PENDING",
+      "env": "SANDBOX",
+      "count": 9
+    },
+    {
+      "status": "PAID",
+      "env": "SANDBOX",
+      "count": 3
+    },
+    {
+      "status": "EXPIRED",
+      "env": "SANDBOX",
+      "count": 1
+    }
+  ],
+  "demo_origin_system_accounts": [
+    {
+      "id": 28,
+      "username": "provider_demo",
+      "displayName": "Nhóm Giảng Viên Kỹ Thuật EduSuggest",
+      "ownedCourses": 17
+    },
+    {
+      "id": 33,
+      "username": "expert_demo",
+      "displayName": "Chuyên Gia Kiểm Duyệt Nội Dung",
+      "ownedCourses": 0
+    }
+  ]
+}

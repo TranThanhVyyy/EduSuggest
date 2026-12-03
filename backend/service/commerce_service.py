@@ -87,6 +87,8 @@ def _provider_display_name(course: KhoaHoc) -> str | None:
 def _evaluate_purchasability(
     course: KhoaHoc | None,
     enrollment: DangKyKhoaHoc | None,
+    *,
+    target_payment_env: str | None = None,
 ) -> tuple[bool, str | None, Decimal | None, bool]:
     """Return (purchasable, unavailable_reason, current_price_vnd, is_repurchase_after_refund)."""
     if course is None:
@@ -98,7 +100,13 @@ def _evaluate_purchasability(
         return False, "Khóa học hiện tạm ẩn hoặc chưa được phê duyệt công khai.", current_price, False
 
     if enrollment is not None and enrollment.trangThaiQuyenHoc == "ACTIVE":
-        return False, "Bạn đã sở hữu khóa học này.", current_price, False
+        # GĐ6.5F: Sandbox enrollment MUST NOT block a future real-money LIVE purchase
+        is_sandbox_upgrade_to_live = (
+            target_payment_env == "LIVE"
+            and enrollment.nguonCapQuyen == "SANDBOX_PURCHASE"
+        )
+        if not is_sandbox_upgrade_to_live:
+            return False, "Bạn đã sở hữu khóa học này.", current_price, False
 
     if current_price is None:
         return False, "Khóa học chưa được thiết lập học phí hợp lệ.", None, False
@@ -109,7 +117,10 @@ def _evaluate_purchasability(
     if current_price == Decimal("0"):
         return False, "Khóa học miễn phí — vui lòng đăng ký học trực tiếp.", current_price, False
 
-    is_repurchase = enrollment is not None and enrollment.trangThaiQuyenHoc == "REVOKED"
+    is_repurchase = enrollment is not None and (
+        enrollment.trangThaiQuyenHoc == "REVOKED"
+        or (target_payment_env == "LIVE" and enrollment.nguonCapQuyen == "SANDBOX_PURCHASE")
+    )
     return True, None, current_price, is_repurchase
 
 

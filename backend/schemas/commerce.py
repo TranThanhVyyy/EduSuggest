@@ -147,6 +147,11 @@ class PaymentInitiateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     congThanhToan: str = Field(default="MOCK_SANDBOX", pattern="^(MOCK_SANDBOX|VNPAY_SANDBOX)$")
+    savePaymentMethod: bool = False
+    maPhuongThuc: int | None = Field(default=None, gt=0)
+    xacNhanThanhToan: bool = False
+    tongTienXacNhan: Decimal | None = Field(default=None, gt=0)
+    phienBanChinhSach: str = Field(default="v1.0-sandbox", min_length=2, max_length=32)
 
 
 class MockPaymentCallbackRequest(BaseModel):
@@ -278,6 +283,7 @@ class CommerceCapabilitiesResponse(BaseModel):
     enrollmentGateEnabled: bool
     mockPaymentEnabled: bool
     vnpaySandboxEnabled: bool = False
+    paymentMode: str = "DISABLED"
     orderTtlMinutes: int
 
 

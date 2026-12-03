@@ -26,7 +26,7 @@ function mapCourse(course) {
     coverImageUrl: resolveMediaUrl(course.hinhAnh),
     categoryId: course.maDanhMuc,
     category: course.danhMuc?.tenDanhMuc || (course.maDanhMuc ? `Danh mục #${course.maDanhMuc}` : 'Chưa phân loại'),
-    provider: course.tenNhaCungCap || (course.maNhaCungCap ? `Nhà cung cấp #${course.maNhaCungCap}` : 'Chưa có thông tin'),
+    provider: course.tenNhaCungCap || (course.maNhaCungCap ? `Nhà phát triển khóa học #${course.maNhaCungCap}` : 'Chưa có thông tin'),
     level: course.trinhDo || '',
     duration: course.thoiLuong == null ? 'Chưa có thông tin' : `${course.thoiLuong}`,
     price: course.gia == null ? null : Number(course.gia),
@@ -208,12 +208,89 @@ export async function fetchLearningCourse(courseId) {
       title: lesson.tieuDe || 'Bài học chưa có tiêu đề',
       content: lesson.noiDung || '',
       videoUrl: lesson.duongDanVideo || '',
+      contentType: lesson.loaiNoiDung || (lesson.duongDanVideo ? 'VIDEO' : 'TEXT'),
+      videoDurationSeconds: lesson.thoiLuongVideoGiay ?? null,
+      requiresQuiz: Boolean(lesson.yeuCauKiemTra),
       completed: Boolean(lesson.daHoanThanh),
+      lastWatchSeconds: lesson.viTriXemCuoiGiay ?? null,
+      furthestWatchSeconds: lesson.viTriXaNhatGiay ?? null,
+      videoPercentage: lesson.phanTramVideo ?? null,
+      learningStatus: lesson.trangThaiHoc || (lesson.daHoanThanh ? 'COMPLETED' : 'NOT_STARTED'),
+      completedAt: lesson.thoiDiemHoanThanh || null,
+      updatedAt: lesson.ngayCapNhat || null,
       materials: (lesson.taiLieus || []).map((material) => ({
         id: String(material.maTaiLieu), title: material.tieuDe || 'Tài liệu',
         url: material.duongDanTep || '', type: material.loai || '',
       })),
     })),
+  }
+}
+
+export async function updateLearningLessonProgress(
+  courseId,
+  lessonId,
+  { lastPositionSeconds, videoDurationSeconds = null, clientTimestampMs = Date.now(), ended = false },
+) {
+  const payload = {
+    viTriXemCuoiGiay: Math.max(0, Math.floor(Number(lastPositionSeconds) || 0)),
+    clientTimestampMs: Number(clientTimestampMs) || Date.now(),
+    daKetThucVideo: Boolean(ended),
+  }
+  if (videoDurationSeconds && Number(videoDurationSeconds) > 0) {
+    payload.thoiLuongVideoGiay = Math.floor(Number(videoDurationSeconds))
+  }
+  const { data } = await api.put(
+    `/learning/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/progress`,
+    payload,
+  )
+  return {
+    courseId: String(data.maKhoaHoc),
+    lessonId: String(data.maBaiHoc),
+    videoDurationSeconds: data.thoiLuongVideoGiay ?? null,
+    lastWatchSeconds: data.viTriXemCuoiGiay ?? null,
+    furthestWatchSeconds: data.viTriXaNhatGiay ?? null,
+    videoPercentage: data.phanTramVideo ?? null,
+    completed: Boolean(data.daHoanThanh),
+    learningStatus: data.trangThaiHoc || 'IN_PROGRESS',
+    completedAt: data.thoiDiemHoanThanh || null,
+    updatedAt: data.ngayCapNhat || null,
+    totalLessons: data.tongBaiHoc,
+    completedLessons: data.baiHocHoanThanh,
+    percentage: Number(data.tienDoKhoaHoc || 0),
+  }
+}
+
+export function flushLearningLessonProgressKeepalive(
+  courseId,
+  lessonId,
+  { lastPositionSeconds, videoDurationSeconds = null, clientTimestampMs = Date.now(), ended = false },
+) {
+  const token =
+    window.sessionStorage?.getItem('edusuggest.accessToken')
+    || window.localStorage?.getItem('edusuggest.accessToken')
+  if (!token) return
+  const baseUrl = api.defaults.baseURL || '/api'
+  const url = `${baseUrl.replace(/\/$/, '')}/learning/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/progress`
+  const payload = {
+    viTriXemCuoiGiay: Math.max(0, Math.floor(Number(lastPositionSeconds) || 0)),
+    clientTimestampMs: Number(clientTimestampMs) || Date.now(),
+    daKetThucVideo: Boolean(ended),
+  }
+  if (videoDurationSeconds && Number(videoDurationSeconds) > 0) {
+    payload.thoiLuongVideoGiay = Math.floor(Number(videoDurationSeconds))
+  }
+  try {
+    fetch(url, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+      keepalive: true,
+    }).catch(() => {})
+  } catch {
+    // ignore browser unload errors
   }
 }
 

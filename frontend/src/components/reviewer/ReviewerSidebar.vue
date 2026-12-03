@@ -109,13 +109,13 @@ function isActive(routeName) {
       <RouterLink
         :to="{ name: 'reviewer-dashboard' }"
         class="flex min-w-0 items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
-        aria-label="EduSuggest"
+        aria-label="EduSuggest-UTE"
       >
         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-navy text-white">
           <GraduationCap :size="17" aria-hidden="true" />
         </span>
         <span v-if="!collapsed" class="truncate text-[15px] font-bold tracking-tight text-navy">
-          EduSuggest
+          EduSuggest-UTE
         </span>
       </RouterLink>
 
@@ -206,7 +206,7 @@ function isActive(routeName) {
             <span class="flex size-8 items-center justify-center rounded-lg bg-navy text-white">
               <GraduationCap :size="17" aria-hidden="true" />
             </span>
-            <span class="text-[15px] font-bold tracking-tight text-navy">EduSuggest</span>
+            <span class="text-[15px] font-bold tracking-tight text-navy">EduSuggest-UTE</span>
           </RouterLink>
           <button
             type="button"

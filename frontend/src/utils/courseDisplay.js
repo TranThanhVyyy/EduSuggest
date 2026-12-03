@@ -4,6 +4,13 @@
  * while normalizing Vietnamese display across CourseCard, CourseDetail, Catalog, Wishlist, etc.
  */
 
+export const COURSE_LEVEL_OPTIONS = [
+  { code: 'BEGINNER', label: 'Cơ bản' },
+  { code: 'INTERMEDIATE', label: 'Trung cấp' },
+  { code: 'ADVANCED', label: 'Nâng cao' },
+  { code: 'ALL_LEVELS', label: 'Mọi trình độ' },
+]
+
 const LEVEL_LABELS = {
   BEGINNER: 'Cơ bản',
   'CƠ BẢN': 'Cơ bản',
@@ -11,8 +18,27 @@ const LEVEL_LABELS = {
   'TRUNG CẤP': 'Trung cấp',
   ADVANCED: 'Nâng cao',
   'NÂNG CAO': 'Nâng cao',
-  ALL_LEVELS: 'Mọi cấp độ',
-  'MỌI CẤP ĐỘ': 'Mọi cấp độ',
+  ALL_LEVELS: 'Mọi trình độ',
+  'MỌI TRÌNH ĐỘ': 'Mọi trình độ',
+  'MỌI CẤP ĐỘ': 'Mọi trình độ',
+}
+
+const LEVEL_CODES = {
+  BEGINNER: 'BEGINNER',
+  'CƠ BẢN': 'BEGINNER',
+  INTERMEDIATE: 'INTERMEDIATE',
+  'TRUNG CẤP': 'INTERMEDIATE',
+  ADVANCED: 'ADVANCED',
+  'NÂNG CAO': 'ADVANCED',
+  ALL_LEVELS: 'ALL_LEVELS',
+  'MỌI TRÌNH ĐỘ': 'ALL_LEVELS',
+  'MỌI CẤP ĐỘ': 'ALL_LEVELS',
+}
+
+export function normalizeCourseLevel(raw) {
+  if (!raw) return ''
+  const key = String(raw).trim().toLocaleUpperCase('vi')
+  return LEVEL_CODES[key] || String(raw).trim()
 }
 
 export function formatCourseLevel(raw) {

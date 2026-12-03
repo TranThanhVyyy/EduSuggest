@@ -446,6 +446,12 @@ def _compute_revenue_metrics(
 def admin_commerce_overview(db: Session) -> AdminCommerceOverviewResponse:
     orders, payments = _load_all_orders_and_payments(db)
     m = _compute_revenue_metrics(orders, payments)
+    sandbox_orders = [o for o in orders if (getattr(o, "moiTruongThanhToan", "SANDBOX") or "SANDBOX") in {"SANDBOX", "MOCK"}]
+    live_orders = [o for o in orders if (getattr(o, "moiTruongThanhToan", "SANDBOX") or "SANDBOX") == "LIVE"]
+    sandbox_gross = sum((Decimal(o.tongTien) for o in sandbox_orders if o.trangThai in {"PAID", "REFUNDED"}), Decimal("0"))
+    sandbox_ref = sum((Decimal(o.tongTien) for o in sandbox_orders if o.trangThai == "REFUNDED"), Decimal("0"))
+    live_gross = sum((Decimal(o.tongTien) for o in live_orders if o.trangThai in {"PAID", "REFUNDED"}), Decimal("0"))
+    live_ref = sum((Decimal(o.tongTien) for o in live_orders if o.trangThai == "REFUNDED"), Decimal("0"))
     return AdminCommerceOverviewResponse(
         donThanhCong=sum(1 for o in orders if o.trangThai == "PAID"),
         donChuaHoanTat=sum(1 for o in orders if o.trangThai in {"PENDING", "FAILED"}),
@@ -460,6 +466,12 @@ def admin_commerce_overview(db: Session) -> AdminCommerceOverviewResponse:
         doanhThuGhiNhan=m["gross_recognized"],
         hoanTienSuCo=m["incident_refunded"],
         doanhThuThuanHopLe=m["net_valid"],
+        doanhThuSandbox=sandbox_gross,
+        hoanTienSandbox=sandbox_ref,
+        doanhThuThuanSandbox=sandbox_gross - sandbox_ref,
+        doanhThuLive=live_gross,
+        hoanTienLive=live_ref,
+        doanhThuThuanLive=live_gross - live_ref,
         giaTriDonTrungBinh=m["aov"],
         donViTienTe="VND",
         phanBoCongThanhToan=m["gateway_breakdown"],
@@ -876,6 +888,7 @@ def admin_create_exception_refund(
         soTienHoan=req_amount,
         donViTienTe="VND",
         trangThai="PENDING_REVIEW",
+        moiTruongThanhToan=payment.moiTruongThanhToan,
         lyDo=payload.lyDo.strip(),
         maNguoiTao=admin_user.maNguoiDung,
         maNguoiXuLy=admin_user.maNguoiDung,
@@ -1089,7 +1102,11 @@ def _finalize_confirmed_refund(
             if (
                 enr is not None
                 and enr.maDonHang == order.maDonHang
-                and enr.nguonCapQuyen == "PURCHASE"
+                and enr.nguonCapQuyen in {"PURCHASE", "SANDBOX_PURCHASE"}
+                and (
+                    enr.moiTruongThanhToan is None
+                    or enr.moiTruongThanhToan == order.moiTruongThanhToan
+                )
                 and enr.trangThaiQuyenHoc == "ACTIVE"
             ):
                 enr.trangThaiQuyenHoc = "REVOKED"
@@ -1430,7 +1447,7 @@ def _require_provider_profile(db: Session, user: NguoiDung) -> NhaCungCapKhoaHoc
         select(NhaCungCapKhoaHoc).where(NhaCungCapKhoaHoc.maNguoiDung == user.maNguoiDung)
     ).first()
     if profile is None:
-        raise CommerceForbiddenError("Tài khoản chưa được thiết lập hồ sơ Nhà cung cấp.")
+        raise CommerceForbiddenError("Tài khoản chưa được thiết lập hồ sơ Nhà phát triển khóa học.")
     return profile
 
 
@@ -1453,6 +1470,10 @@ def provider_sales_summary(db: Session, user: NguoiDung) -> ProviderSalesSummary
 
     gross = Decimal("0")
     refunded = Decimal("0")
+    sandbox_gross = Decimal("0")
+    sandbox_refunded = Decimal("0")
+    live_gross = Decimal("0")
+    live_refunded = Decimal("0")
     sold_count = 0
     daily_map: dict[str, dict] = defaultdict(
         lambda: {"gross": Decimal("0"), "refunded": Decimal("0"), "orders": set()}
@@ -1462,7 +1483,12 @@ def provider_sales_summary(db: Session, user: NguoiDung) -> ProviderSalesSummary
     for item in rows:
         order = item.donHang
         amt = Decimal(item.giaTaiThoiDiemMua)
+        env_tag = (getattr(order, "moiTruongThanhToan", "SANDBOX") or "SANDBOX").upper()
         gross += amt
+        if env_tag == "LIVE":
+            live_gross += amt
+        else:
+            sandbox_gross += amt
         day_key = (order.ngayThanhToan or order.ngayTao).strftime("%Y-%m-%d")
         daily_map[day_key]["gross"] += amt
 
@@ -1485,6 +1511,10 @@ def provider_sales_summary(db: Session, user: NguoiDung) -> ProviderSalesSummary
             daily_map[day_key]["orders"].add(order.maDonHang)
         elif order.trangThai == "REFUNDED":
             refunded += amt
+            if env_tag == "LIVE":
+                live_refunded += amt
+            else:
+                sandbox_refunded += amt
             daily_map[day_key]["refunded"] += amt
 
     return ProviderSalesSummaryResponse(
@@ -1492,6 +1522,12 @@ def provider_sales_summary(db: Session, user: NguoiDung) -> ProviderSalesSummary
         doanhThuGhiNhan=gross,
         hoanTienSuCo=refunded,
         doanhThuThuan=gross - refunded,
+        doanhThuSandbox=sandbox_gross,
+        hoanTienSandbox=sandbox_refunded,
+        doanhThuThuanSandbox=sandbox_gross - sandbox_refunded,
+        doanhThuLive=live_gross,
+        hoanTienLive=live_refunded,
+        doanhThuThuanLive=live_gross - live_refunded,
         tongLuotBan=sold_count,
         soKhoaHocCoDoanhThu=len([c for c in course_map.values() if c["soLuotBan"] > 0]),
         donViTienTe="VND",

@@ -29,6 +29,13 @@ class Settings(BaseSettings):
 
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     system_log_file: str = Field(default="logs/system.log", alias="SYSTEM_LOG_FILE")
+    system_log_max_bytes: int = Field(
+        default=10 * 1024 * 1024, ge=1024 * 1024, alias="SYSTEM_LOG_MAX_BYTES"
+    )
+    system_log_backup_count: int = Field(
+        default=5, ge=1, le=20, alias="SYSTEM_LOG_BACKUP_COUNT"
+    )
+    log_sql_queries: bool = Field(default=False, alias="LOG_SQL_QUERIES")
     secret_key: SecretStr = Field(..., alias="SECRET_KEY")
 
     minio_url: str | None = Field(default=None, alias="MINIO_URL")
@@ -79,6 +86,11 @@ class Settings(BaseSettings):
     momo_environment: str = Field(default="sandbox", alias="MOMO_ENVIRONMENT")
     momo_demo_mode: bool = Field(default=False, alias="MOMO_DEMO_MODE")
 
+    # GĐ6.3E Recommendation Engine version flag: 'v2' (optimized TF-IDF + Cosine) | 'v1' (legacy rollback)
+    recommendation_engine_version: str = Field(
+        default="v2", alias="RECOMMENDATION_ENGINE_VERSION"
+    )
+
     # GĐ3.3–3.4 Fail-closed runtime flags (default False -> Production stays isolated until approved rollout)
     auto_assignment_workflow_enabled: bool = Field(
         default=False, alias="AUTO_ASSIGNMENT_WORKFLOW_ENABLED"
@@ -101,6 +113,12 @@ class Settings(BaseSettings):
         default=15, ge=1, le=120, alias="ORDER_PAYMENT_TTL_MINUTES"
     )
 
+    # GĐ6.5F Explicit 3-mode payment architecture: DISABLED | SANDBOX | LIVE (fail-closed default: DISABLED)
+    payment_mode: str = Field(default="DISABLED", alias="PAYMENT_MODE")
+    allow_production_vnpay_sandbox: bool = Field(
+        default=False, alias="ALLOW_PRODUCTION_VNPAY_SANDBOX"
+    )
+
     # GĐ4.5 VNPay Sandbox configuration (default OFF; never hard-coded; never auto-enabled on Production)
     vnpay_sandbox_enabled: bool = Field(
         default=False, alias="VNPAY_SANDBOX_ENABLED"
@@ -118,6 +136,21 @@ class Settings(BaseSettings):
         alias="VNPAY_QUERYDR_URL",
     )
     vnpay_version: str = Field(default="2.1.0", alias="VNPAY_VERSION")
+
+    # GĐ6.5H.1 / GĐ6.5I.1 Independent Tokenization Feature Flag & AES-256-GCM Encryption Key
+    # Set VNPAY_TOKENIZATION_ENABLED=False to disable Tokenization independently without removing the encryption key.
+    vnpay_tokenization_enabled: bool = Field(
+        default=True, alias="VNPAY_TOKENIZATION_ENABLED"
+    )
+    payment_token_encryption_key: SecretStr | None = Field(
+        default=None, alias="PAYMENT_TOKEN_ENCRYPTION_KEY"
+    )
+    payment_token_encryption_key_version: str = Field(
+        default="v1", alias="PAYMENT_TOKEN_ENCRYPTION_KEY_VERSION"
+    )
+    payment_token_encryption_previous_keys: SecretStr | None = Field(
+        default=None, alias="PAYMENT_TOKEN_ENCRYPTION_PREVIOUS_KEYS"
+    )
 
     # GĐ4.7A.2 Financial integrity & durable payment recovery flags (ALL default False)
     financial_integrity_workflow_enabled: bool = Field(

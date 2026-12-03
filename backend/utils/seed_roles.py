@@ -7,7 +7,7 @@ from models import VaiTro
 DEFAULT_ROLES = (
     (1, "ADMIN", "Quản trị viên."),
     (2, "USER", "Người học."),
-    (3, "PROVIDER", "Nhà cung cấp khóa học."),
+    (3, "PROVIDER", "Nhà phát triển khóa học."),
     (4, "EXPERT", "Chuyên gia đánh giá khóa học."),
 )
 

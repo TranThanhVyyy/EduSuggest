@@ -39,7 +39,7 @@ onMounted(() => {
   <main class="space-y-6">
     <header class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-5">
       <div>
-        <p class="ui-eyebrow">Điều hành EduSuggest</p>
+        <p class="ui-eyebrow">Điều hành EduSuggest-UTE</p>
         <h1 class="ui-page-title mt-2">Thống kê hệ thống</h1>
       </div>
       <button

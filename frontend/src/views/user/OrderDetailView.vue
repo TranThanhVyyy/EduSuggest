@@ -18,7 +18,24 @@ import {
   initiatePayment,
   reportPaymentIncident,
 } from '@/service/commerceApiService'
-import { commerceState, showCommerceToast } from '@/service/commerceState'
+import {
+  commerceState,
+  loadCommerceCapabilities,
+  saveCheckoutReturnContext,
+  showCommerceToast,
+} from '@/service/commerceState'
+
+const ALLOWED_VNPAY_SANDBOX_PREFIXES = [
+  'https://sandbox.vnpayment.vn/',
+  'https://sandbox.vnpaytest.vn/',
+]
+
+function isAllowedVnPaySandboxUrl(url) {
+  return (
+    typeof url === 'string'
+    && ALLOWED_VNPAY_SANDBOX_PREFIXES.some((prefix) => url.startsWith(prefix))
+  )
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -73,16 +90,22 @@ const STATUS_LABELS = {
   REFUNDED: 'Đã hoàn tiền',
 }
 
-const canResumePayment = computed(() => {
-  if (!order.value || !commerceState.mockPaymentEnabled) return false
+const activeGatewayCode = computed(() => {
+  if (commerceState.vnpaySandboxEnabled) return 'VNPAY_SANDBOX'
+  if (commerceState.mockPaymentEnabled) return 'MOCK_SANDBOX'
+  return ''
+})
+
+const isPendingOrFailedUnexpired = computed(() => {
+  if (!order.value) return false
   if (!['PENDING', 'FAILED'].includes(order.value.trangThai)) return false
   const expiry = new Date(order.value.hanThanhToan)
   return !Number.isNaN(expiry.getTime()) && expiry.getTime() > Date.now()
 })
 
-const canCancel = computed(() =>
-  Boolean(order.value && ['PENDING', 'FAILED'].includes(order.value.trangThai) && canResumePayment.value),
-)
+const canResumePayment = computed(() => Boolean(isPendingOrFailedUnexpired.value && activeGatewayCode.value))
+
+const canCancel = computed(() => Boolean(isPendingOrFailedUnexpired.value))
 
 function formatDateTime(iso) {
   if (!iso) return '—'
@@ -103,6 +126,7 @@ async function loadOrder() {
   loading.value = true
   errorMessage.value = ''
   try {
+    await loadCommerceCapabilities(true)
     order.value = await fetchOrderDetail(route.params.id)
   } catch (error) {
     errorMessage.value = commerceErrorMessage(error, 'Không thể tải chi tiết đơn hàng.')
@@ -131,15 +155,37 @@ async function handleContinuePayment() {
   paying.value = true
   errorMessage.value = ''
   try {
+    await loadCommerceCapabilities(true)
+    const gateway = activeGatewayCode.value
+    if (!gateway) {
+      errorMessage.value = 'Hiện chưa có cổng thanh toán khả dụng để tiếp tục giao dịch.'
+      return
+    }
     const payment = await initiatePayment(
       order.value.maDonHang,
-      'MOCK_SANDBOX',
+      gateway,
       generateIdempotencyKey('detail-pay'),
     )
-    await router.push({
-      name: 'mock-payment',
-      query: { txnRef: payment.maGiaoDichNoiBo, orderId: String(order.value.maDonHang) },
-    })
+    if (payment.congThanhToan === 'VNPAY_SANDBOX') {
+      if (!isAllowedVnPaySandboxUrl(payment.paymentUrl)) {
+        errorMessage.value = 'Liên kết cổng thanh toán VNPAY không hợp lệ. Vui lòng thử lại.'
+        return
+      }
+      saveCheckoutReturnContext({
+        orderId: order.value.maDonHang,
+        source: 'ORDER_RETRY',
+      })
+      window.location.assign(payment.paymentUrl)
+      return
+    }
+    if (payment.congThanhToan === 'MOCK_SANDBOX' && commerceState.mockPaymentEnabled) {
+      await router.push({
+        name: 'mock-payment',
+        query: { txnRef: payment.maGiaoDichNoiBo, orderId: String(order.value.maDonHang) },
+      })
+      return
+    }
+    errorMessage.value = 'Phương thức thanh toán trả về từ hệ thống hiện không khả dụng.'
   } catch (error) {
     errorMessage.value = commerceErrorMessage(error, 'Không thể tiếp tục thanh toán.')
   } finally {
@@ -303,7 +349,7 @@ onMounted(() => {
                 <tr v-for="p in order.thanhToans" :key="p.maThanhToan">
                   <td class="py-3 pr-4 font-medium text-navy tabular-nums">{{ p.maGiaoDichNoiBo }}</td>
                   <td class="py-3 pr-4 text-slate-600">
-                    {{ p.laThanhToanMoPhong ? 'Mock Sandbox' : p.congThanhToan }}
+                    {{ p.laThanhToanMoPhong ? 'Thử nghiệm' : (p.congThanhToan?.startsWith('VNPAY') ? 'VNPAY' : p.congThanhToan) }}
                   </td>
                   <td class="py-3 pr-4 font-semibold text-navy tabular-nums">{{ formatVnd(p.soTien) }}</td>
                   <td class="py-3 pr-4">

@@ -22,6 +22,7 @@ import {
   fetchAdminOrders,
   fetchAdminReconciliationQueue,
   fetchAdminRevenueDashboard,
+  formatCurrencyVnd,
   formatVnd,
   generateIdempotencyKey,
 } from '@/service/commerceApiService'
@@ -169,31 +170,37 @@ onMounted(() => {
 
     <section v-else-if="overview" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <article class="rounded-2xl border border-border bg-surface p-5">
-        <p class="text-xs font-semibold text-muted">Doanh thu thuần hợp lệ</p>
-        <p class="mt-2 text-2xl font-bold text-navy tabular-nums">{{ formatVnd(overview.doanhThuThuanHopLe) }}</p>
+        <div class="flex items-center justify-between gap-2">
+          <p class="text-xs font-semibold text-muted">Doanh thu ròng mô phỏng (Sandbox)</p>
+          <span class="rounded-full bg-amber/15 px-2 py-0.5 text-[10px] font-bold text-amber-dark">SANDBOX</span>
+        </div>
+        <p class="mt-2 text-2xl font-bold text-navy tabular-nums">{{ formatCurrencyVnd(overview.doanhThuThuanSandbox ?? overview.doanhThuThuanHopLe) }}</p>
         <p class="mt-1 text-xs text-slate-600 tabular-nums">
-          Ghi nhận: {{ formatVnd(overview.doanhThuGhiNhan) }} · Hoàn sự cố: {{ formatVnd(overview.hoanTienSuCo) }}
+          Ghi nhận: {{ formatCurrencyVnd(overview.doanhThuSandbox ?? overview.doanhThuGhiNhan) }} · Hoàn: {{ formatCurrencyVnd(overview.hoanTienSandbox ?? overview.hoanTienSuCo) }}
+        </p>
+        <p class="mt-1 text-[11px] font-medium text-teal-dark tabular-nums">
+          Doanh thu thực (Live): {{ formatCurrencyVnd(overview.doanhThuThuanLive ?? 0) }}
         </p>
       </article>
       <article class="rounded-2xl border border-border bg-surface p-5">
         <p class="text-xs font-semibold text-muted">Đơn hàng thành công</p>
         <p class="mt-2 text-2xl font-bold text-teal-dark tabular-nums">{{ overview.donThanhCong }}</p>
         <p class="mt-1 text-xs text-slate-600 tabular-nums">
-          AOV: {{ formatVnd(overview.giaTriDonTrungBinh) }} · Chờ xử lý: {{ overview.donChuaHoanTat }}
+          Giá trị TB/đơn: {{ formatCurrencyVnd(overview.giaTriDonTrungBinh) }} · Chờ xử lý: {{ overview.donChuaHoanTat }}
         </p>
       </article>
       <article class="rounded-2xl border border-border bg-surface p-5">
         <p class="text-xs font-semibold text-muted">Đối soát &amp; Tiền thu dư</p>
         <p class="mt-2 text-2xl font-bold text-amber-dark tabular-nums">{{ overview.giaoDichCanDoiSoat }}</p>
         <p class="mt-1 text-xs text-slate-600 tabular-nums">
-          Thu dư chờ hoàn: {{ formatVnd(overview.tienThuDuChoHoan) }}
+          Thu dư chờ hoàn: {{ formatCurrencyVnd(overview.tienThuDuChoHoan) }}
         </p>
       </article>
       <article class="rounded-2xl border border-border bg-surface p-5">
         <p class="text-xs font-semibold text-muted">Sự cố &amp; Hoàn tiền ngoại lệ</p>
         <p class="mt-2 text-2xl font-bold text-navy tabular-nums">{{ overview.suCoChuaXuLy }} sự cố</p>
         <p class="mt-1 text-xs text-slate-600 tabular-nums">
-          Đã hoàn xác nhận: {{ formatVnd(overview.tienDaHoanXacNhan) }}
+          Đã hoàn xác nhận: {{ formatCurrencyVnd(overview.tienDaHoanXacNhan) }}
         </p>
       </article>
     </section>
@@ -284,9 +291,9 @@ onMounted(() => {
         >
           <option value="">Tất cả trạng thái</option>
           <option value="PAID">PAID</option>
-          <option value="PENDING">PENDING</option>
-          <option value="FAILED">FAILED</option>
-          <option value="CANCELLED">CANCELLED</option>
+          <option value="PENDING">Chờ xử lý</option>
+          <option value="FAILED">Không thành công</option>
+          <option value="CANCELLED">Đã hủy</option>
           <option value="EXPIRED">EXPIRED</option>
           <option value="REFUNDED">REFUNDED</option>
         </select>

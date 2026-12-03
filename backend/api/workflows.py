@@ -13,6 +13,9 @@ from config.storage import course_media_directory
 from models import KhoaHoc, NguoiDung
 from schemas.workflow import (
     AdminAnalyticsSummaryResponse,
+    AdminCourseAssignmentHistoryItem,
+    AdminCourseDetailResponse,
+    AdminCourseReviewHistoryItem,
     AdminCreateExpertRequest,
     AdminCreateExpertResponse,
     AdminExpertCandidateResponse,
@@ -38,6 +41,8 @@ from schemas.workflow import (
     ExpertSpecialtyItem,
     GrantExpertRoleRequest,
     LessonCreateRequest,
+    LessonProgressUpdateRequest,
+    LessonProgressUpdateResponse,
     LessonResponse,
     LessonUpdateRequest,
     EnrollmentResponse,
@@ -194,10 +199,11 @@ def _course_detail(
         )
         for lesson in ordered_lessons
     ]
+    base_data = CourseResponse.model_validate(course).model_dump()
+    base_data["tenNhaCungCap"] = provider_name
+    base_data["soLuongBaiHoc"] = len(ordered_lessons)
     return CourseDetailResponse(
-        **CourseResponse.model_validate(course).model_dump(),
-        tenNhaCungCap=provider_name,
-        soLuongBaiHoc=len(ordered_lessons),
+        **base_data,
         deCuongCongKhai=public_syllabus,
         baiHocs=[
             CourseLessonDetailResponse(
@@ -348,8 +354,11 @@ def assign_expert_role(
     payload: GrantExpertRoleRequest,
     db: Annotated[Session, Depends(get_db)],
 ) -> AdminUserResponse:
-    expert = _run_workflow(workflow_service.grant_expert_role, db, user_id, payload)
-    return _admin_user_response(expert)
+    _ = (user_id, payload, db)
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail="Chức năng nâng cấp tài khoản học viên thành chuyên gia đã được loại bỏ. Vui lòng tạo tài khoản chuyên gia riêng tại mục Quản lý chuyên gia.",
+    )
 
 
 @router.patch(
@@ -486,6 +495,10 @@ def _expert_profile_response(user: NguoiDung, profile) -> ExpertProfileResponse:
     return ExpertProfileResponse(
         maChuyenGia=profile.maChuyenGia,
         maNguoiDung=profile.maNguoiDung,
+        tenTaiKhoan=user.tenTaiKhoan,
+        hoTen=user.hoTen,
+        email=user.email,
+        soDienThoai=user.soDienThoai,
         tieuSu=profile.tieuSu,
         chuyenMon=profile.chuyenMon,
         soNamKinhNghiem=profile.soNamKinhNghiem,
@@ -599,7 +612,7 @@ def create_admin_expert(
         maChuyenGia=profile.maChuyenGia,
         tenTaiKhoan=user.tenTaiKhoan,
         hoTen=user.hoTen or "",
-        email=user.email or "",
+        email=user.email,
         matKhauTamThoi=temp_password,
         batBuocDoiMatKhau=True,
         message="Đã tạo tài khoản Chuyên gia. Chuyên gia bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên.",
@@ -765,9 +778,75 @@ def list_admin_courses(
     db: Annotated[Session, Depends(get_db)],
 ) -> list[CourseResponse]:
     return [
-        CourseResponse.model_validate(item)
-        for item in workflow_service.list_admin_courses(db)
+        CourseResponse(**item)
+        for item in workflow_service.list_admin_courses_enriched(db)
     ]
+
+
+@router.get(
+    "/admin/courses/{course_id}",
+    response_model=AdminCourseDetailResponse,
+    dependencies=[Depends(require_roles("ADMIN"))],
+)
+def get_admin_course_detail(
+    course_id: int,
+    db: Annotated[Session, Depends(get_db)],
+) -> AdminCourseDetailResponse:
+    info = _run_workflow(workflow_service.get_admin_course_detail, db, course_id)
+    course = info["course"]
+    base = _course_detail(course)
+    review_items = [
+        AdminCourseReviewHistoryItem(
+            maDanhGia=int(r.maDanhGia),
+            maChuyenGia=r.maChuyenGia,
+            tenChuyenGia=(
+                (r.chuyenGia.nguoiDung.hoTen or r.chuyenGia.nguoiDung.tenTaiKhoan)
+                if r.chuyenGia and r.chuyenGia.nguoiDung
+                else None
+            ),
+            trangThai=r.trangThai,
+            noiDungDanhGia=r.noiDungDanhGia,
+            ghiChu=r.ghiChu,
+            diemKyThuat=r.diemKyThuat,
+            diemNoiDung=r.diemNoiDung,
+            ngayTao=r.ngayTao,
+        )
+        for r in info["reviews"]
+    ]
+    assignment_items = [
+        AdminCourseAssignmentHistoryItem(
+            maPhanCong=int(pc.maPhanCong),
+            maChuyenGia=pc.maChuyenGia,
+            tenChuyenGia=(
+                (pc.chuyenGia.nguoiDung.hoTen or pc.chuyenGia.nguoiDung.tenTaiKhoan)
+                if pc.chuyenGia and pc.chuyenGia.nguoiDung
+                else None
+            ),
+            trangThai=pc.trangThai,
+            phuongThucPhanCong=pc.phuongThucPhanCong,
+            soVongKiemDuyet=pc.soVongKiemDuyet,
+            ngayPhanCong=pc.ngayPhanCong,
+            hanTiepNhan=pc.hanTiepNhan,
+            hanKiemDuyet=pc.hanKiemDuyet,
+            lyDoTuChoi=pc.lyDoTuChoi,
+            lyDoHuy=pc.lyDoHuy,
+        )
+        for pc in info["assignments"]
+    ]
+    base_data = base.model_dump()
+    base_data.update(
+        {
+            "tenDanhMuc": info["tenDanhMuc"],
+            "chuyenGiaPhanCong": info["chuyenGiaPhanCong"],
+            "trangThaiPhanCong": info["trangThaiPhanCong"],
+            "lyDoChuaPhanCong": info["lyDoChuaPhanCong"],
+            "soVongKiemDuyetHienTai": int(getattr(course, "soVongKiemDuyetHienTai", 0) or 0),
+            "trangThaiHangDoi": info["trangThaiHangDoi"],
+            "lichSuDanhGia": review_items,
+            "lichSuPhanCong": assignment_items,
+        }
+    )
+    return AdminCourseDetailResponse(**base_data)
 
 
 @router.patch(
@@ -880,6 +959,7 @@ def update_expert_profile(
     profile = _run_workflow(
         workflow_service.update_expert_profile, db, user.maNguoiDung, payload
     )
+    db.refresh(user)
     return _expert_profile_response(user, profile)
 
 
@@ -1073,9 +1153,9 @@ def get_provider_courses(
     db: Annotated[Session, Depends(get_db)],
 ) -> list[CourseResponse]:
     courses = _run_workflow(
-        workflow_service.list_provider_courses, db, user.maNguoiDung
+        workflow_service.list_provider_courses_enriched, db, user.maNguoiDung
     )
-    return [CourseResponse.model_validate(item) for item in courses]
+    return [CourseResponse(**item) for item in courses]
 
 
 @router.post(
@@ -1103,7 +1183,9 @@ def get_provider_course(
     course = _run_workflow(
         workflow_service.get_provider_course, db, user.maNguoiDung, course_id
     )
-    return _course_detail(course)
+    detail = _course_detail(course)
+    detail.soNguoiMua = workflow_service.get_course_active_buyer_count(db, course_id)
+    return detail
 
 
 @router.put("/provider/courses/{course_id}", response_model=CourseResponse)
@@ -1703,7 +1785,11 @@ def get_my_enrollments(
     history = workflow_service.get_user_learning_history(db, user.maNguoiDung)
     completed_by_course: dict[int, set[int]] = {}
     for item in history:
-        if item.tienDo == "COMPLETED" and item.maKhoaHoc is not None and item.maBaiHoc is not None:
+        if (
+            (bool(getattr(item, "daHoanThanh", False)) or item.tienDo in ("COMPLETED", "100.0"))
+            and item.maKhoaHoc is not None
+            and item.maBaiHoc is not None
+        ):
             completed_by_course.setdefault(item.maKhoaHoc, set()).add(item.maBaiHoc)
     return [
         EnrollmentResponse(
@@ -1730,8 +1816,12 @@ def get_learning_course(
     user: Annotated[NguoiDung, Depends(require_roles("USER"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> LearningCourseResponse:
-    course, completed = _run_workflow(
+    course, history_by_lesson = _run_workflow(
         workflow_service.get_user_learning_course, db, user.maNguoiDung, course_id
+    )
+    ordered_lessons = sorted(
+        list(course.baiHocs or []),
+        key=lambda l: (l.thuTu if l.thuTu is not None else 999999, l.maBaiHoc),
     )
     return LearningCourseResponse(
         khoaHoc=CourseResponse.model_validate(course),
@@ -1744,11 +1834,38 @@ def get_learning_course(
                     if item.trangThaiDuyet == "APPROVED"
                     and item.trangThaiHienThi == "VISIBLE"
                 ],
-                daHoanThanh=lesson.maBaiHoc in completed,
+                **workflow_service.compute_lesson_progress_snapshot(
+                    lesson, history_by_lesson.get(lesson.maBaiHoc)
+                ),
             )
-            for lesson in course.baiHocs
+            for lesson in ordered_lessons
         ],
     )
+
+
+@router.put(
+    "/learning/courses/{course_id}/lessons/{lesson_id}/progress",
+    response_model=LessonProgressUpdateResponse,
+)
+def update_learning_lesson_progress(
+    course_id: int,
+    lesson_id: int,
+    payload: LessonProgressUpdateRequest,
+    user: Annotated[NguoiDung, Depends(require_roles("USER"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> LessonProgressUpdateResponse:
+    result = _run_workflow(
+        workflow_service.update_user_lesson_progress,
+        db,
+        user.maNguoiDung,
+        course_id,
+        lesson_id,
+        vi_tri_xem_cuoi_giay=payload.viTriXemCuoiGiay,
+        thoi_luong_video_giay=payload.thoiLuongVideoGiay,
+        client_timestamp_ms=payload.clientTimestampMs,
+        da_ket_thuc_video=payload.daKetThucVideo,
+    )
+    return LessonProgressUpdateResponse(**result)
 
 
 @router.get("/learning/courses/{course_id}/progress", response_model=LearningProgressResponse)

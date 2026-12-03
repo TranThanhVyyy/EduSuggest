@@ -109,12 +109,12 @@ function formatDate(value) {
     <section>
       <p class="text-sm text-muted">Kiểm duyệt</p>
       <h2 class="mt-1 text-2xl font-bold tracking-tight text-navy">{{ isHistory ? 'Lịch sử kiểm duyệt' : 'Theo dõi kiểm duyệt' }}</h2>
-      <p class="mt-2 text-sm leading-6 text-muted">{{ isHistory ? 'Các khóa học đã gửi và các mốc lịch sử có dữ liệu.' : 'Theo dõi trạng thái, thời gian gửi, Reviewer và phản hồi nếu dữ liệu hiện có.' }}</p>
+      <p class="mt-2 text-sm leading-6 text-muted">{{ isHistory ? 'Danh sách các khóa học đã gửi và lịch sử xử lý.' : 'Theo dõi trạng thái, thời gian gửi, chuyên gia phụ trách và phản hồi.' }}</p>
     </section>
 
     <section class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
       <div class="grid gap-3 border-b border-slate-200 p-4 md:grid-cols-[minmax(240px,1fr)_230px]">
-        <SearchInput v-model="query" label="Tìm khóa học kiểm duyệt" placeholder="Tên, mã, danh mục, Reviewer..." />
+        <SearchInput v-model="query" label="Tìm khóa học kiểm duyệt" placeholder="Tên khóa học, mã, danh mục, chuyên gia..." />
         <label class="sr-only" for="provider-review-status">Lọc trạng thái kiểm duyệt</label>
         <select id="provider-review-status" v-model="statusFilter" class="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-primary focus:ring-2 focus:ring-primary/15">
           <option value="">Tất cả trạng thái</option>
@@ -129,7 +129,7 @@ function formatDate(value) {
             <tr>
               <th scope="col" class="whitespace-nowrap px-4 py-3 font-semibold">Nội dung</th>
               <th scope="col" class="whitespace-nowrap px-4 py-3 font-semibold">Ngày cập nhật</th>
-              <th scope="col" class="whitespace-nowrap px-4 py-3 font-semibold">Reviewer phụ trách</th>
+              <th scope="col" class="whitespace-nowrap px-4 py-3 font-semibold">Chuyên gia phụ trách</th>
               <th scope="col" class="whitespace-nowrap px-4 py-3 font-semibold">Trạng thái</th>
               <th scope="col" class="whitespace-nowrap px-4 py-3 font-semibold">Phản hồi</th>
               <th scope="col" class="whitespace-nowrap px-4 py-3 font-semibold">Chi tiết</th>
@@ -162,7 +162,7 @@ function formatDate(value) {
               </th>
               <td class="whitespace-nowrap px-4 py-4 text-muted">{{ formatDate(isHistory ? record.createdAt : (record.submittedAt || record.updatedAt)) }}</td>
               <td class="px-4 py-4 text-muted">{{ record.reviewerName || 'Đang phân công' }}</td>
-              <td class="whitespace-nowrap px-4 py-4"><span class="inline-flex rounded-full bg-background px-2.5 py-1 text-xs font-semibold text-navy">{{ PROVIDER_STATUS_LABELS[record.status] || record.status }}</span></td>
+              <td class="whitespace-nowrap px-4 py-4"><span class="inline-flex rounded-full bg-background px-2.5 py-1 text-xs font-semibold text-navy">{{ PROVIDER_STATUS_LABELS[record.status] || 'Chưa xác định' }}</span></td>
               <td class="max-w-60 px-4 py-4 text-muted">{{ isHistory ? (record.feedback || 'Chưa có phản hồi.') : (record.reviewFeedback || 'Chưa có nhận xét.') }}</td>
               <td class="whitespace-nowrap px-4 py-4">
                 <RouterLink

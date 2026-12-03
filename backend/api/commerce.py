@@ -320,6 +320,7 @@ def initiate_order_payment(
         payload,
         idempotency_key=idempotency_key or "",
         client_ip=client_ip,
+        request_origin=request.headers.get("origin"),
     )
 
 

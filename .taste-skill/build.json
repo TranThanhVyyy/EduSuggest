@@ -1,0 +1,11 @@
+{
+ "page": null,
+ "url": "http://127.0.0.1:5173/admin/experts-overview",
+ "root": null,
+ "kind": "software",
+ "category": "quản trị chuyên gia kiểm duyệt",
+ "primary": "Quản lý hồ sơ",
+ "rounds": 3,
+ "start": "2026-11-27T00:07:26.004Z",
+ "by": "gate.mjs --start"
+}
