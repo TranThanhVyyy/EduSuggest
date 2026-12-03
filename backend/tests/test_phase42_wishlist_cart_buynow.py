@@ -57,7 +57,7 @@ def pg_engine():
         db_name = conn.execute(text("SELECT current_database()")).scalar_one()
         assert db_name == "EduSuggest_phase4_test", f"Refusing to run on {db_name}"
         rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert rev in {"d4e5f6a7b8c9", "e5f6a7b8c9d0"}, f"Unexpected revision {rev}"
+        assert rev in {"d4e5f6a7b8c9", "e5f6a7b8c9d0", "f6a7b8c9d0e1", "a7b8c9d0e1f2"}, f"Unexpected revision {rev}"
     yield engine
     engine.dispose()
 

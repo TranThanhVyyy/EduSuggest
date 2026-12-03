@@ -2,13 +2,17 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import {
+  AlertTriangle,
   ArrowLeft,
   BookOpen,
   CheckCircle2,
+  Clock,
+  ExternalLink,
   FileText,
   Play,
   Save,
   Send,
+  XCircle,
 } from 'lucide-vue-next'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
@@ -32,6 +36,7 @@ const loading = ref(true)
 const error = ref('')
 const feedback = ref('')
 const detail = ref(null)
+const selectedLessonIdx = ref(0)
 
 const savingDraft = ref(false)
 const lastDraftSavedAt = ref('')
@@ -49,11 +54,62 @@ const form = reactive({
   ghiChu: '',
 })
 
+const DECISION_OPTIONS = [
+  {
+    value: 'APPROVED',
+    label: 'Phê duyệt học thuật',
+    hint: 'Đạt yêu cầu chuyên môn',
+    icon: CheckCircle2,
+    activeClass: 'border-teal bg-teal-light/40 text-navy',
+    iconClass: 'text-teal',
+  },
+  {
+    value: 'NEEDS_REVISION',
+    label: 'Yêu cầu chỉnh sửa',
+    hint: 'Trả lại để bổ sung',
+    icon: AlertTriangle,
+    activeClass: 'border-amber bg-amber-light/50 text-navy',
+    iconClass: 'text-amber-dark',
+  },
+  {
+    value: 'REJECTED',
+    label: 'Từ chối nội dung',
+    hint: 'Không đạt tiêu chuẩn',
+    icon: XCircle,
+    activeClass: 'border-danger bg-rose-50 text-navy',
+    iconClass: 'text-danger',
+  },
+]
+
 const canEditReview = computed(() =>
   ['ACCEPTED', 'IN_PROGRESS'].includes(detail.value?.trangThai || ''),
 )
 const isCourse = computed(() => detail.value?.loaiDoiTuong === 'COURSE')
 const content = computed(() => detail.value?.noiDungKiemDuyet || null)
+const lessonsList = computed(() => (Array.isArray(content.value?.baiHocs) ? content.value.baiHocs : []))
+const activeLesson = computed(() => lessonsList.value[selectedLessonIdx.value] || null)
+
+const avgScore = computed(() => {
+  const k = form.diemKyThuat !== '' ? Number(form.diemKyThuat) : null
+  const n = form.diemNoiDung !== '' ? Number(form.diemNoiDung) : null
+  if (k === null && n === null) return null
+  if (k !== null && n !== null) return ((k + n) / 2).toFixed(1)
+  return (k ?? n).toFixed(1)
+})
+
+const ASSIGNMENT_STATUS_LABELS = {
+  ASSIGNED: 'Chờ tiếp nhận',
+  ACCEPTED: 'Đã tiếp nhận',
+  IN_PROGRESS: 'Đang thẩm định',
+  COMPLETED: 'Đã hoàn thành',
+  EXPIRED: 'Hết hạn',
+  REVOKED: 'Đã thu hồi',
+  REASSIGNED: 'Đã chuyển phân công',
+}
+
+function assignmentStatusLabel(st) {
+  return ASSIGNMENT_STATUS_LABELS[st] || st || 'Đang xử lý'
+}
 
 function markDirty() {
   isDirty.value = true
@@ -69,7 +125,7 @@ async function openReviewMaterial(material) {
       title: material.tieuDe,
     })
   } catch (err) {
-    error.value = extractApiError(err, 'Không thể mở tệp. Assignment có thể đã hết hiệu lực hoặc eligibility đã thay đổi.')
+    error.value = extractApiError(err, 'Không thể mở tệp. Nhiệm vụ có thể đã hết hiệu lực hoặc quyền truy cập đã thay đổi.')
   } finally {
     openingMaterialId.value = ''
   }
@@ -90,6 +146,7 @@ async function loadDetail() {
   try {
     const data = await fetchMyAssignmentDetail(assignmentId.value)
     detail.value = data
+    selectedLessonIdx.value = 0
     if (data?.banNhapDanhGia) {
       hydrateDraft(data.banNhapDanhGia)
     }
@@ -120,7 +177,7 @@ async function handleStart() {
   error.value = ''
   try {
     await startMyAssignment(assignmentId.value)
-    feedback.value = 'Nhiệm vụ đã chuyển sang trạng thái ĐANG KIỂM DUYỆT (IN_PROGRESS).'
+    feedback.value = 'Nhiệm vụ đã chuyển sang trạng thái Đang thẩm định.'
     await loadDetail()
   } catch (err) {
     error.value = extractApiError(err, 'Không thể bắt đầu kiểm duyệt.')
@@ -211,31 +268,45 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="space-y-6">
-    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-      <div class="flex items-center gap-3">
+    <!-- Top Academic Review Studio Bar (no uppercase kicker) -->
+    <header class="flex flex-wrap items-center justify-between gap-4 border-b border-border/80 pb-4">
+      <div class="flex min-w-0 items-center gap-3">
         <button
           type="button"
-          class="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-semibold text-navy hover:bg-subtle"
+          class="ui-button ui-button--outline ui-button--sm inline-flex items-center gap-1.5 shrink-0"
           @click="router.push({ name: 'reviewer-assignments' })"
         >
           <ArrowLeft :size="14" aria-hidden="true" />
-          <span>Quay lại</span>
+          <span>Hộp thư</span>
         </button>
-        <div>
-          <p class="text-xs font-semibold uppercase tracking-wider text-teal">Không gian kiểm duyệt · PC#{{ assignmentId }}</p>
-          <h1 class="text-xl font-bold text-navy">{{ detail?.tieuDeDoiTuong || `Nhiệm vụ #${assignmentId}` }}</h1>
+        <div class="min-w-0">
+          <h1 class="truncate font-display text-xl font-bold tracking-tight text-navy sm:text-2xl">
+            {{ detail?.tieuDeDoiTuong || `Nhiệm vụ #${assignmentId}` }}
+          </h1>
+          <div v-if="detail" class="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-xs text-slate-500 tabular-nums">
+            <span class="font-mono font-semibold text-navy">Mã #{{ assignmentId }}</span>
+            <span>·</span>
+            <span>{{ isCourse ? 'Khóa học' : 'Tài liệu' }} #{{ detail.maDoiTuong }}</span>
+            <span>·</span>
+            <span>Vòng {{ detail.soVongKiemDuyet }}</span>
+            <span>·</span>
+            <span class="inline-flex items-center gap-1">
+              <Clock :size="12" aria-hidden="true" />
+              Hạn duyệt: {{ formatDateTimeVi(detail.hanKiemDuyet) }}
+            </span>
+          </div>
         </div>
       </div>
 
-      <div v-if="detail" class="flex items-center gap-2">
+      <div v-if="detail" class="flex flex-wrap items-center gap-2 shrink-0">
         <UiStatusBadge
           :tone="detail.trangThai === 'COMPLETED' ? 'success' : detail.trangThai === 'IN_PROGRESS' ? 'teal' : detail.trangThai === 'ASSIGNED' ? 'warning' : 'info'"
-          :label="detail.trangThai"
+          :label="assignmentStatusLabel(detail.trangThai)"
         />
         <button
           v-if="detail.trangThai === 'ASSIGNED' && detail.allowedActions?.includes('accept')"
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg bg-teal px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-dark disabled:opacity-50"
+          class="ui-button ui-button--secondary ui-button--sm inline-flex items-center gap-1.5"
           :disabled="actionBusy"
           @click="handleAccept"
         >
@@ -245,7 +316,7 @@ onBeforeUnmount(() => {
         <button
           v-if="detail.trangThai === 'ACCEPTED' && detail.allowedActions?.includes('start')"
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg bg-navy px-3.5 py-2 text-xs font-semibold text-white hover:bg-navy/90 disabled:opacity-50"
+          class="ui-button ui-button--primary ui-button--sm inline-flex items-center gap-1.5"
           :disabled="actionBusy"
           @click="handleStart"
         >
@@ -261,140 +332,244 @@ onBeforeUnmount(() => {
     <UiSkeleton v-if="loading" variant="table" :lines="6" />
 
     <template v-else-if="detail">
-      <!-- Gate for ASSIGNED (not yet accepted) -->
       <UiAlert
         v-if="detail.trangThai === 'ASSIGNED'"
         variant="info"
         title="Nội dung chi tiết chỉ mở sau khi bạn tiếp nhận nhiệm vụ"
-        :message="`Hạn tiếp nhận: ${formatDateTimeVi(detail.hanTiepNhan)}. Vui lòng bấm Tiếp nhận để xem toàn bộ bài học/tài liệu và bắt đầu đánh giá.`"
+        :message="`Hạn tiếp nhận: ${formatDateTimeVi(detail.hanTiepNhan)}. Vui lòng bấm Tiếp nhận để mở khóa bài học, tài liệu và phiếu đánh giá.`"
       />
 
-      <!-- Workspace Grid (2 cols on desktop) -->
-      <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <!-- Left 7 cols: Content Inspection -->
-        <div class="space-y-4 lg:col-span-7">
-          <section class="rounded-xl border border-border bg-surface p-5 space-y-3">
-            <div class="flex items-center gap-2 border-b border-border/70 pb-3">
-              <component :is="isCourse ? BookOpen : FileText" :size="16" class="text-teal" aria-hidden="true" />
-              <h2 class="text-sm font-bold text-navy">
-                {{ isCourse ? 'Thông tin khóa học & nội dung bài học' : 'Thông tin tài liệu độc lập' }}
-              </h2>
+      <!-- Multi-Pane Review Studio (7 + 5 cols on desktop) -->
+      <div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        <!-- Left 7 cols: Focused Academic Reader + Interactive Lesson Outline -->
+        <div class="space-y-5 lg:col-span-7">
+          <section class="rounded-2xl border border-border bg-surface p-6 space-y-5">
+            <div class="flex items-center justify-between border-b border-border/70 pb-3.5">
+              <div class="flex items-center gap-2">
+                <component :is="isCourse ? BookOpen : FileText" :size="17" class="text-teal" aria-hidden="true" />
+                <h2 class="text-[15px] font-bold text-navy">
+                  {{ isCourse ? 'Nội dung khóa học & Đề cương bài giảng' : 'Nội dung tài liệu độc lập' }}
+                </h2>
+              </div>
+              <span v-if="isCourse && lessonsList.length" class="text-xs font-medium text-slate-500 tabular-nums">
+                {{ lessonsList.length }} bài học
+              </span>
             </div>
 
-            <div class="grid grid-cols-2 gap-3 text-xs">
-              <div><span class="text-muted">Loại / Mã:</span><p class="font-semibold text-navy">{{ detail.loaiDoiTuong }} #{{ detail.maDoiTuong }}</p></div>
-              <div><span class="text-muted">Vòng kiểm duyệt:</span><p class="font-semibold text-navy">Vòng {{ detail.soVongKiemDuyet }}</p></div>
-              <div><span class="text-muted">Hạn tiếp nhận:</span><p class="font-medium text-ink tabular-nums">{{ formatDateTimeVi(detail.hanTiepNhan) }}</p></div>
-              <div><span class="text-muted">Hạn kiểm duyệt:</span><p class="font-medium text-ink tabular-nums">{{ formatDateTimeVi(detail.hanKiemDuyet) }}</p></div>
+            <!-- SLA Metadata Strip -->
+            <div class="grid grid-cols-2 gap-3 rounded-xl border border-border/70 bg-canvas p-3.5 text-xs sm:grid-cols-4">
+              <div>
+                <span class="text-slate-500">Đối tượng</span>
+                <p class="mt-0.5 font-semibold text-navy">{{ isCourse ? 'Khóa học' : 'Tài liệu' }} #{{ detail.maDoiTuong }}</p>
+              </div>
+              <div>
+                <span class="text-slate-500">Vòng thẩm định</span>
+                <p class="mt-0.5 font-semibold text-navy">Vòng {{ detail.soVongKiemDuyet }}</p>
+              </div>
+              <div>
+                <span class="text-slate-500">Hạn tiếp nhận</span>
+                <p class="mt-0.5 font-medium text-ink tabular-nums">{{ formatDateTimeVi(detail.hanTiepNhan) }}</p>
+              </div>
+              <div>
+                <span class="text-slate-500">Hạn kiểm duyệt</span>
+                <p class="mt-0.5 font-medium text-ink tabular-nums">{{ formatDateTimeVi(detail.hanKiemDuyet) }}</p>
+              </div>
             </div>
 
-            <div v-if="content" class="space-y-4 pt-2 border-t border-border/70 text-sm">
-              <div v-if="content.moTa">
-                <p class="text-xs font-semibold text-muted uppercase">Mô tả</p>
-                <p class="mt-1 whitespace-pre-line text-slate-700">{{ content.moTa }}</p>
+            <div v-if="content" class="space-y-5">
+              <!-- Course / Material Description (comfortable 68ch reading measure) -->
+              <div v-if="content.moTa" class="space-y-1.5">
+                <h3 class="text-xs font-semibold text-slate-500">Mô tả tổng quan</h3>
+                <p class="max-w-[68ch] whitespace-pre-line text-sm leading-relaxed text-slate-700">{{ content.moTa }}</p>
               </div>
 
-              <!-- Course Lessons -->
-              <div v-if="isCourse && Array.isArray(content.baiHocs)" class="space-y-2.5">
-                <p class="text-xs font-semibold text-muted uppercase">Danh sách bài học ({{ content.baiHocs.length }})</p>
-                <div
-                  v-for="(lesson, idx) in content.baiHocs"
-                  :key="lesson.maBaiHoc || idx"
-                  class="rounded-lg border border-border bg-canvas p-3.5 space-y-1"
-                >
-                  <p class="text-xs font-bold text-navy">{{ idx + 1 }}. {{ lesson.tieuDe || 'Bài học' }}</p>
-                  <p v-if="lesson.noiDung" class="text-xs leading-relaxed text-slate-600 whitespace-pre-line">{{ lesson.noiDung }}</p>
+              <!-- Interactive Lesson Outline + Reader -->
+              <div v-if="isCourse && lessonsList.length" class="space-y-3">
+                <h3 class="text-xs font-semibold text-slate-500">Chọn bài học để kiểm tra chi tiết</h3>
+                <div class="grid grid-cols-1 gap-3 md:grid-cols-12">
+                  <nav class="space-y-1 md:col-span-5" aria-label="Danh sách bài học kiểm duyệt">
+                    <button
+                      v-for="(lesson, idx) in lessonsList"
+                      :key="lesson.maBaiHoc || idx"
+                      type="button"
+                      class="flex w-full items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs transition-colors"
+                      :class="
+                        selectedLessonIdx === idx
+                          ? 'border-teal bg-teal-light/35 font-semibold text-navy'
+                          : 'border-border/70 bg-canvas/60 text-slate-600 hover:bg-subtle'
+                      "
+                      @click="selectedLessonIdx = idx"
+                    >
+                      <span class="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-surface text-[11px] font-bold text-navy tabular-nums border border-border">
+                        {{ idx + 1 }}
+                      </span>
+                      <span class="line-clamp-2 leading-snug">{{ lesson.tieuDe || `Bài học ${idx + 1}` }}</span>
+                    </button>
+                  </nav>
+
+                  <article v-if="activeLesson" class="rounded-xl border border-border bg-canvas p-4 space-y-2 md:col-span-7">
+                    <div class="flex items-center justify-between gap-2 border-b border-border/60 pb-2">
+                      <h4 class="text-sm font-bold text-navy">
+                        Bài {{ selectedLessonIdx + 1 }}: {{ activeLesson.tieuDe || 'Bài học' }}
+                      </h4>
+                    </div>
+                    <p v-if="activeLesson.noiDung" class="whitespace-pre-line text-[13.5px] leading-relaxed text-slate-700">
+                      {{ activeLesson.noiDung }}
+                    </p>
+                    <p v-else class="text-xs italic text-slate-500">Bài học này chưa có nội dung văn bản chi tiết.</p>
+                  </article>
                 </div>
               </div>
 
+              <!-- Course Protected Materials -->
               <div v-if="isCourse && Array.isArray(content.taiLieus) && content.taiLieus.length" class="space-y-2.5">
-                <p class="text-xs font-semibold uppercase text-muted">Tệp tài liệu cần kiểm duyệt</p>
-                <button
-                  v-for="material in content.taiLieus"
-                  :key="material.maTaiLieu"
-                  type="button"
-                  :disabled="openingMaterialId === String(material.maTaiLieu)"
-                  class="flex w-full items-center justify-between gap-3 rounded-lg border border-border bg-canvas p-3 text-left text-xs font-semibold text-navy hover:border-teal hover:text-teal disabled:opacity-60"
-                  @click="openReviewMaterial(material)"
-                >
-                  <span class="truncate">{{ material.tieuDe || `Tài liệu #${material.maTaiLieu}` }}</span>
-                  <span>{{ openingMaterialId === String(material.maTaiLieu) ? 'Đang mở…' : 'Mở tệp' }}</span>
-                </button>
+                <h3 class="text-xs font-semibold text-slate-500">Tệp học liệu đính kèm ({{ content.taiLieus.length }})</h3>
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <button
+                    v-for="material in content.taiLieus"
+                    :key="material.maTaiLieu"
+                    type="button"
+                    :disabled="openingMaterialId === String(material.maTaiLieu)"
+                    class="flex items-center justify-between gap-2 rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-left text-xs font-semibold text-navy transition-colors hover:border-teal hover:text-teal disabled:opacity-60"
+                    @click="openReviewMaterial(material)"
+                  >
+                    <span class="truncate">{{ material.tieuDe || `Tài liệu #${material.maTaiLieu}` }}</span>
+                    <ExternalLink :size="13" class="shrink-0" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
 
-              <!-- Standalone Material URL -->
-              <div v-if="!isCourse && content.duongDanTep" class="rounded-lg border border-border bg-canvas p-3.5 text-xs">
-                <p class="font-semibold text-navy">Đường dẫn tệp / tài nguyên</p>
+              <!-- Standalone Material File -->
+              <div v-if="!isCourse && content.duongDanTep" class="flex items-center justify-between gap-3 rounded-xl border border-border bg-canvas p-4 text-xs">
+                <div>
+                  <p class="font-semibold text-navy">Tệp tài liệu cần thẩm định</p>
+                  <p class="mt-0.5 text-slate-500">Mở qua liên kết ủy quyền an toàn của EduSuggest-UTE.</p>
+                </div>
                 <button
                   type="button"
                   :disabled="openingMaterialId === String(content.maTaiLieu)"
-                  class="mt-2 ui-button ui-button--outline ui-button--sm"
+                  class="ui-button ui-button--outline ui-button--sm inline-flex items-center gap-1.5"
                   @click="openReviewMaterial(content)"
                 >
-                  {{ openingMaterialId === String(content.maTaiLieu) ? 'Đang mở…' : 'Mở tệp được bảo vệ' }}
+                  <ExternalLink :size="13" aria-hidden="true" />
+                  <span>{{ openingMaterialId === String(content.maTaiLieu) ? 'Đang mở…' : 'Mở tệp' }}</span>
                 </button>
               </div>
             </div>
           </section>
         </div>
 
-        <!-- Right 5 cols: Review Decision & Draft Form -->
-        <div class="space-y-4 lg:col-span-5">
-          <section class="rounded-xl border border-border bg-surface p-5 space-y-4">
-            <div class="flex items-center justify-between border-b border-border/70 pb-3">
-              <h2 class="text-sm font-bold text-navy">Phiếu đánh giá chuyên môn</h2>
-              <span v-if="lastDraftSavedAt" class="text-[11px] text-teal font-medium">Đã lưu: {{ lastDraftSavedAt }}</span>
-              <span v-else-if="isDirty" class="text-[11px] text-amber-dark font-medium">Chưa lưu bản nháp</span>
+        <!-- Right 5 cols: Sticky Academic Evaluation & Decision Dock -->
+        <aside class="lg:sticky lg:top-6 lg:col-span-5">
+          <section class="rounded-2xl border border-border bg-surface p-6 space-y-5">
+            <div class="flex items-center justify-between border-b border-border/70 pb-3.5">
+              <div>
+                <h2 class="text-[15px] font-bold text-navy">Phiếu thẩm định chuyên môn</h2>
+                <p v-if="avgScore !== null" class="mt-0.5 text-xs text-slate-500 tabular-nums">
+                  Điểm trung bình dự kiến: <strong class="text-teal">{{ avgScore }} / 10</strong>
+                </p>
+              </div>
+              <span v-if="lastDraftSavedAt" class="rounded-full bg-teal-light/60 px-2.5 py-1 text-[11px] font-semibold text-teal-dark">
+                Đã lưu {{ lastDraftSavedAt }}
+              </span>
+              <span v-else-if="isDirty" class="rounded-full bg-amber-light px-2.5 py-1 text-[11px] font-semibold text-amber-dark">
+                Chưa lưu nháp
+              </span>
             </div>
 
-            <div v-if="detail.trangThai === 'COMPLETED'" class="space-y-2 text-xs">
-              <UiAlert variant="success" title="Nhiệm vụ đã hoàn thành" message="Kết quả kiểm duyệt đã được ghi nhận và không thể chỉnh sửa." />
-              <div v-if="detail.ketQuaDanhGia" class="rounded-lg bg-subtle/60 p-3 space-y-1">
-                <p><strong>Quyết định:</strong> {{ detail.ketQuaDanhGia.trangThai }}</p>
-                <p v-if="detail.ketQuaDanhGia.noiDungDanhGia"><strong>Nhận xét:</strong> {{ detail.ketQuaDanhGia.noiDungDanhGia }}</p>
-                <p v-if="detail.ketQuaDanhGia.ghiChu"><strong>Ghi chú:</strong> {{ detail.ketQuaDanhGia.ghiChu }}</p>
+            <div v-if="detail.trangThai === 'COMPLETED'" class="space-y-3 text-xs">
+              <UiAlert variant="success" title="Nhiệm vụ đã hoàn thành" message="Kết quả kiểm duyệt đã được ghi nhận và khóa chỉnh sửa." />
+              <div v-if="detail.ketQuaDanhGia" class="rounded-xl border border-border bg-canvas p-4 space-y-2">
+                <p><strong class="text-navy">Quyết định:</strong> {{ detail.ketQuaDanhGia.trangThai }}</p>
+                <p v-if="detail.ketQuaDanhGia.noiDungDanhGia"><strong class="text-navy">Nhận xét:</strong> {{ detail.ketQuaDanhGia.noiDungDanhGia }}</p>
+                <p v-if="detail.ketQuaDanhGia.ghiChu"><strong class="text-navy">Ghi chú gửi đối tác:</strong> {{ detail.ketQuaDanhGia.ghiChu }}</p>
               </div>
             </div>
 
-            <form v-else-if="canEditReview" class="space-y-3.5 text-xs" @submit.prevent="requestDecisionSubmit">
-              <label class="block font-semibold text-navy">
-                Quyết định kiểm duyệt <span class="text-danger">*</span>
-                <select v-model="form.trangThai" class="mt-1.5 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-xs text-ink focus:border-teal focus:outline-none" @change="markDirty">
-                  <option value="APPROVED">Phê duyệt học thuật (APPROVED)</option>
-                  <option value="NEEDS_REVISION">Yêu cầu chỉnh sửa (NEEDS_REVISION)</option>
-                  <option value="REJECTED">Từ chối nội dung (REJECTED)</option>
-                </select>
-              </label>
+            <form v-else-if="canEditReview" class="space-y-4 text-xs" @submit.prevent="requestDecisionSubmit">
+              <!-- Tactile 3-Way Decision Selector -->
+              <fieldset class="space-y-2">
+                <legend class="font-semibold text-navy">Quyết định kiểm duyệt <span class="text-danger">*</span></legend>
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <button
+                    v-for="opt in DECISION_OPTIONS"
+                    :key="opt.value"
+                    type="button"
+                    class="flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all"
+                    :class="
+                      form.trangThai === opt.value
+                        ? opt.activeClass
+                        : 'border-border bg-canvas/70 text-slate-600 hover:bg-subtle'
+                    "
+                    @click="form.trangThai = opt.value; markDirty()"
+                  >
+                    <component :is="opt.icon" :size="15" :class="opt.iconClass" aria-hidden="true" />
+                    <span class="text-[12px] font-bold leading-tight">{{ opt.label }}</span>
+                    <span class="text-[11px] opacity-80">{{ opt.hint }}</span>
+                  </button>
+                </div>
+              </fieldset>
 
+              <!-- Rubric Score Pair -->
               <div class="grid grid-cols-2 gap-3">
                 <label class="block font-semibold text-navy">
                   Điểm kỹ thuật (0–10)
-                  <input v-model="form.diemKyThuat" type="number" step="0.5" min="0" max="10" class="mt-1.5 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-xs tabular-nums focus:border-teal focus:outline-none" @input="markDirty" />
+                  <input
+                    v-model="form.diemKyThuat"
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    max="10"
+                    placeholder="VD: 8.5"
+                    class="mt-1.5 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-xs tabular-nums focus:border-teal focus:outline-none"
+                    @input="markDirty"
+                  />
                 </label>
                 <label class="block font-semibold text-navy">
                   Điểm nội dung (0–10)
-                  <input v-model="form.diemNoiDung" type="number" step="0.5" min="0" max="10" class="mt-1.5 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-xs tabular-nums focus:border-teal focus:outline-none" @input="markDirty" />
+                  <input
+                    v-model="form.diemNoiDung"
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    max="10"
+                    placeholder="VD: 9.0"
+                    class="mt-1.5 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-xs tabular-nums focus:border-teal focus:outline-none"
+                    @input="markDirty"
+                  />
                 </label>
               </div>
 
               <label class="block font-semibold text-navy">
-                Nội dung đánh giá chuyên môn
-                <textarea v-model="form.noiDungDanhGia" rows="4" placeholder="Nhận xét về cấu trúc, độ chính xác học thuật, tài liệu đính kèm..." class="mt-1.5 w-full rounded-lg border border-border bg-canvas p-2.5 text-xs text-ink focus:border-teal focus:outline-none" @input="markDirty" />
+                Nhận xét chuyên môn chi tiết
+                <textarea
+                  v-model="form.noiDungDanhGia"
+                  rows="4"
+                  placeholder="Đánh giá tính chính xác học thuật, cấu trúc bài giảng, chất lượng học liệu..."
+                  class="mt-1.5 w-full rounded-lg border border-border bg-canvas p-3 text-xs leading-relaxed text-ink focus:border-teal focus:outline-none"
+                  @input="markDirty"
+                />
               </label>
 
               <label class="block font-semibold text-navy">
-                Ghi chú gửi Nhà cung cấp <span v-if="form.trangThai !== 'APPROVED'" class="text-danger">*</span>
-                <textarea v-model="form.ghiChu" rows="3" placeholder="Bắt buộc nêu rõ điểm cần sửa nếu từ chối hoặc yêu cầu chỉnh sửa..." class="mt-1.5 w-full rounded-lg border border-border bg-canvas p-2.5 text-xs text-ink focus:border-teal focus:outline-none" @input="markDirty" />
+                Ghi chú gửi Nhà phát triển khóa học <span v-if="form.trangThai !== 'APPROVED'" class="text-danger">*</span>
+                <textarea
+                  v-model="form.ghiChu"
+                  rows="3"
+                  placeholder="Bắt buộc nêu rõ các mục cần bổ sung/sửa nếu yêu cầu chỉnh sửa hoặc từ chối..."
+                  class="mt-1.5 w-full rounded-lg border border-border bg-canvas p-3 text-xs leading-relaxed text-ink focus:border-teal focus:outline-none"
+                  @input="markDirty"
+                />
               </label>
 
-              <p class="text-[11px] leading-relaxed text-muted">
-                Lưu ý: Phê duyệt học thuật không tự động công khai khóa học; quyền xuất bản thuộc phạm vi hiển thị theo quy trình hệ thống.
+              <p class="rounded-lg bg-subtle/70 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
+                Phê duyệt học thuật xác nhận đạt chất lượng chuyên môn; quyền bật hiển thị công khai thuộc phạm vi quản trị hiển thị.
               </p>
 
-              <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <button
                   type="button"
-                  class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-semibold text-navy hover:bg-subtle disabled:opacity-50"
+                  class="ui-button ui-button--outline ui-button--sm inline-flex items-center gap-1.5"
                   :disabled="savingDraft"
                   @click="handleSaveDraft"
                 >
@@ -404,7 +579,7 @@ onBeforeUnmount(() => {
 
                 <button
                   type="submit"
-                  class="inline-flex items-center gap-1.5 rounded-lg bg-navy px-4 py-2 text-xs font-semibold text-white hover:bg-navy/90 disabled:opacity-50"
+                  class="ui-button ui-button--primary ui-button--sm inline-flex items-center gap-1.5"
                   :disabled="submitting"
                 >
                   <Send :size="14" aria-hidden="true" />
@@ -413,11 +588,11 @@ onBeforeUnmount(() => {
               </div>
             </form>
 
-            <p v-else class="text-xs text-muted">
+            <p v-else class="text-xs text-slate-500">
               Nhiệm vụ ở trạng thái <strong>{{ detail.trangThai }}</strong> không cho phép chỉnh sửa biểu mẫu đánh giá.
             </p>
           </section>
-        </div>
+        </aside>
       </div>
     </template>
 
@@ -425,14 +600,14 @@ onBeforeUnmount(() => {
     <div v-if="confirmOpen" class="fixed inset-0 z-50 flex items-center justify-center bg-navy/40 p-4 backdrop-blur-[2px]">
       <div class="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-2xl" role="dialog" aria-modal="true" aria-label="Xác nhận gửi quyết định kiểm duyệt">
         <h2 class="text-base font-bold text-navy">Xác nhận gửi quyết định chính thức</h2>
-        <p class="mt-2 text-xs leading-relaxed text-muted">
-          Quyết định: <strong class="text-navy">{{ form.trangThai }}</strong>. Sau khi gửi, nhiệm vụ sẽ chuyển sang <code>COMPLETED</code> và không thể chỉnh sửa lại.
+        <p class="mt-2 text-xs leading-relaxed text-slate-600">
+          Quyết định: <strong class="text-navy">{{ form.trangThai === 'APPROVED' ? 'Phê duyệt học thuật' : form.trangThai === 'NEEDS_REVISION' ? 'Yêu cầu chỉnh sửa' : 'Từ chối nội dung' }}</strong>. Sau khi gửi, nhiệm vụ sẽ hoàn tất và không thể chỉnh sửa lại.
         </p>
         <div class="mt-5 flex justify-end gap-2">
-          <button type="button" class="rounded-lg border border-border px-3.5 py-2 text-xs font-semibold text-navy hover:bg-subtle" :disabled="submitting" @click="confirmOpen = false">
+          <button type="button" class="ui-button ui-button--outline ui-button--sm" :disabled="submitting" @click="confirmOpen = false">
             Xem lại
           </button>
-          <button type="button" class="rounded-lg bg-teal px-4 py-2 text-xs font-semibold text-white hover:bg-teal-dark disabled:opacity-50" :disabled="submitting" @click="confirmDecisionSubmit">
+          <button type="button" class="ui-button ui-button--secondary ui-button--sm" :disabled="submitting" @click="confirmDecisionSubmit">
             {{ submitting ? 'Đang gửi...' : 'Xác nhận gửi' }}
           </button>
         </div>

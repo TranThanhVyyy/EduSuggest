@@ -1,0 +1,287 @@
+{
+  "ablation": [
+    {
+      "stage": "A_Baseline_v1",
+      "val50_p5": 0.34,
+      "val50_r5": 0.5283,
+      "val50_ndcg5": 0.51,
+      "val50_mrr5": 0.66,
+      "test50_p5": 0.432,
+      "test50_r5": 0.6717,
+      "test50_f1_5": 0.5258,
+      "test50_ndcg5": 0.6358,
+      "test50_mrr5": 0.7687,
+      "track7_c_p5": 0.7714,
+      "track7_c_r5": 0.2419,
+      "track7_c_f1_5": 0.3683,
+      "track7_c_hr5": 1.0,
+      "track7_c_ndcg5": 0.8306,
+      "track7_c_mrr5": 1.0,
+      "track7_c_p10": 0.5143,
+      "track7_c_r10": 0.3218,
+      "track7_c_ndcg10": 0.6262,
+      "track7_c_cov10_pct": 42.0,
+      "track7_c_div10": 0.6429,
+      "track7_m_p5": 1.0,
+      "track7_m_ndcg5": 1.0,
+      "track7_m_mrr5": 1.0,
+      "track7_m_p10": 0.9857,
+      "track7_m_cov10_pct": 26.55,
+      "track7_m_div10": 0.1286,
+      "hist7_c_p5": 0.1429,
+      "hist7_c_ndcg5": 0.1671,
+      "hist7_c_mrr5": 0.3857,
+      "hist7_m_p5": 0.1429
+    },
+    {
+      "stage": "B_Preprocess_MaxDF_Sublinear",
+      "val50_p5": 0.452,
+      "val50_r5": 0.705,
+      "val50_ndcg5": 0.667,
+      "val50_mrr5": 0.7267,
+      "test50_p5": 0.528,
+      "test50_r5": 0.825,
+      "test50_f1_5": 0.6439,
+      "test50_ndcg5": 0.764,
+      "test50_mrr5": 0.8023,
+      "track7_c_p5": 0.7714,
+      "track7_c_r5": 0.2411,
+      "track7_c_f1_5": 0.3674,
+      "track7_c_hr5": 1.0,
+      "track7_c_ndcg5": 0.8188,
+      "track7_c_mrr5": 1.0,
+      "track7_c_p10": 0.5286,
+      "track7_c_r10": 0.3281,
+      "track7_c_ndcg10": 0.635,
+      "track7_c_cov10_pct": 44.0,
+      "track7_c_div10": 0.6429,
+      "track7_m_p5": 1.0,
+      "track7_m_ndcg5": 1.0,
+      "track7_m_mrr5": 1.0,
+      "track7_m_p10": 0.9714,
+      "track7_m_cov10_pct": 26.55,
+      "track7_m_div10": 0.1429,
+      "hist7_c_p5": 0.2286,
+      "hist7_c_ndcg5": 0.2488,
+      "hist7_c_mrr5": 0.4762,
+      "hist7_m_p5": 0.1429
+    },
+    {
+      "stage": "C_B_Plus_Bigrams",
+      "val50_p5": 0.524,
+      "val50_r5": 0.8233,
+      "val50_ndcg5": 0.7549,
+      "val50_mrr5": 0.7773,
+      "test50_p5": 0.568,
+      "test50_r5": 0.8917,
+      "test50_f1_5": 0.694,
+      "test50_ndcg5": 0.8196,
+      "test50_mrr5": 0.8183,
+      "track7_c_p5": 0.6286,
+      "track7_c_r5": 0.1937,
+      "track7_c_f1_5": 0.2961,
+      "track7_c_hr5": 1.0,
+      "track7_c_ndcg5": 0.7238,
+      "track7_c_mrr5": 1.0,
+      "track7_c_p10": 0.4857,
+      "track7_c_r10": 0.2973,
+      "track7_c_ndcg10": 0.591,
+      "track7_c_cov10_pct": 40.0,
+      "track7_c_div10": 0.7,
+      "track7_m_p5": 1.0,
+      "track7_m_ndcg5": 1.0,
+      "track7_m_mrr5": 1.0,
+      "track7_m_p10": 0.9714,
+      "track7_m_cov10_pct": 26.55,
+      "track7_m_div10": 0.1429,
+      "hist7_c_p5": 0.2286,
+      "hist7_c_ndcg5": 0.2212,
+      "hist7_c_mrr5": 0.35,
+      "hist7_m_p5": 0.1143
+    },
+    {
+      "stage": "D_Selected_v2_FieldWeighting",
+      "val50_p5": 0.6,
+      "val50_r5": 0.9417,
+      "val50_ndcg5": 0.8892,
+      "val50_mrr5": 0.8867,
+      "test50_p5": 0.624,
+      "test50_r5": 0.9767,
+      "test50_f1_5": 0.7615,
+      "test50_ndcg5": 0.9259,
+      "test50_mrr5": 0.9133,
+      "track7_c_p5": 0.7714,
+      "track7_c_r5": 0.2434,
+      "track7_c_f1_5": 0.37,
+      "track7_c_hr5": 1.0,
+      "track7_c_ndcg5": 0.8154,
+      "track7_c_mrr5": 1.0,
+      "track7_c_p10": 0.5857,
+      "track7_c_r10": 0.3629,
+      "track7_c_ndcg10": 0.6728,
+      "track7_c_cov10_pct": 46.0,
+      "track7_c_div10": 0.6143,
+      "track7_m_p5": 1.0,
+      "track7_m_ndcg5": 1.0,
+      "track7_m_mrr5": 1.0,
+      "track7_m_p10": 0.9857,
+      "track7_m_cov10_pct": 26.55,
+      "track7_m_div10": 0.1429,
+      "hist7_c_p5": 0.1714,
+      "hist7_c_ndcg5": 0.2031,
+      "hist7_c_mrr5": 0.3333,
+      "hist7_m_p5": 0.1143
+    },
+    {
+      "stage": "E_D_Plus_L2SignalNorm",
+      "val50_p5": 0.6,
+      "val50_r5": 0.9417,
+      "val50_ndcg5": 0.8892,
+      "val50_mrr5": 0.8867,
+      "test50_p5": 0.624,
+      "test50_r5": 0.9767,
+      "test50_f1_5": 0.7615,
+      "test50_ndcg5": 0.9259,
+      "test50_mrr5": 0.9133,
+      "track7_c_p5": 0.7429,
+      "track7_c_r5": 0.2339,
+      "track7_c_f1_5": 0.3558,
+      "track7_c_hr5": 1.0,
+      "track7_c_ndcg5": 0.8043,
+      "track7_c_mrr5": 1.0,
+      "track7_c_p10": 0.5714,
+      "track7_c_r10": 0.3549,
+      "track7_c_ndcg10": 0.6677,
+      "track7_c_cov10_pct": 49.0,
+      "track7_c_div10": 0.6143,
+      "track7_m_p5": 1.0,
+      "track7_m_ndcg5": 1.0,
+      "track7_m_mrr5": 1.0,
+      "track7_m_p10": 0.9857,
+      "track7_m_cov10_pct": 26.55,
+      "track7_m_div10": 0.1429,
+      "hist7_c_p5": 0.2286,
+      "hist7_c_ndcg5": 0.2067,
+      "hist7_c_mrr5": 0.2619,
+      "hist7_m_p5": 0.1143
+    }
+  ],
+  "track7_baselines": {
+    "popularity": {
+      "p5": 0.2286,
+      "ndcg5": 0.2461,
+      "mrr5": 0.3333,
+      "cov10_pct": 12.0
+    },
+    "latest": {
+      "p5": 0.0,
+      "ndcg5": 0.0,
+      "mrr5": 0.0,
+      "cov10_pct": 10.0
+    },
+    "random_20seeds": {
+      "p5": 0.1771,
+      "ndcg5": 0.1751,
+      "mrr5": 0.3149,
+      "single_seed_cov10_pct": 51.15,
+      "union_20seeds_cov10_pct": 100.0
+    }
+  },
+  "live_8000_verification": {
+    "course_p50_ms": 81.84,
+    "course_p95_ms": 114.9,
+    "material_p50_ms": 82.08,
+    "material_p95_ms": 119.19,
+    "hidden_leaks": 0
+  },
+  "live_persona_checks": [
+    {
+      "persona": "official_persona_frontend",
+      "course_strategy": "content_based",
+      "course_top3": [
+        "Kiểm thử Phần mềm Toàn diện từ Manual Testing đến Automation Testing",
+        "Lập trình Web Backend Hiện đại với Python FastAPI và SQLAlchemy",
+        "Xây dựng REST API với FastAPI và PostgreSQL"
+      ],
+      "material_strategy": "content_based",
+      "material_count": 5
+    },
+    {
+      "persona": "official_persona_backend",
+      "course_strategy": "content_based",
+      "course_top3": [
+        "Lập trình Ứng dụng Di động Đa nền tảng với Flutter và Dart",
+        "React Native và TypeScript thực chiến",
+        "Flutter và Dart từ nền tảng đến ứng dụng"
+      ],
+      "material_strategy": "content_based",
+      "material_count": 5
+    },
+    {
+      "persona": "official_persona_fullstack",
+      "course_strategy": "content_based",
+      "course_top3": [
+        "Quy trình Khoa học dữ liệu với Python",
+        "Nhập môn Khoa học Dữ liệu và Phân tích Dữ liệu với Python Pandas",
+        "PostgreSQL từ thiết kế đến vận hành"
+      ],
+      "material_strategy": "content_based",
+      "material_count": 5
+    },
+    {
+      "persona": "official_persona_ai",
+      "course_strategy": "content_based",
+      "course_top3": [
+        "Machine Learning với Scikit-learn",
+        "Clustering và học không giám sát",
+        "Nhập môn Kiểm thử Xâm nhập và Đánh giá An ninh Mạng Thực chiến"
+      ],
+      "material_strategy": "content_based",
+      "material_count": 5
+    },
+    {
+      "persona": "official_persona_data",
+      "course_strategy": "content_based",
+      "course_top3": [
+        "NLP nền tảng với Python",
+        "Transformer và Attention từ trực giác đến thực hành",
+        "Xây dựng ứng dụng RAG có trích dẫn"
+      ],
+      "material_strategy": "content_based",
+      "material_count": 5
+    },
+    {
+      "persona": "official_persona_devops",
+      "course_strategy": "content_based",
+      "course_top3": [
+        "Mạng máy tính từ TCP/IP đến HTTP",
+        "DNS, DHCP và dịch vụ mạng cốt lõi",
+        "Unity 3D và hệ thống vật lý"
+      ],
+      "material_strategy": "content_based",
+      "material_count": 5
+    },
+    {
+      "persona": "official_persona_mobile",
+      "course_strategy": "content_based",
+      "course_top3": [
+        "Phân tích dữ liệu với Excel và SQL",
+        "Python Pandas cho phân tích dữ liệu",
+        "PostgreSQL từ thiết kế đến vận hành"
+      ],
+      "material_strategy": "content_based",
+      "material_count": 5
+    },
+    {
+      "persona": "official_persona_new",
+      "course_strategy": "latest",
+      "course_top3": [
+        "Python nhập môn và tư duy giải quyết bài toán",
+        "C căn bản: bộ nhớ, con trỏ và cấu trúc chương trình",
+        "Java căn bản với lập trình hướng đối tượng"
+      ],
+      "material_strategy": "latest",
+      "material_count": 5
+    }
+  ]
+}

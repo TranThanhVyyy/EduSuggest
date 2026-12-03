@@ -138,7 +138,7 @@ onMounted(loadData)
           class="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-ink focus:border-teal focus:outline-none"
         >
           <option value="">Tất cả trạng thái</option>
-          <option value="PENDING_REVIEW">Chờ xem xét (PENDING_REVIEW)</option>
+          <option value="PENDING_REVIEW">Chờ xem xét</option>
           <option value="CONFIRMED">Đã xác nhận (CONFIRMED)</option>
           <option value="EXEMPTED">Đã miễn trừ (EXEMPTED)</option>
         </select>
@@ -159,12 +159,12 @@ onMounted(loadData)
               <th class="px-4 py-3">Chu kỳ</th>
               <th class="px-4 py-3">Thời điểm</th>
               <th class="px-4 py-3">Trạng thái</th>
-              <th class="px-4 py-3">Phản hồi từ ADMIN</th>
+              <th class="px-4 py-3">Phản hồi từ Quản trị viên</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-border/70">
             <tr v-for="vp in violations" :key="vp.maViPham" class="hover:bg-subtle/40">
-              <td class="px-4 py-3 font-mono font-bold text-navy">VP#{{ vp.maViPham }} · PC#{{ vp.maPhanCong }}</td>
+              <td class="px-4 py-3 font-mono font-bold text-navy">Vi phạm #{{ vp.maViPham }} · Mã #{{ vp.maPhanCong }}</td>
               <td class="px-4 py-3 max-w-sm">
                 <p class="font-semibold text-navy">{{ vp.loaiViPham }}</p>
                 <p v-if="vp.maLyDoTuChoi" class="font-mono text-[11px] text-muted">{{ vp.maLyDoTuChoi }}</p>

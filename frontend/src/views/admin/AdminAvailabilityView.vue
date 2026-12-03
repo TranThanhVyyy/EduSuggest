@@ -233,7 +233,7 @@ onMounted(loadData)
         <p class="mt-1 text-xs leading-relaxed text-muted">
           <span v-if="modalType === 'approve'">Chuyên gia sẽ không nhận thêm nhiệm vụ mới trong khoảng thời gian đã duyệt. Các nhiệm vụ đã giao trước đó vẫn giữ nguyên.</span>
           <span v-else-if="modalType === 'reject'">Bắt buộc nhập lý do từ chối để thông báo tới chuyên gia.</span>
-          <span v-else>Thu hồi lịch tạm ngừng sẽ đưa chuyên gia trở lại trạng thái sẵn sàng và đánh thức các công việc WAITING_ELIGIBLE.</span>
+          <span v-else>Thu hồi lịch tạm ngừng sẽ đưa chuyên gia trở lại trạng thái sẵn sàng và tiếp tục xử lý các công việc đang chờ chuyên gia phù hợp.</span>
         </p>
 
         <UiAlert v-if="modalError" class="mt-3" variant="danger" :message="modalError" />

@@ -218,6 +218,12 @@ class AdminQueueJobResponse(BaseModel):
     loaiDoiTuong: str
     maKhoaHoc: int | None = None
     maTaiLieu: int | None = None
+    tieuDeDoiTuong: str | None = None
+    tenDanhMuc: str | None = None
+    tenNhaCungCap: str | None = None
+    soLuongBaiHoc: int | None = None
+    trinhDo: str | None = None
+    gia: float | None = None
     soVongKiemDuyet: int
     loaiSuKien: str
     maPhanCongNguon: int | None = None

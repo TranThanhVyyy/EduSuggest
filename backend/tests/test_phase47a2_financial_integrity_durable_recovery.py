@@ -65,14 +65,18 @@ _TEST_RETURN = "http://127.0.0.1:5176/payment/result"
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
+_ALLOWED_REGRESSION_DBS = ("EduSuggest_phase4_test", "edusuggest_regression_test")
+
+
 def _phase4_test_url() -> str:
     raw = os.environ.get("PHASE4_TEST_DATABASE_URL") or os.environ.get("DATABASE_URL")
     if not raw:
         raw = get_settings().database_url.get_secret_value()
+    target_db = os.environ.get("EDUSUGGEST_TEST_DB_NAME", "EduSuggest_phase4_test")
     if raw.endswith("/EduSuggest"):
-        raw = raw.rsplit("/", 1)[0] + "/EduSuggest_phase4_test"
-    if not raw.endswith("/EduSuggest_phase4_test"):
-        pytest.skip("GĐ4.7A.2 tests require EduSuggest_phase4_test database.")
+        raw = raw.rsplit("/", 1)[0] + f"/{target_db}"
+    if not any(raw.endswith(f"/{dbn}") for dbn in _ALLOWED_REGRESSION_DBS):
+        pytest.skip("GĐ4.7A.2 tests require an allowlisted isolated test database.")
     return raw
 
 
@@ -81,7 +85,7 @@ def pg_engine():
     url = _phase4_test_url()
     engine = create_engine(url, pool_pre_ping=True, pool_size=24, max_overflow=24)
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT current_database()")).scalar_one() == "EduSuggest_phase4_test"
+        assert conn.execute(text("SELECT current_database()")).scalar_one() in _ALLOWED_REGRESSION_DBS
     yield engine
     engine.dispose()
 
@@ -227,7 +231,7 @@ def env(pg_engine, monkeypatch):
         # teardown so zero test pollution remains on EduSuggest_phase4_test while the trigger stays 100% active!
         cleanup = SessionLocal()
         try:
-            assert cleanup.execute(text("SELECT current_database()")).scalar_one() == "EduSuggest_phase4_test"
+            assert cleanup.execute(text("SELECT current_database()")).scalar_one() in _ALLOWED_REGRESSION_DBS
             cleanup.execute(text("SET LOCAL session_replication_role = 'replica'"))
             if created_users:
                 oids = list(cleanup.scalars(select(DonHang.maDonHang).where(DonHang.maNguoiDung.in_(created_users))))

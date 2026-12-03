@@ -143,7 +143,7 @@ async function confirmAction({ action, note }) {
               <dd class="mt-1 font-semibold text-navy">{{ item.category || 'Chưa phân loại' }}</dd>
             </div>
             <div class="rounded-xl bg-background/80 px-3.5 py-3">
-              <dt class="font-medium text-slate-500">Nhà cung cấp</dt>
+              <dt class="font-medium text-slate-500">Nhà phát triển khóa học</dt>
               <dd class="mt-1 font-semibold text-navy">{{ item.provider || 'Chưa có dữ liệu' }}</dd>
             </div>
             <div v-if="isCourse" class="rounded-xl bg-background/80 px-3.5 py-3">
@@ -212,7 +212,7 @@ async function confirmAction({ action, note }) {
         <!-- Standalone Material File Inspection -->
         <section v-else class="rounded-2xl border border-border bg-surface p-6 space-y-3">
           <h2 class="text-base font-bold text-navy">Tệp tài liệu đính kèm</h2>
-          <p class="text-xs text-slate-500">Kiểm tra liên kết tệp gốc do nhà cung cấp gửi lên trước khi đưa ra quyết định:</p>
+          <p class="text-xs text-slate-500">Kiểm tra liên kết tệp gốc do nhà phát triển khóa học gửi lên trước khi đưa ra quyết định:</p>
           <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background/80 px-4 py-3.5">
             <div class="flex min-w-0 items-center gap-2.5">
               <FileText :size="18" class="shrink-0 text-teal" aria-hidden="true" />

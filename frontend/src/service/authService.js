@@ -21,14 +21,28 @@ export async function loginAccount(username, password) {
   return loadCurrentUser()
 }
 
-export async function loadCurrentUser() {
+let pendingUserRequest = null
+
+export async function loadCurrentUser({ force = false } = {}) {
   if (!authState.accessToken) {
     setCurrentUser(null)
     return null
   }
-  const { data } = await api.get('/auth/me')
-  setCurrentUser(data)
-  return data
+  if (!force && authState.user) {
+    return authState.user
+  }
+  if (!pendingUserRequest) {
+    pendingUserRequest = api
+      .get('/auth/me')
+      .then(({ data }) => {
+        setCurrentUser(data)
+        return data
+      })
+      .finally(() => {
+        pendingUserRequest = null
+      })
+  }
+  return pendingUserRequest
 }
 
 export async function logoutAccount() {

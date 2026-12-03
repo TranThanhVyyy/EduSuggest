@@ -104,6 +104,12 @@ class AdminCommerceOverviewResponse(BaseModel):
     doanhThuGhiNhan: Decimal
     hoanTienSuCo: Decimal
     doanhThuThuanHopLe: Decimal
+    doanhThuSandbox: Decimal = Decimal("0")
+    hoanTienSandbox: Decimal = Decimal("0")
+    doanhThuThuanSandbox: Decimal = Decimal("0")
+    doanhThuLive: Decimal = Decimal("0")
+    hoanTienLive: Decimal = Decimal("0")
+    doanhThuThuanLive: Decimal = Decimal("0")
     giaTriDonTrungBinh: Decimal
     donViTienTe: str = "VND"
     phanBoCongThanhToan: dict[str, dict[str, str | int]] = {}
@@ -195,6 +201,12 @@ class ProviderSalesSummaryResponse(BaseModel):
     doanhThuGhiNhan: Decimal
     hoanTienSuCo: Decimal
     doanhThuThuan: Decimal
+    doanhThuSandbox: Decimal = Decimal("0")
+    hoanTienSandbox: Decimal = Decimal("0")
+    doanhThuThuanSandbox: Decimal = Decimal("0")
+    doanhThuLive: Decimal = Decimal("0")
+    hoanTienLive: Decimal = Decimal("0")
+    doanhThuThuanLive: Decimal = Decimal("0")
     tongLuotBan: int
     soKhoaHocCoDoanhThu: int
     donViTienTe: str = "VND"

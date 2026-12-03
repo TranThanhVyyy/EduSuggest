@@ -26,7 +26,7 @@ const cleanCategory = computed(() => {
 
 const cleanProvider = computed(() => {
   const value = String(props.material?.provider || '').trim()
-  if (!value || /^Nhà cung cấp #\d+$/.test(value)) return ''
+  if (!value || /^Nhà phát triển khóa học #\d+$/.test(value)) return ''
   return value
 })
 

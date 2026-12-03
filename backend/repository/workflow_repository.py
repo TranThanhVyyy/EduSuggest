@@ -132,7 +132,7 @@ def get_public_course(
         )
     )
     if for_update:
-        statement = statement.with_for_update()
+        statement = statement.with_for_update(of=KhoaHoc)
     return db.scalars(statement).first()
 
 

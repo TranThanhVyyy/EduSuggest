@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   ArrowLeft,
   BookOpen,
@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   ExternalLink,
   FileText,
   ListOrdered,
@@ -30,6 +31,8 @@ import {
   fetchLearningCourse,
   fetchLearningProgress,
   fetchRecommendedMaterialsWithMeta,
+  flushLearningLessonProgressKeepalive,
+  updateLearningLessonProgress,
 } from '@/service/userApiService'
 import { openMaterialFile } from '@/service/materialFileService'
 
@@ -55,6 +58,36 @@ const lessonMaterialsForbidden = ref(false)
 
 let sequence = 0
 let materialsSequence = 0
+let ytPlayer = null
+let ytPollTimer = null
+let lastSavedAtMs = 0
+let lastSavedSeconds = -1
+
+const ytHostRef = ref(null)
+const html5VideoRef = ref(null)
+const currentPlaybackSeconds = ref(0)
+const detectedDurationSeconds = ref(0)
+const isSavingProgress = ref(false)
+
+function formatTimeMMSS(totalSeconds) {
+  if (totalSeconds === null || totalSeconds === undefined || Number.isNaN(Number(totalSeconds))) return '00:00'
+  const sec = Math.max(0, Math.floor(Number(totalSeconds)))
+  const h = Math.floor(sec / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  const s = sec % 60
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+  }
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+function lessonStatusLabel(lesson) {
+  if (!lesson) return ''
+  if (lesson.completed || lesson.learningStatus === 'COMPLETED') return 'Đã hoàn thành'
+  if (lesson.learningStatus === 'PENDING_QUIZ') return 'Chờ kiểm tra'
+  if (lesson.learningStatus === 'IN_PROGRESS') return 'Đang học'
+  return 'Chưa học'
+}
 
 const activeLesson = computed(() => {
   if (!course.value?.lessons?.length) return null
@@ -79,7 +112,7 @@ const safeVideoUrl = computed(() => {
   return raw
 })
 
-const safeYoutubeEmbedUrl = computed(() => {
+const safeYoutubeVideoId = computed(() => {
   const raw = safeVideoUrl.value
   if (!raw) return ''
   try {
@@ -95,13 +128,247 @@ const safeYoutubeEmbedUrl = computed(() => {
         videoId = u.pathname.split('/embed/')[1]?.split('/')[0] || ''
       }
     }
-    if (/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
-      return `https://www.youtube-nocookie.com/embed/${videoId}?rel=0`
-    }
+    if (/^[A-Za-z0-9_-]{11}$/.test(videoId)) return videoId
   } catch {
     return ''
   }
   return ''
+})
+
+const isDirectHtml5Video = computed(() => {
+  const raw = safeVideoUrl.value
+  if (!raw || safeYoutubeVideoId.value) return false
+  return /\.(mp4|webm|ogg)(\?.*)?$/i.test(raw)
+})
+
+const safeYoutubeEmbedUrl = computed(() => {
+  return safeYoutubeVideoId.value
+    ? `https://www.youtube-nocookie.com/embed/${safeYoutubeVideoId.value}?rel=0&enablejsapi=1`
+    : ''
+})
+
+const activeVideoDuration = computed(() => {
+  const fromLesson = activeLesson.value?.videoDurationSeconds
+  if (fromLesson && fromLesson > 0) return fromLesson
+  if (detectedDurationSeconds.value > 0) return detectedDurationSeconds.value
+  return null
+})
+
+function loadYouTubeApi() {
+  if (window.YT?.Player) return Promise.resolve(window.YT)
+  if (window.__edusuggestYtApiPromise) return window.__edusuggestYtApiPromise
+  window.__edusuggestYtApiPromise = new Promise((resolve) => {
+    const prev = window.onYouTubeIframeAPIReady
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof prev === 'function') prev()
+      resolve(window.YT)
+    }
+    const script = document.createElement('script')
+    script.src = 'https://www.youtube.com/iframe_api'
+    script.async = true
+    document.head.appendChild(script)
+  })
+  return window.__edusuggestYtApiPromise
+}
+
+function stopYoutubePolling() {
+  if (ytPollTimer) {
+    clearInterval(ytPollTimer)
+    ytPollTimer = null
+  }
+}
+
+function destroyYoutubePlayer() {
+  stopYoutubePolling()
+  if (ytPlayer) {
+    try {
+      ytPlayer.destroy()
+    } catch {
+      // ignore destroy errors
+    }
+    ytPlayer = null
+  }
+}
+
+async function persistVideoProgress({ positionSeconds, durationSeconds = null, ended = false, force = false, keepalive = false } = {}) {
+  const lesson = activeLesson.value
+  const courseId = String(route.params.courseId || '')
+  if (!lesson || !courseId) return
+  const pos = Math.max(0, Math.floor(Number(positionSeconds) || 0))
+  const nowMs = Date.now()
+  if (!force && !ended && Math.abs(pos - lastSavedSeconds) < 3 && nowMs - lastSavedAtMs < 11000) {
+    return
+  }
+  lastSavedAtMs = nowMs
+  lastSavedSeconds = pos
+  const dur = durationSeconds && durationSeconds > 0 ? Math.floor(durationSeconds) : (activeVideoDuration.value || null)
+
+  if (keepalive) {
+    flushLearningLessonProgressKeepalive(courseId, lesson.id, {
+      lastPositionSeconds: pos,
+      videoDurationSeconds: dur,
+      clientTimestampMs: nowMs,
+      ended,
+    })
+    return
+  }
+
+  isSavingProgress.value = true
+  try {
+    const res = await updateLearningLessonProgress(courseId, lesson.id, {
+      lastPositionSeconds: pos,
+      videoDurationSeconds: dur,
+      clientTimestampMs: nowMs,
+      ended,
+    })
+    if (res.videoDurationSeconds) lesson.videoDurationSeconds = res.videoDurationSeconds
+    lesson.lastWatchSeconds = res.lastWatchSeconds
+    lesson.furthestWatchSeconds = res.furthestWatchSeconds
+    lesson.videoPercentage = res.videoPercentage
+    lesson.completed = res.completed
+    lesson.learningStatus = res.learningStatus
+    if (progress.value) {
+      progress.value.totalLessons = res.totalLessons
+      progress.value.completedLessons = res.completedLessons
+      progress.value.percentage = res.percentage
+    }
+  } catch {
+    // Keep silent on background periodic sync so playback is never interrupted
+  } finally {
+    isSavingProgress.value = false
+  }
+}
+
+async function initYoutubePlayer() {
+  destroyYoutubePlayer()
+  const videoId = safeYoutubeVideoId.value
+  const lesson = activeLesson.value
+  if (!videoId || !lesson) return
+  await nextTick()
+  if (!ytHostRef.value) return
+  const YT = await loadYouTubeApi()
+  if (!ytHostRef.value || safeYoutubeVideoId.value !== videoId) return
+
+  const startSec = lesson.lastWatchSeconds && lesson.lastWatchSeconds > 0 ? Math.floor(lesson.lastWatchSeconds) : 0
+  currentPlaybackSeconds.value = startSec
+  detectedDurationSeconds.value = lesson.videoDurationSeconds || 0
+  lastSavedSeconds = startSec
+  lastSavedAtMs = 0
+
+  ytPlayer = new YT.Player(ytHostRef.value, {
+    host: 'https://www.youtube-nocookie.com',
+    videoId,
+    playerVars: {
+      rel: 0,
+      modestbranding: 1,
+      start: startSec,
+      origin: window.location.origin,
+    },
+    events: {
+      onReady: (event) => {
+        const dur = Math.floor(Number(event.target.getDuration?.() || 0))
+        if (dur > 0) detectedDurationSeconds.value = dur
+      },
+      onStateChange: (event) => {
+        const state = event.data
+        const cur = Math.floor(Number(event.target.getCurrentTime?.() || 0))
+        const dur = Math.floor(Number(event.target.getDuration?.() || 0))
+        if (dur > 0) detectedDurationSeconds.value = dur
+        currentPlaybackSeconds.value = cur
+
+        if (state === YT.PlayerState.PLAYING) {
+          stopYoutubePolling()
+          ytPollTimer = setInterval(() => {
+            if (!ytPlayer?.getCurrentTime) return
+            const t = Math.floor(Number(ytPlayer.getCurrentTime() || 0))
+            const d = Math.floor(Number(ytPlayer.getDuration?.() || 0))
+            if (d > 0) detectedDurationSeconds.value = d
+            currentPlaybackSeconds.value = t
+            persistVideoProgress({ positionSeconds: t, durationSeconds: d })
+          }, 12000)
+        } else if (state === YT.PlayerState.PAUSED) {
+          stopYoutubePolling()
+          persistVideoProgress({ positionSeconds: cur, durationSeconds: dur, force: true })
+        } else if (state === YT.PlayerState.ENDED) {
+          stopYoutubePolling()
+          persistVideoProgress({ positionSeconds: dur || cur, durationSeconds: dur, ended: true, force: true })
+        }
+      },
+    },
+  })
+}
+
+function handleHtml5Loaded(event) {
+  const el = event.target
+  const dur = Math.floor(Number(el.duration || 0))
+  if (dur > 0) detectedDurationSeconds.value = dur
+  const resumeAt = activeLesson.value?.lastWatchSeconds
+  if (resumeAt && resumeAt > 0 && (!dur || resumeAt < dur - 2)) {
+    el.currentTime = resumeAt
+    currentPlaybackSeconds.value = resumeAt
+  }
+}
+
+function handleHtml5TimeUpdate(event) {
+  const el = event.target
+  const cur = Math.floor(Number(el.currentTime || 0))
+  const dur = Math.floor(Number(el.duration || 0))
+  currentPlaybackSeconds.value = cur
+  if (dur > 0) detectedDurationSeconds.value = dur
+  persistVideoProgress({ positionSeconds: cur, durationSeconds: dur })
+}
+
+function handleHtml5PauseOrSeek(event) {
+  const el = event.target
+  const cur = Math.floor(Number(el.currentTime || 0))
+  const dur = Math.floor(Number(el.duration || 0))
+  currentPlaybackSeconds.value = cur
+  persistVideoProgress({ positionSeconds: cur, durationSeconds: dur, force: true })
+}
+
+function handleHtml5Ended(event) {
+  const el = event.target
+  const dur = Math.floor(Number(el.duration || 0))
+  currentPlaybackSeconds.value = dur
+  persistVideoProgress({ positionSeconds: dur, durationSeconds: dur, ended: true, force: true })
+}
+
+function flushActiveVideoOnLeave() {
+  if (!activeLesson.value || !safeVideoUrl.value) return
+  let pos = currentPlaybackSeconds.value
+  let dur = activeVideoDuration.value
+  if (ytPlayer?.getCurrentTime) {
+    try {
+      pos = Math.floor(Number(ytPlayer.getCurrentTime() || pos))
+      dur = Math.floor(Number(ytPlayer.getDuration?.() || dur || 0)) || dur
+    } catch {
+      // ignore
+    }
+  } else if (html5VideoRef.value) {
+    pos = Math.floor(Number(html5VideoRef.value.currentTime || pos))
+    dur = Math.floor(Number(html5VideoRef.value.duration || dur || 0)) || dur
+  }
+  if (pos > 0) {
+    persistVideoProgress({ positionSeconds: pos, durationSeconds: dur, force: true, keepalive: true })
+  }
+}
+
+function handleVisibilityChange() {
+  if (document.visibilityState === 'hidden') {
+    flushActiveVideoOnLeave()
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('visibilitychange', handleVisibilityChange)
+  window.addEventListener('pagehide', flushActiveVideoOnLeave)
+})
+
+onBeforeUnmount(() => {
+  flushActiveVideoOnLeave()
+  destroyYoutubePlayer()
+  document.removeEventListener('visibilitychange', handleVisibilityChange)
+  window.removeEventListener('pagehide', flushActiveVideoOnLeave)
 })
 
 const totalMaterialBadgeCount = computed(() => {
@@ -236,6 +503,7 @@ async function completeLesson(lesson) {
 }
 
 function selectLesson(index) {
+  flushActiveVideoOnLeave()
   activeLessonIndex.value = index
   mobileDrawerOpen.value = false
   window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -256,11 +524,19 @@ function goToPrev() {
 watch(() => route.params.courseId, loadCourse, { immediate: true })
 
 watch(
-  () => [route.params.courseId, activeLesson.value?.id],
-  ([courseId, lessonId]) => {
+  () => [route.params.courseId, activeLesson.value?.id, safeYoutubeVideoId.value, loading.value],
+  ([courseId, lessonId, youtubeId, isLoading]) => {
+    currentPlaybackSeconds.value = activeLesson.value?.lastWatchSeconds || 0
+    detectedDurationSeconds.value = activeLesson.value?.videoDurationSeconds || 0
     if (courseId && lessonId) {
       loadLessonRecommendedMaterials(courseId, lessonId)
+      if (!isLoading && youtubeId) {
+        initYoutubePlayer()
+      } else {
+        destroyYoutubePlayer()
+      }
     } else {
+      destroyYoutubePlayer()
       lessonMaterials.value = []
       lessonMaterialsError.value = ''
       lessonMaterialsForbidden.value = false
@@ -338,7 +614,7 @@ watch(
         >
           <Minimize2 v-if="theaterMode" :size="14" aria-hidden="true" />
           <Maximize2 v-else :size="14" aria-hidden="true" />
-          <span>{{ theaterMode ? 'Thoát tập trung' : 'Theater Mode' }}</span>
+          <span>{{ theaterMode ? 'Thoát tập trung' : 'Chế độ tập trung' }}</span>
         </button>
 
         <!-- Mobile Syllabus Drawer Toggle -->
@@ -419,33 +695,94 @@ watch(
               </span>
 
               <span
-                v-if="activeLesson.completed"
-                class="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-success"
+                class="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-semibold"
+                :class="activeLesson.completed
+                  ? 'border-emerald-200 bg-emerald-50 text-success'
+                  : activeLesson.learningStatus === 'PENDING_QUIZ'
+                    ? 'border-amber-200 bg-amber-50 text-amber-dark'
+                    : activeLesson.learningStatus === 'IN_PROGRESS'
+                      ? 'border-teal/30 bg-teal/5 text-teal-dark'
+                      : 'border-border bg-subtle text-slate-600'"
               >
-                <Check :size="12" aria-hidden="true" />
-                <span>Đã hoàn thành</span>
+                <Check v-if="activeLesson.completed" :size="12" aria-hidden="true" />
+                <span>{{ lessonStatusLabel(activeLesson) }}</span>
               </span>
             </div>
 
             <h2 class="mt-2 text-xl font-bold text-navy sm:text-2xl">
               {{ activeLesson.title }}
             </h2>
+
+            <!-- Per-Lesson Video Progress Strip (ONLY shown for video lessons) -->
+            <div
+              v-if="safeVideoUrl"
+              class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background/80 px-3.5 py-2.5 text-xs"
+            >
+              <div class="flex flex-wrap items-center gap-2.5 text-slate-600 tabular-nums">
+                <span class="inline-flex items-center gap-1 font-semibold text-navy">
+                  <Clock :size="13" class="text-teal" aria-hidden="true" />
+                  <span>{{ formatTimeMMSS(currentPlaybackSeconds) }}</span>
+                  <span v-if="activeVideoDuration" class="text-slate-400">/ {{ formatTimeMMSS(activeVideoDuration) }}</span>
+                  <span v-else class="text-slate-400">· Chưa có tổng thời lượng</span>
+                </span>
+                <span v-if="activeLesson.lastWatchSeconds > 0" class="text-[11px] text-teal-dark">
+                  · Tiếp tục từ {{ formatTimeMMSS(activeLesson.lastWatchSeconds) }}
+                </span>
+                <span
+                  v-else-if="!(activeLesson.furthestWatchSeconds > 0) && !activeLesson.completed"
+                  class="text-[11px] text-slate-500"
+                >
+                  · Chưa có thông tin tiến độ video
+                </span>
+              </div>
+
+              <div
+                v-if="activeLesson.videoPercentage !== null && activeLesson.videoPercentage !== undefined"
+                class="flex items-center gap-2.5"
+                title="Tính theo vị trí xa nhất đã đạt trong video, không phải tổng thời gian xem thực tế"
+              >
+                <span class="hidden text-[11px] text-slate-500 sm:inline">Vị trí xa nhất:</span>
+                <div class="h-1.5 w-24 overflow-hidden rounded-full bg-border sm:w-28">
+                  <div
+                    class="h-full rounded-full bg-teal transition-all duration-300"
+                    :style="{ width: `${Math.max(0, Math.min(100, Number(activeLesson.videoPercentage) || 0))}%` }"
+                  />
+                </div>
+                <span class="font-bold text-navy tabular-nums">
+                  {{ Math.max(0, Math.min(100, Math.round(Number(activeLesson.videoPercentage) || 0))) }}%
+                </span>
+              </div>
+              <span v-else class="text-[11px] text-slate-500">
+                Chưa xác định phần trăm video
+              </span>
+            </div>
           </div>
 
-          <!-- Safe Video Player (Allowlisted YouTube privacy-enhanced embed or safe external link) -->
+          <!-- Safe Video Player (YouTube IFrame Player API / HTML5 Video / Safe External Link) -->
           <div v-if="safeVideoUrl" class="space-y-2.5">
             <div
-              v-if="safeYoutubeEmbedUrl"
+              v-if="safeYoutubeVideoId"
+              :key="`yt-wrap-${activeLesson.id}`"
               class="overflow-hidden rounded-xl border border-border bg-navy aspect-video"
             >
-              <iframe
-                :src="safeYoutubeEmbedUrl"
-                :title="activeLesson.title"
+              <div ref="ytHostRef" class="h-full w-full" />
+            </div>
+
+            <div
+              v-else-if="isDirectHtml5Video"
+              class="overflow-hidden rounded-xl border border-border bg-navy aspect-video"
+            >
+              <video
+                ref="html5VideoRef"
+                :src="safeVideoUrl"
+                controls
+                playsinline
                 class="h-full w-full"
-                loading="lazy"
-                referrerpolicy="strict-origin-when-cross-origin"
-                allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowfullscreen
+                @loadedmetadata="handleHtml5Loaded"
+                @timeupdate="handleHtml5TimeUpdate"
+                @pause="handleHtml5PauseOrSeek"
+                @seeked="handleHtml5PauseOrSeek"
+                @ended="handleHtml5Ended"
               />
             </div>
 
@@ -469,8 +806,8 @@ watch(
               </a>
             </div>
 
-            <div v-if="safeYoutubeEmbedUrl" class="flex items-center justify-between gap-2 text-xs text-muted">
-              <span>Nguồn video phát trực tiếp từ YouTube (không lưu trữ lại trên hệ thống).</span>
+            <div v-if="safeYoutubeVideoId" class="flex items-center justify-between gap-2 text-xs text-muted">
+              <span>Cho phép tua và đổi tốc độ phát tự do; vị trí xem được lưu tự động.</span>
               <a
                 :href="safeVideoUrl"
                 target="_blank"
@@ -702,7 +1039,7 @@ watch(
         <UiEmptyState
           v-else
           title="Khóa học chưa có bài học"
-          description="Nhà cung cấp chưa cập nhật nội dung bài học cho khóa học này."
+          description="Nhà phát triển khóa học chưa cập nhật nội dung bài học cho khóa học này."
         />
       </main>
 
@@ -766,8 +1103,25 @@ watch(
                 {{ index + 1 }}
               </span>
 
-              <span class="min-w-0 flex-1 line-clamp-2 leading-snug">
-                {{ lesson.title }}
+              <span class="min-w-0 flex-1 space-y-1">
+                <span class="block line-clamp-2 leading-snug">
+                  {{ lesson.title }}
+                </span>
+                <span class="flex items-center justify-between gap-2 text-[10px] font-medium text-slate-500">
+                  <span>{{ lessonStatusLabel(lesson) }}</span>
+                  <span v-if="lesson.videoUrl && lesson.videoPercentage !== null" class="font-semibold text-teal-dark tabular-nums">
+                    {{ Math.round(lesson.videoPercentage) }}%
+                  </span>
+                </span>
+                <span
+                  v-if="lesson.videoUrl && lesson.videoPercentage !== null"
+                  class="block h-1 w-full overflow-hidden rounded-full bg-border/80"
+                >
+                  <span
+                    class="block h-full rounded-full bg-teal"
+                    :style="{ width: `${Math.min(100, lesson.videoPercentage)}%` }"
+                  />
+                </span>
               </span>
             </button>
           </li>

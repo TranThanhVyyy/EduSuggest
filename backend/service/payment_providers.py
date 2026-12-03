@@ -203,18 +203,64 @@ class MockSandboxPaymentProvider:
 # ---------------------------------------------------------------------------
 # GĐ4.5 VNPay Sandbox Payment Provider (Official API v2.1.0, HMAC-SHA512)
 # ---------------------------------------------------------------------------
+_VNPAY_SANDBOX_ALLOWED_PREFIXES = (
+    "https://sandbox.vnpayment.vn/",
+    "https://sandbox.vnpaytest.vn/",
+)
+
+VALID_PAYMENT_MODES = frozenset({"DISABLED", "SANDBOX", "LIVE"})
+
+
+def gateway_to_payment_env(gateway: str) -> str:
+    gw = (gateway or "").strip().upper()
+    if gw == "MOCK_SANDBOX":
+        return "MOCK"
+    if gw == "VNPAY_SANDBOX":
+        return "SANDBOX"
+    if gw == "VNPAY_LIVE":
+        return "LIVE"
+    raise PaymentProviderError(f"Không xác định được môi trường thanh toán cho cổng: {gateway}")
+
+
+def resolve_payment_mode() -> str:
+    """Resolve effective 3-mode payment setting (DISABLED | SANDBOX | LIVE), fail-closed by default."""
+    settings = get_settings()
+    raw_mode = (getattr(settings, "payment_mode", "DISABLED") or "DISABLED").strip().upper()
+    if raw_mode not in VALID_PAYMENT_MODES:
+        return "DISABLED"
+    if raw_mode == "LIVE":
+        return "LIVE"
+    if raw_mode == "SANDBOX":
+        return "SANDBOX"
+    # Backward compatibility for non-production staging/test suites that only toggle vnpay_sandbox_enabled
+    if (settings.app_env or "").strip().lower() != "production" and settings.vnpay_sandbox_enabled:
+        return "SANDBOX"
+    return "DISABLED"
+
+
 def is_vnpay_sandbox_configured() -> bool:
-    """Return True only when VNPay Sandbox is explicitly enabled and fully configured (never Production)."""
+    """Return True only when VNPay Sandbox is explicitly enabled and fully configured.
+
+    On APP_ENV=production, remains strictly fail-closed unless BOTH:
+      - PAYMENT_MODE=SANDBOX
+      - ALLOW_PRODUCTION_VNPAY_SANDBOX=True
+      - VNPAY_SANDBOX_ENABLED=True + valid Sandbox credentials & allowlisted Sandbox host.
+    Never allows VNPay Sandbox when PAYMENT_MODE=LIVE.
+    """
     settings = get_settings()
     if not settings.vnpay_sandbox_enabled:
         return False
-    if (settings.app_env or "").strip().lower() == "production":
+    mode = resolve_payment_mode()
+    if mode != "SANDBOX":
+        return False
+    is_prod = (settings.app_env or "").strip().lower() == "production"
+    if is_prod and not bool(getattr(settings, "allow_production_vnpay_sandbox", False)):
         return False
     tmn = (settings.vnpay_tmn_code or "").strip()
     secret = settings.vnpay_hash_secret.get_secret_value().strip() if settings.vnpay_hash_secret else ""
     ret_url = (settings.vnpay_return_url or "").strip()
     pay_url = (settings.vnpay_payment_url or "").strip()
-    if not (tmn and secret and ret_url and pay_url.startswith("https://sandbox.vnpayment.vn/")):
+    if not (tmn and secret and ret_url and pay_url.startswith(_VNPAY_SANDBOX_ALLOWED_PREFIXES)):
         return False
     return True
 
@@ -283,10 +329,12 @@ class VNPaySandboxPaymentProvider:
         client_ip: str = "127.0.0.1",
         created_at_utc: datetime | None = None,
         expires_at_utc: datetime | None = None,
+        return_url_override: str | None = None,
     ) -> PaymentSessionResult:
         if currency.strip().upper() != "VND":
             raise PaymentProviderError("VNPay Sandbox chỉ hỗ trợ đơn vị tiền tệ VND.")
         tmn_code, hash_secret, payment_url, return_url, version = self._require_config()
+        effective_return_url = (return_url_override or return_url).strip()
 
         now_utc = created_at_utc or datetime.now(UTC).replace(tzinfo=None)
         exp_utc = expires_at_utc or (now_utc + timedelta(minutes=15))
@@ -304,7 +352,7 @@ class VNPaySandboxPaymentProvider:
             "vnp_OrderInfo": f"Thanh toan don hang {order_number}",
             "vnp_OrderType": "other",
             "vnp_Locale": "vn",
-            "vnp_ReturnUrl": return_url,
+            "vnp_ReturnUrl": effective_return_url,
             "vnp_IpAddr": (client_ip or "127.0.0.1").strip()[:45],
             "vnp_CreateDate": _format_vnpay_datetime(now_utc),
             "vnp_ExpireDate": _format_vnpay_datetime(exp_utc),
@@ -524,6 +572,7 @@ def verify_vnpay_querydr_response(payload: dict[str, object]) -> bool:
     return hmac.compare_digest(provided, expected)
 
 
+
 def verify_vnpay_refund_response(payload: dict[str, object]) -> bool:
     """Verify official VNPay v2.1.0 Refund response pipe-delimited HMAC-SHA512 signature."""
     provider = VNPaySandboxPaymentProvider()
@@ -548,3 +597,227 @@ def verify_vnpay_refund_response(payload: dict[str, object]) -> bool:
     ]
     expected = compute_vnpay_hmac_sha512("|".join(parts), hash_secret).lower()
     return hmac.compare_digest(provided, expected)
+
+
+# ---------------------------------------------------------------------------
+# GĐ6.5H.1 VNPay Tokenization API v2.1.0 (snake_case params, HMAC-SHA512)
+# ---------------------------------------------------------------------------
+_VNPAY_TOKEN_SENSITIVE_KEYS = frozenset({"vnp_token", "vnp_secure_hash", "vnp_SecureHash"})
+
+
+def redact_vnpay_token_params(params: dict[str, object]) -> dict[str, str]:
+    """Strip sensitive token/signature fields before logging or storing audit payloads."""
+    return {
+        str(k): ("<REDACTED>" if str(k) in _VNPAY_TOKEN_SENSITIVE_KEYS else str(v))
+        for k, v in params.items()
+        if v is not None
+    }
+
+
+def _vnpay_token_base_origin() -> str:
+    pay_url = (get_settings().vnpay_payment_url or "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html").strip()
+    if pay_url.startswith("https://sandbox.vnpaytest.vn/"):
+        return "https://sandbox.vnpaytest.vn"
+    if pay_url.startswith("https://sandbox.vnpayment.vn/"):
+        return "https://sandbox.vnpayment.vn"
+    raise PaymentProviderError("Host VNPay Tokenization không nằm trong allowlist.")
+
+
+def build_vnpay_token_hash_data(params: dict[str, str]) -> str:
+    """VNPay Tokenization API v2.1.0 canonical hash string (lowercase snake_case keys, sorted, quote_plus)."""
+    filtered = [
+        (k, str(v))
+        for k, v in params.items()
+        if k.startswith("vnp_")
+        and k not in {"vnp_secure_hash", "vnp_secure_hash_type", "vnp_SecureHash", "vnp_SecureHashType"}
+        and v is not None
+        and str(v) != ""
+    ]
+    filtered.sort(key=lambda pair: pair[0])
+    return "&".join(f"{k}={quote_plus(v)}" for k, v in filtered)
+
+
+def build_vnpay_app_user_id(user_id: int, payment_env: str) -> str:
+    prefix = "LIVE" if payment_env.upper() == "LIVE" else "SB"
+    return f"EDUSUGGEST_{prefix}_U{int(user_id)}"
+
+
+def build_vnpay_token_create_url(
+    *,
+    user_id: int,
+    payment_env: str,
+    txn_ref: str,
+    return_url: str,
+    cancel_url: str,
+    card_type: str = "01",
+    bank_code: str | None = None,
+    client_ip: str = "127.0.0.1",
+    created_at_utc: datetime | None = None,
+) -> str:
+    provider = VNPaySandboxPaymentProvider()
+    tmn_code, hash_secret, _pay_url, _ret_url, version = provider._require_config()
+    origin = _vnpay_token_base_origin()
+    now_utc = created_at_utc or datetime.now(UTC).replace(tzinfo=None)
+    params: dict[str, str] = {
+        "vnp_version": version,
+        "vnp_command": "token_create",
+        "vnp_tmn_code": tmn_code,
+        "vnp_app_user_id": build_vnpay_app_user_id(user_id, payment_env),
+        "vnp_locale": "vn",
+        "vnp_card_type": card_type or "01",
+        "vnp_txn_ref": txn_ref.strip(),
+        "vnp_txn_desc": f"Lien ket phuong thuc thanh toan EduSuggest {txn_ref.strip()}",
+        "vnp_return_url": return_url,
+        "vnp_cancel_url": cancel_url,
+        "vnp_ip_addr": (client_ip or "127.0.0.1").strip()[:45],
+        "vnp_create_date": _format_vnpay_datetime(now_utc),
+    }
+    if bank_code and bank_code.strip():
+        params["vnp_bank_code"] = bank_code.strip().upper()
+    hd = build_vnpay_token_hash_data(params)
+    sh = compute_vnpay_hmac_sha512(hd, hash_secret)
+    return f"{origin}/token_ui/create-token.html?{hd}&vnp_secure_hash={sh}"
+
+
+def build_vnpay_pay_and_create_url(
+    *,
+    user_id: int,
+    payment_env: str,
+    order_number: str,
+    txn_ref: str,
+    amount: Decimal,
+    return_url: str,
+    cancel_url: str,
+    card_type: str = "01",
+    client_ip: str = "127.0.0.1",
+    created_at_utc: datetime | None = None,
+) -> str:
+    provider = VNPaySandboxPaymentProvider()
+    tmn_code, hash_secret, _pay_url, _ret_url, version = provider._require_config()
+    origin = _vnpay_token_base_origin()
+    now_utc = created_at_utc or datetime.now(UTC).replace(tzinfo=None)
+    vnp_amount = int((Decimal(amount).quantize(Decimal("1"))) * 100)
+    if vnp_amount <= 0:
+        raise PaymentProviderError("Số tiền thanh toán VNPay phải lớn hơn 0.")
+    params: dict[str, str] = {
+        "vnp_version": version,
+        "vnp_command": "pay_and_create",
+        "vnp_tmn_code": tmn_code,
+        "vnp_app_user_id": build_vnpay_app_user_id(user_id, payment_env),
+        "vnp_locale": "vn",
+        "vnp_card_type": card_type or "01",
+        "vnp_txn_ref": txn_ref.strip(),
+        "vnp_amount": str(vnp_amount),
+        "vnp_curr_code": "VND",
+        "vnp_txn_desc": f"Thanh toan va luu the don hang {order_number}",
+        "vnp_return_url": return_url,
+        "vnp_cancel_url": cancel_url,
+        "vnp_ip_addr": (client_ip or "127.0.0.1").strip()[:45],
+        "vnp_create_date": _format_vnpay_datetime(now_utc),
+    }
+    hd = build_vnpay_token_hash_data(params)
+    sh = compute_vnpay_hmac_sha512(hd, hash_secret)
+    return f"{origin}/token_ui/pay-create-token.html?{hd}&vnp_secure_hash={sh}"
+
+
+def build_vnpay_token_pay_url(
+    *,
+    user_id: int,
+    payment_env: str,
+    order_number: str,
+    txn_ref: str,
+    amount: Decimal,
+    raw_token: str,
+    return_url: str,
+    cancel_url: str,
+    client_ip: str = "127.0.0.1",
+    created_at_utc: datetime | None = None,
+) -> str:
+    provider = VNPaySandboxPaymentProvider()
+    tmn_code, hash_secret, _pay_url, _ret_url, version = provider._require_config()
+    origin = _vnpay_token_base_origin()
+    now_utc = created_at_utc or datetime.now(UTC).replace(tzinfo=None)
+    vnp_amount = int((Decimal(amount).quantize(Decimal("1"))) * 100)
+    if vnp_amount <= 0:
+        raise PaymentProviderError("Số tiền thanh toán VNPay phải lớn hơn 0.")
+    params: dict[str, str] = {
+        "vnp_version": version,
+        "vnp_command": "token_pay",
+        "vnp_tmn_code": tmn_code,
+        "vnp_app_user_id": build_vnpay_app_user_id(user_id, payment_env),
+        "vnp_token": raw_token.strip(),
+        "vnp_locale": "vn",
+        "vnp_txn_ref": txn_ref.strip(),
+        "vnp_amount": str(vnp_amount),
+        "vnp_curr_code": "VND",
+        "vnp_txn_desc": f"Thanh toan nhanh don hang {order_number}",
+        "vnp_return_url": return_url,
+        "vnp_cancel_url": cancel_url,
+        "vnp_ip_addr": (client_ip or "127.0.0.1").strip()[:45],
+        "vnp_create_date": _format_vnpay_datetime(now_utc),
+    }
+    hd = build_vnpay_token_hash_data(params)
+    sh = compute_vnpay_hmac_sha512(hd, hash_secret)
+    return f"{origin}/token_ui/payment-token.html?{hd}&vnp_secure_hash={sh}"
+
+
+def build_vnpay_token_remove_url(
+    *,
+    user_id: int,
+    payment_env: str,
+    txn_ref: str,
+    raw_token: str,
+    return_url: str,
+    cancel_url: str,
+    client_ip: str = "127.0.0.1",
+    created_at_utc: datetime | None = None,
+) -> str:
+    provider = VNPaySandboxPaymentProvider()
+    tmn_code, hash_secret, _pay_url, _ret_url, version = provider._require_config()
+    origin = _vnpay_token_base_origin()
+    now_utc = created_at_utc or datetime.now(UTC).replace(tzinfo=None)
+    params: dict[str, str] = {
+        "vnp_version": version,
+        "vnp_command": "token_remove",
+        "vnp_tmn_code": tmn_code,
+        "vnp_app_user_id": build_vnpay_app_user_id(user_id, payment_env),
+        "vnp_token": raw_token.strip(),
+        "vnp_txn_ref": txn_ref.strip(),
+        "vnp_txn_desc": f"Huy lien ket phuong thuc thanh toan {txn_ref.strip()}",
+        "vnp_return_url": return_url,
+        "vnp_cancel_url": cancel_url,
+        "vnp_ip_addr": (client_ip or "127.0.0.1").strip()[:45],
+        "vnp_create_date": _format_vnpay_datetime(now_utc),
+    }
+    hd = build_vnpay_token_hash_data(params)
+    sh = compute_vnpay_hmac_sha512(hd, hash_secret)
+    return f"{origin}/token_ui/remove-token.html?{hd}&vnp_secure_hash={sh}"
+
+
+def verify_vnpay_token_callback(payload: dict[str, str]) -> dict[str, object]:
+    """Verify VNPay Tokenization callback (snake_case HMAC-SHA512, tmn_code check)."""
+    provider = VNPaySandboxPaymentProvider()
+    tmn_code, hash_secret, _pay_url, _ret_url, _ver = provider._require_config()
+    provided = str(payload.get("vnp_secure_hash") or payload.get("vnp_SecureHash") or "").strip().lower()
+    hd = build_vnpay_token_hash_data(payload)
+    expected = compute_vnpay_hmac_sha512(hd, hash_secret).lower()
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise PaymentSignatureError("Chữ ký callback VNPay Tokenization (vnp_secure_hash) không hợp lệ.")
+    cb_tmn = str(payload.get("vnp_tmn_code") or payload.get("vnp_TmnCode") or "").strip()
+    if cb_tmn != tmn_code:
+        raise PaymentSignatureError("vnp_tmn_code trong callback Tokenization không khớp Merchant.")
+    return {
+        "command": str(payload.get("vnp_command") or "").strip().lower(),
+        "tmn_code": cb_tmn,
+        "app_user_id": str(payload.get("vnp_app_user_id") or "").strip(),
+        "txn_ref": str(payload.get("vnp_txn_ref") or "").strip(),
+        "response_code": str(payload.get("vnp_response_code") or "").strip(),
+        "transaction_status": str(payload.get("vnp_transaction_status") or "").strip(),
+        "transaction_no": str(payload.get("vnp_transaction_no") or "").strip() or None,
+        "amount_x100": str(payload.get("vnp_amount") or "").strip(),
+        "bank_code": str(payload.get("vnp_bank_code") or "").strip() or None,
+        "card_type": str(payload.get("vnp_card_type") or "").strip() or None,
+        "card_number": str(payload.get("vnp_card_number") or "").strip() or None,
+        "raw_token": str(payload.get("vnp_token") or "").strip() or None,
+        "safe_payload": redact_vnpay_token_params(payload),
+    }

@@ -8,6 +8,7 @@ import {
   commerceErrorMessage,
   fetchProviderSalesItems,
   fetchProviderSalesSummary,
+  formatCurrencyVnd,
   formatVnd,
 } from '@/service/commerceApiService'
 
@@ -20,6 +21,18 @@ const maxDaily = computed(() => {
   const list = summary.value?.chuoiDoanhThuTheoNgay || []
   return Math.max(1, ...list.map((d) => Number(d.doanhThuThuan || 0)))
 })
+
+function orderStatusLabel(status) {
+  const map = {
+    PAID: 'Đã thanh toán',
+    PENDING: 'Chờ thanh toán',
+    PAYMENT_FAILED: 'Thanh toán thất bại',
+    CANCELLED: 'Đã hủy',
+    EXPIRED: 'Hết hạn',
+    REFUNDED: 'Đã hoàn tiền',
+  }
+  return map[status] || status || '—'
+}
 
 function formatDateTime(iso) {
   if (!iso) return '—'
@@ -87,16 +100,22 @@ onMounted(() => {
     <template v-else-if="summary">
       <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <article class="rounded-2xl border border-border bg-surface p-5">
-          <p class="text-xs font-semibold text-muted">Doanh thu thuần</p>
-          <p class="mt-2 text-2xl font-bold text-navy tabular-nums">{{ formatVnd(summary.doanhThuThuan) }}</p>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-semibold text-muted">Doanh thu ròng mô phỏng</p>
+            <span class="rounded-full bg-amber/15 px-2 py-0.5 text-[10px] font-bold text-amber-dark">SANDBOX</span>
+          </div>
+          <p class="mt-2 text-2xl font-bold text-navy tabular-nums">{{ formatCurrencyVnd(summary.doanhThuThuanSandbox ?? summary.doanhThuThuan) }}</p>
+          <p class="mt-1 text-[11px] font-medium text-teal-dark tabular-nums">
+            Doanh thu thực (Live): {{ formatCurrencyVnd(summary.doanhThuThuanLive ?? 0) }}
+          </p>
         </article>
         <article class="rounded-2xl border border-border bg-surface p-5">
-          <p class="text-xs font-semibold text-muted">Doanh thu ghi nhận</p>
-          <p class="mt-2 text-2xl font-bold text-teal-dark tabular-nums">{{ formatVnd(summary.doanhThuGhiNhan) }}</p>
+          <p class="text-xs font-semibold text-muted">Doanh thu gộp mô phỏng</p>
+          <p class="mt-2 text-2xl font-bold text-teal-dark tabular-nums">{{ formatCurrencyVnd(summary.doanhThuSandbox ?? summary.doanhThuGhiNhan) }}</p>
         </article>
         <article class="rounded-2xl border border-border bg-surface p-5">
           <p class="text-xs font-semibold text-muted">Hoàn tiền sự cố</p>
-          <p class="mt-2 text-2xl font-bold text-amber-dark tabular-nums">{{ formatVnd(summary.hoanTienSuCo) }}</p>
+          <p class="mt-2 text-2xl font-bold text-amber-dark tabular-nums">{{ formatCurrencyVnd(summary.hoanTienSandbox ?? summary.hoanTienSuCo) }}</p>
         </article>
         <article class="rounded-2xl border border-border bg-surface p-5">
           <p class="text-xs font-semibold text-muted">Tổng lượt bán hợp lệ</p>
@@ -179,7 +198,7 @@ onMounted(() => {
                 <td class="py-3 pr-4 font-semibold text-navy tabular-nums">{{ row.maSoDonHang }}</td>
                 <td class="py-3 pr-4 font-medium text-navy">{{ row.tieuDeSnapshot }}</td>
                 <td class="py-3 pr-4 font-bold text-navy tabular-nums">{{ formatVnd(row.giaTaiThoiDiemMua) }}</td>
-                <td class="py-3 pr-4 font-semibold text-navy">{{ row.trangThaiDonHang }}</td>
+                <td class="py-3 pr-4 font-semibold text-navy">{{ orderStatusLabel(row.trangThaiDonHang) }}</td>
                 <td class="py-3 text-muted tabular-nums">{{ formatDateTime(row.ngayThanhToan || row.ngayTao) }}</td>
               </tr>
             </tbody>

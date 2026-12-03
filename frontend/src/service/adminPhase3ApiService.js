@@ -61,6 +61,11 @@ export async function fetchAdminQueueJobs({ status = '', targetType = '', limit 
   return data
 }
 
+export async function fetchAdminCourses() {
+  const { data } = await api.get('/admin/courses')
+  return data
+}
+
 export async function retryAdminQueueJob(jobId) {
   const { data } = await api.post(`/admin/assignments/queue/${jobId}/retry`)
   return data

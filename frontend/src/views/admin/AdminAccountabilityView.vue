@@ -171,7 +171,7 @@ onMounted(loadTab)
         class="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs text-ink focus:border-teal focus:outline-none"
       >
         <option value="">Tất cả trạng thái</option>
-        <option value="PENDING_REVIEW">Chờ xem xét (PENDING_REVIEW)</option>
+        <option value="PENDING_REVIEW">Chờ xem xét</option>
         <option value="CONFIRMED">Đã xác nhận (CONFIRMED)</option>
         <option value="EXEMPTED">Đã miễn trừ (EXEMPTED)</option>
       </select>
@@ -204,17 +204,17 @@ onMounted(loadTab)
             <tr v-for="exp in experts" :key="exp.maChuyenGia" class="hover:bg-subtle/40">
               <td class="px-4 py-3">
                 <p class="font-semibold text-navy">{{ exp.hoTen || `Chuyên gia #${exp.maChuyenGia}` }}</p>
-                <p class="font-mono text-[11px] text-muted">CG#{{ exp.maChuyenGia }} · ND#{{ exp.maNguoiDung }}</p>
+                <p class="font-mono text-[11px] text-muted">Mã chuyên gia #{{ exp.maChuyenGia }}</p>
               </td>
               <td class="px-4 py-3">
                 <div class="flex flex-wrap gap-1.5">
                   <UiStatusBadge
                     :tone="exp.trangThaiTaiKhoan === 'LOCKED' ? 'danger' : 'success'"
-                    :label="exp.trangThaiTaiKhoan"
+                    :label="exp.trangThaiTaiKhoan === 'LOCKED' ? 'Đã khóa' : 'Đang hoạt động'"
                   />
                   <UiStatusBadge
                     :tone="exp.trangThaiHoSo === 'VERIFIED' ? 'teal' : 'warning'"
-                    :label="exp.trangThaiHoSo"
+                    :label="exp.trangThaiHoSo === 'VERIFIED' ? 'Đã xác minh' : 'Chưa xác minh'"
                   />
                 </div>
               </td>
@@ -361,7 +361,7 @@ onMounted(loadTab)
       <div class="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-2xl" role="dialog" aria-modal="true" :aria-label="modalTitle()">
         <h2 class="text-base font-bold text-navy">{{ modalTitle() }}</h2>
         <p class="mt-1 text-xs leading-relaxed text-muted">
-          <span v-if="modalType === 'lock'">Tài khoản sẽ chuyển sang LOCKED, thu hồi toàn bộ nhiệm vụ đang mở và lưu vết vào nhật ký kỷ luật.</span>
+          <span v-if="modalType === 'lock'">Tài khoản sẽ bị khóa, toàn bộ nhiệm vụ đang mở sẽ được thu hồi và hành động này được lưu vào nhật ký kỷ luật.</span>
           <span v-else-if="modalType === 'unlock'">Tài khoản sẽ mở khóa về ACTIVE, tăng chu kỳ kỷ luật mới và vô hiệu hóa mọi phiên JWT phát hành trước mốc mở khóa.</span>
           <span v-else-if="modalType === 'confirm'">Xác nhận vi phạm sẽ tính vào cửa sổ 168 giờ hiện tại và đánh giá lại ngưỡng cảnh báo/khóa.</span>
           <span v-else>Miễn trừ vi phạm sẽ không tính vào ngưỡng kỷ luật của chuyên gia.</span>

@@ -20,7 +20,9 @@ import {
   formatVnd,
 } from '@/service/commerceApiService'
 import {
+  clearCheckoutReturnContext,
   commerceState,
+  getCheckoutReturnContext,
   removeCourseFromCartSynced,
   showCommerceToast,
 } from '@/service/commerceState'
@@ -57,10 +59,17 @@ function syncFromResponse(data) {
   commerceState.cartCount = Number(data.tongSoLuong ?? nextIds.size)
   commerceState.cartValidCount = Number(data.soLuongHopLe ?? 0)
 
-  // Keep valid selections; default-select all valid items on initial load
+  // Restore prior checkout selection if returning from cancelled CART checkout (only for still-valid items!)
   const validSet = new Set((data.items || []).filter((i) => i.khaDung).map((i) => i.maKhoaHoc))
   if (selectedIds.value.size === 0) {
-    selectedIds.value = validSet
+    const returnCtx = getCheckoutReturnContext()
+    if (returnCtx?.source === 'CART' && Array.isArray(returnCtx.selectedCourseIds) && returnCtx.selectedCourseIds.length) {
+      const restored = returnCtx.selectedCourseIds.filter((id) => validSet.has(id))
+      selectedIds.value = restored.length ? new Set(restored) : validSet
+      clearCheckoutReturnContext()
+    } else {
+      selectedIds.value = validSet
+    }
   } else {
     selectedIds.value = new Set([...selectedIds.value].filter((id) => validSet.has(id)))
   }
@@ -371,7 +380,7 @@ onMounted(() => {
           </dl>
 
           <p class="text-xs leading-relaxed text-muted">
-            Tổng thanh toán chính thức bằng VND sẽ được Backend kiểm tra và chốt snapshot ở bước tiếp theo.
+            Tổng thanh toán chính thức sẽ được xác nhận ở bước thanh toán tiếp theo.
           </p>
 
           <button

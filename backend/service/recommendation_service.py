@@ -23,6 +23,7 @@ from service.content_recommendation import (
     _course_terms,
     _material_terms,
     build_preference_profile,
+    get_active_engine_version,
     has_course_content,
     rank_materials,
     rank_personalized_courses,
@@ -191,7 +192,7 @@ def _material_corpus_fingerprint(db) -> str:
 
 def _get_cached_course_corpus(db) -> _CourseCorpusCacheEntry:
     db_key = _current_db_key(db)
-    fp = _course_corpus_fingerprint(db)
+    fp = f"{get_active_engine_version()}|{_course_corpus_fingerprint(db)}"
     with _CACHE_LOCK:
         entry = _COURSE_CORPUS_CACHE.get(db_key)
         if entry is not None and entry.fingerprint == fp:
@@ -216,7 +217,7 @@ def _get_cached_course_corpus(db) -> _CourseCorpusCacheEntry:
 
 def _get_cached_material_corpus(db) -> _MaterialCorpusCacheEntry:
     db_key = _current_db_key(db)
-    fp = _material_corpus_fingerprint(db)
+    fp = f"{get_active_engine_version()}|{_material_corpus_fingerprint(db)}"
     with _CACHE_LOCK:
         entry = _MATERIAL_CORPUS_CACHE.get(db_key)
         if entry is not None and entry.fingerprint == fp:
@@ -283,18 +284,42 @@ def _user_signals(
 ) -> tuple[list[CourseSignal], set[int]]:
     signals: dict[int, CourseSignal] = {}
     enrolled_ids: set[int] = set()
+    completed = _completed_lesson_counts(history)
+    ratings_by_course: dict[int, list[int]] = {}
+    for record in history:
+        if record.maKhoaHoc is not None and record.danhGia is not None:
+            ratings_by_course.setdefault(record.maKhoaHoc, []).append(int(record.danhGia))
+
+    use_v2 = get_active_engine_version() == "v2"
     for enrollment in enrollments:
         course = enrollment.khoaHoc
         if course is None or enrollment.maKhoaHoc is None:
             continue
         enrolled_ids.add(enrollment.maKhoaHoc)
         progress = min(max(float(enrollment.tienDo or 0), 0), 100) / 100
-        weight = 1 + progress + (1 if enrollment.ngayHoanThanh else 0)
+        lesson_hits = len(completed.get(enrollment.maKhoaHoc, set()))
+        is_unstarted_sandbox = (
+            use_v2
+            and getattr(enrollment, "nguonCapQuyen", None) == "SANDBOX_PURCHASE"
+            and progress == 0
+            and lesson_hits == 0
+        )
+        if is_unstarted_sandbox:
+            weight = 0.35
+        else:
+            weight = 1 + progress + (1 if enrollment.ngayHoanThanh else 0)
+            if use_v2 and enrollment.maKhoaHoc in ratings_by_course:
+                avg_rating = sum(ratings_by_course[enrollment.maKhoaHoc]) / len(
+                    ratings_by_course[enrollment.maKhoaHoc]
+                )
+                if avg_rating >= 4.0:
+                    weight += 0.25
+                elif avg_rating <= 2.0:
+                    weight *= 0.70
         current = signals.get(course.maKhoaHoc)
         if current is None or weight > current.weight:
             signals[course.maKhoaHoc] = CourseSignal(_course_features(course), weight)
 
-    completed = _completed_lesson_counts(history)
     history_courses: dict[int, KhoaHoc] = {}
     for record in history:
         if record.khoaHoc is not None and record.maKhoaHoc is not None:
@@ -516,7 +541,10 @@ def recommend_standalone_materials(
 
     mat_corpus = _get_cached_material_corpus(db)
     ranked, strategy, personalized = rank_standalone_materials(
-        profile, mat_corpus.materials, limit=limit
+        profile,
+        mat_corpus.materials,
+        limit=limit,
+        precomputed_terms=mat_corpus.terms_by_material_id,
     )
 
     return MaterialRecommendationResponse(

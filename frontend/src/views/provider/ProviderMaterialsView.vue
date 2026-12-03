@@ -97,7 +97,7 @@ function getCategoryName(categoryId) {
 }
 
 function isEditableMaterial(mat) {
-  return ['Draft', 'DRAFT', 'TuChoi', 'YeuCauChinhSua'].includes(mat.reviewStatus)
+  return ['Draft', 'DRAFT', 'YeuCauChinhSua'].includes(mat.reviewStatus)
 }
 
 function closeActionMenu() {
@@ -373,7 +373,7 @@ async function runConfirmedAction() {
     <div v-else-if="!materials.length" class="bento-card bg-surface p-8">
       <UiEmptyState
         title="Chưa có tài liệu học tập nào"
-        description="Bạn có thể tạo tài liệu độc lập hoặc tài liệu liên kết khóa học để cung cấp cho người học trên EduSuggest."
+        description="Bạn có thể tạo tài liệu độc lập hoặc tài liệu liên kết khóa học để cung cấp cho người học trên EduSuggest-UTE."
         action-label="Tạo tài liệu đầu tiên"
         @action="openCreateModal"
       />
@@ -635,12 +635,12 @@ async function runConfirmedAction() {
                 placeholder="https://example.org/material.pdf"
                 class="ui-input"
               >
-              <p class="mt-1 text-[11px] text-muted">URL ngoài không thể được EduSuggest thu hồi sau khi đã chia sẻ.</p>
+              <p class="mt-1 text-[11px] text-muted">URL ngoài không thể được EduSuggest-UTE thu hồi sau khi đã chia sẻ.</p>
             </div>
 
             <div class="rounded-xl border border-border bg-subtle/40 p-3.5">
               <label for="material-private-file" class="mb-1.5 block font-semibold text-navy">
-                Hoặc tải tệp riêng tư lên EduSuggest
+                Hoặc tải tệp riêng tư lên EduSuggest-UTE
               </label>
               <input
                 id="material-private-file"

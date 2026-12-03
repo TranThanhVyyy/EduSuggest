@@ -160,6 +160,10 @@ class KhoaHoc(Base):
     )
     tieuDe: Mapped[str | None] = mapped_column(String(255), nullable=True)
     moTa: Mapped[str | None] = mapped_column(Text, nullable=True)
+    mucTieu: Mapped[str | None] = mapped_column(Text, nullable=True)
+    doiTuong: Mapped[str | None] = mapped_column(Text, nullable=True)
+    kienThucTienQuyet: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ketQuaDatDuoc: Mapped[str | None] = mapped_column(Text, nullable=True)
     hinhAnh: Mapped[str | None] = mapped_column(String(500), nullable=True)
     gia: Mapped[Decimal | None] = mapped_column(Numeric, nullable=True)
     trinhDo: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -193,6 +197,16 @@ class KhoaHoc(Base):
 
 class BaiHoc(Base):
     __tablename__ = "BaiHoc"
+    __table_args__ = (
+        CheckConstraint(
+            '"loaiNoiDung" IN (\'TEXT\', \'VIDEO\', \'MIXED\')',
+            name="ck_BaiHoc_loaiNoiDung",
+        ),
+        CheckConstraint(
+            '"thoiLuongVideoGiay" IS NULL OR "thoiLuongVideoGiay" > 0',
+            name="ck_BaiHoc_thoiLuongVideoGiay_pos",
+        ),
+    )
 
     maBaiHoc: Mapped[int] = mapped_column(Integer, primary_key=True)
     maKhoaHoc: Mapped[int | None] = mapped_column(
@@ -201,6 +215,13 @@ class BaiHoc(Base):
     tieuDe: Mapped[str | None] = mapped_column(String(255), nullable=True)
     noiDung: Mapped[str | None] = mapped_column(Text, nullable=True)
     duongDanVideo: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    loaiNoiDung: Mapped[str] = mapped_column(
+        String(30), nullable=False, default="TEXT", server_default=text("'TEXT'")
+    )
+    thoiLuongVideoGiay: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    yeuCauKiemTra: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     thoiLuong: Mapped[int | None] = mapped_column(Integer, nullable=True)
     thuTu: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ngayTao: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -414,6 +435,22 @@ class DanhGiaChuyenGia(Base):
 
 class LichSuHocTap(Base):
     __tablename__ = "LichSuHocTap"
+    __table_args__ = (
+        UniqueConstraint(
+            "maNguoiDung",
+            "maKhoaHoc",
+            "maBaiHoc",
+            name="uq_LichSuHocTap_user_course_lesson",
+        ),
+        CheckConstraint(
+            '"viTriXemCuoiGiay" IS NULL OR "viTriXemCuoiGiay" >= 0',
+            name="ck_LichSuHocTap_viTriXemCuoi_nonneg",
+        ),
+        CheckConstraint(
+            '"viTriXaNhatGiay" IS NULL OR "viTriXaNhatGiay" >= 0',
+            name="ck_LichSuHocTap_viTriXaNhat_nonneg",
+        ),
+    )
 
     maLichSu: Mapped[int] = mapped_column(Integer, primary_key=True)
     maNguoiDung: Mapped[int | None] = mapped_column(
@@ -427,6 +464,13 @@ class LichSuHocTap(Base):
     )
     tienDo: Mapped[str | None] = mapped_column(String(100), nullable=True)
     thoiGianXem: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    viTriXemCuoiGiay: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    viTriXaNhatGiay: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    daHoanThanh: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    thoiDiemHoanThanh: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ngayCapNhat: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     danhGia: Mapped[Decimal | None] = mapped_column(Numeric, nullable=True)
     ngayTao: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
@@ -448,8 +492,18 @@ class DangKyKhoaHoc(Base):
             name="ck_DangKyKhoaHoc_trangThaiQuyenHoc",
         ),
         CheckConstraint(
-            '"nguonCapQuyen" IN (\'LEGACY\', \'FREE\', \'PURCHASE\')',
+            '"nguonCapQuyen" IN (\'LEGACY\', \'FREE\', \'PURCHASE\', \'SANDBOX_PURCHASE\')',
             name="ck_DangKyKhoaHoc_nguonCapQuyen",
+        ),
+        CheckConstraint(
+            '"moiTruongThanhToan" IS NULL OR "moiTruongThanhToan" IN (\'MOCK\', \'SANDBOX\', \'LIVE\')',
+            name="ck_DangKyKhoaHoc_moiTruongThanhToan",
+        ),
+        CheckConstraint(
+            '("nguonCapQuyen" IN (\'LEGACY\', \'FREE\') AND "moiTruongThanhToan" IS NULL) OR '
+            '("nguonCapQuyen" = \'SANDBOX_PURCHASE\' AND "moiTruongThanhToan" IN (\'MOCK\', \'SANDBOX\')) OR '
+            '("nguonCapQuyen" = \'PURCHASE\' AND ("moiTruongThanhToan" IS NULL OR "moiTruongThanhToan" IN (\'MOCK\', \'SANDBOX\', \'LIVE\')))',
+            name="ck_DangKyKhoaHoc_source_env_consistent",
         ),
     )
 
@@ -469,6 +523,7 @@ class DangKyKhoaHoc(Base):
     nguonCapQuyen: Mapped[str] = mapped_column(
         String(20), nullable=False, default="LEGACY", server_default=text("'LEGACY'")
     )
+    moiTruongThanhToan: Mapped[str | None] = mapped_column(String(20), nullable=True)
     trangThaiQuyenHoc: Mapped[str] = mapped_column(
         String(20), nullable=False, default="ACTIVE", server_default=text("'ACTIVE'")
     )
@@ -617,6 +672,7 @@ class HangDoiPhanCong(Base):
     ngayCapNhat: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=text("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")
     )
+
 
     khoaHoc: Mapped[KhoaHoc | None] = relationship(foreign_keys=lambda: [HangDoiPhanCong.maKhoaHoc])
     taiLieu: Mapped[TaiLieu | None] = relationship(foreign_keys=lambda: [HangDoiPhanCong.maTaiLieu])
@@ -777,6 +833,7 @@ class GioHang(Base):
         DateTime, nullable=False, server_default=text("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")
     )
 
+
     nguoiDung: Mapped[NguoiDung] = relationship(foreign_keys=lambda: [GioHang.maNguoiDung])
     chiTiets: Mapped[list[ChiTietGioHang]] = relationship(
         back_populates="gioHang",
@@ -820,8 +877,13 @@ class DonHang(Base):
             "\"trangThai\" IN ('PENDING', 'PAID', 'FAILED', 'CANCELLED', 'EXPIRED', 'REFUNDED')",
             name="ck_DonHang_trangThai",
         ),
+        CheckConstraint(
+            "\"moiTruongThanhToan\" IN ('MOCK', 'SANDBOX', 'LIVE')",
+            name="ck_DonHang_moiTruongThanhToan",
+        ),
         Index("ix_DonHang_user_created", "maNguoiDung", text('"ngayTao" DESC')),
         Index("ix_DonHang_status_created", "trangThai", text('"ngayTao" DESC')),
+        Index("ix_DonHang_env_status", "moiTruongThanhToan", "trangThai"),
         Index(
             "ix_DonHang_pending_expiry",
             "hanThanhToan",
@@ -842,6 +904,9 @@ class DonHang(Base):
     trangThai: Mapped[str] = mapped_column(
         String(20), nullable=False, default="PENDING", server_default=text("'PENDING'")
     )
+    moiTruongThanhToan: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="SANDBOX", server_default=text("'SANDBOX'")
+    )
     khoaChongTrung: Mapped[str] = mapped_column(String(100), nullable=False)
     hanThanhToan: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     ngayThanhToan: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -854,6 +919,7 @@ class DonHang(Base):
     ngayCapNhat: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=text("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")
     )
+
 
     nguoiDung: Mapped[NguoiDung] = relationship(foreign_keys=lambda: [DonHang.maNguoiDung])
     chiTiets: Mapped[list[ChiTietDonHang]] = relationship(back_populates="donHang")
@@ -892,14 +958,34 @@ class ChiTietDonHang(Base):
     )
 
 
+def _default_payment_env(context) -> str:
+    params = context.get_current_parameters() if context is not None else {}
+    gw = str((params or {}).get("congThanhToan") or "").upper()
+    if gw == "MOCK_SANDBOX":
+        return "MOCK"
+    if gw == "VNPAY_LIVE":
+        return "LIVE"
+    return "SANDBOX"
+
+
 class ThanhToan(Base):
     __tablename__ = "ThanhToan"
     __table_args__ = (
         UniqueConstraint("maGiaoDichNoiBo", name="uq_ThanhToan_maGiaoDichNoiBo"),
         UniqueConstraint("khoaChongTrung", name="uq_ThanhToan_khoaChongTrung"),
         CheckConstraint(
-            "\"congThanhToan\" IN ('MOCK_SANDBOX', 'VNPAY_SANDBOX')",
+            "\"congThanhToan\" IN ('MOCK_SANDBOX', 'VNPAY_SANDBOX', 'VNPAY_LIVE')",
             name="ck_ThanhToan_congThanhToan",
+        ),
+        CheckConstraint(
+            "\"moiTruongThanhToan\" IN ('MOCK', 'SANDBOX', 'LIVE')",
+            name="ck_ThanhToan_moiTruongThanhToan",
+        ),
+        CheckConstraint(
+            "((\"congThanhToan\" = 'MOCK_SANDBOX' AND \"moiTruongThanhToan\" = 'MOCK') OR "
+            "(\"congThanhToan\" = 'VNPAY_SANDBOX' AND \"moiTruongThanhToan\" = 'SANDBOX') OR "
+            "(\"congThanhToan\" = 'VNPAY_LIVE' AND \"moiTruongThanhToan\" = 'LIVE'))",
+            name="ck_ThanhToan_gateway_env_consistent",
         ),
         CheckConstraint('"soTien" > 0', name="ck_ThanhToan_soTien_positive"),
         CheckConstraint('"soTienDaThuThucTe" >= 0', name="ck_ThanhToan_soTienDaThuThucTe_non_negative"),
@@ -932,6 +1018,14 @@ class ThanhToan(Base):
         Integer, ForeignKey("NguoiDung.maNguoiDung", ondelete="RESTRICT"), nullable=False
     )
     congThanhToan: Mapped[str] = mapped_column(String(30), nullable=False)
+    moiTruongThanhToan: Mapped[str] = mapped_column(
+        String(20), nullable=False, default=_default_payment_env, server_default=text("'SANDBOX'")
+    )
+    maPhuongThuc: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("PhuongThucThanhToan.maPhuongThucThanhToan", ondelete="SET NULL"),
+        nullable=True,
+    )
     maGiaoDichNoiBo: Mapped[str] = mapped_column(String(64), nullable=False)
     maGiaoDichCong: Mapped[str | None] = mapped_column(String(100), nullable=True)
     soTien: Mapped[Decimal] = mapped_column(Numeric(12, 0), nullable=False)
@@ -960,6 +1054,7 @@ class ThanhToan(Base):
     ngayCapNhat: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=text("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")
     )
+
 
     donHang: Mapped[DonHang] = relationship(back_populates="thanhToans")
     nguoiDung: Mapped[NguoiDung] = relationship(foreign_keys=lambda: [ThanhToan.maNguoiDung])
@@ -993,6 +1088,10 @@ class HoanTienNgoaiLe(Base):
             '"soTienHoan" > 0 AND "soTienHoan" <= "soTienDaThu"',
             name="ck_HoanTienNgoaiLe_soTien_bounds",
         ),
+        CheckConstraint(
+            "\"moiTruongThanhToan\" IN ('MOCK', 'SANDBOX', 'LIVE')",
+            name="ck_HoanTienNgoaiLe_moiTruongThanhToan",
+        ),
         Index(
             "uq_HoanTienNgoaiLe_active_per_payment",
             "maThanhToan",
@@ -1024,6 +1123,9 @@ class HoanTienNgoaiLe(Base):
     trangThai: Mapped[str] = mapped_column(
         String(30), nullable=False, default="PENDING_REVIEW", server_default=text("'PENDING_REVIEW'")
     )
+    moiTruongThanhToan: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="SANDBOX", server_default=text("'SANDBOX'")
+    )
     lyDo: Mapped[str] = mapped_column(Text, nullable=False)
     ghiChuXacMinh: Mapped[str | None] = mapped_column(Text, nullable=True)
     maGiaoDichHoanCong: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -1043,6 +1145,7 @@ class HoanTienNgoaiLe(Base):
     ngayCapNhat: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=text("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")
     )
+
     ngayHoanTat: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     donHang: Mapped[DonHang] = relationship(foreign_keys=lambda: [HoanTienNgoaiLe.maDonHang])
@@ -1239,3 +1342,85 @@ class TacVuDoiSoatThanhToan(Base):
     ngayCapNhat: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=text("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")
     )
+
+
+class PhuongThucThanhToan(Base):
+    """GĐ6.5H.1 Saved Payment Methods (AES-256-GCM encrypted VNPay token, metadata-only to UI)."""
+
+    __tablename__ = "PhuongThucThanhToan"
+    __table_args__ = (
+        CheckConstraint(
+            "\"congThanhToan\" IN ('VNPAY_SANDBOX', 'VNPAY_LIVE')",
+            name="ck_PhuongThucThanhToan_congThanhToan",
+        ),
+        CheckConstraint(
+            "\"moiTruongThanhToan\" IN ('SANDBOX', 'LIVE')",
+            name="ck_PhuongThucThanhToan_moiTruongThanhToan",
+        ),
+        CheckConstraint(
+            "((\"congThanhToan\" = 'VNPAY_SANDBOX' AND \"moiTruongThanhToan\" = 'SANDBOX') OR "
+            "(\"congThanhToan\" = 'VNPAY_LIVE' AND \"moiTruongThanhToan\" = 'LIVE'))",
+            name="ck_PhuongThucThanhToan_gateway_env_consistent",
+        ),
+        CheckConstraint(
+            "\"trangThai\" IN ('ACTIVE', 'REVOKING', 'REVOKED', 'EXPIRED', 'UNAVAILABLE')",
+            name="ck_PhuongThucThanhToan_trangThai",
+        ),
+        Index(
+            "uq_PhuongThucThanhToan_one_default_per_user_env",
+            "maNguoiDung",
+            "moiTruongThanhToan",
+            unique=True,
+            postgresql_where=text("\"laMacDinh\" = true AND \"trangThai\" = 'ACTIVE'"),
+        ),
+        Index(
+            "uq_PhuongThucThanhToan_active_fingerprint",
+            "maNguoiDung",
+            "moiTruongThanhToan",
+            "tokenFingerprint",
+            unique=True,
+            postgresql_where=text("\"trangThai\" IN ('ACTIVE', 'REVOKING')"),
+        ),
+        Index(
+            "ix_PhuongThucThanhToan_user_env_status",
+            "maNguoiDung",
+            "moiTruongThanhToan",
+            "trangThai",
+        ),
+    )
+
+    maPhuongThucThanhToan: Mapped[int] = mapped_column(Integer, primary_key=True)
+    maNguoiDung: Mapped[int] = mapped_column(
+        Integer, ForeignKey("NguoiDung.maNguoiDung", ondelete="RESTRICT"), nullable=False
+    )
+    congThanhToan: Mapped[str] = mapped_column(String(30), nullable=False)
+    moiTruongThanhToan: Mapped[str] = mapped_column(String(20), nullable=False)
+    maMerchant: Mapped[str] = mapped_column(String(32), nullable=False)
+    appUserId: Mapped[str] = mapped_column(String(64), nullable=False)
+    tokenMaHoa: Mapped[str] = mapped_column(Text, nullable=False)
+    tokenFingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    phienBanKhoaMaHoa: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="v1", server_default=text("'v1'")
+    )
+    soTheChe: Mapped[str] = mapped_column(String(32), nullable=False)
+    maNganHang: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    loaiThe: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    laMacDinh: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    trangThai: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="ACTIVE", server_default=text("'ACTIVE'")
+    )
+    thoiDiemDongYLuu: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    phienBanChinhSachLuu: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="v1.0-sandbox", server_default=text("'v1.0-sandbox'")
+    )
+    ngayThuHoi: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ngayTao: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=text("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")
+    )
+    ngayCapNhat: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=text("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")
+    )
+
+    nguoiDung: Mapped[NguoiDung] = relationship(foreign_keys=lambda: [PhuongThucThanhToan.maNguoiDung])

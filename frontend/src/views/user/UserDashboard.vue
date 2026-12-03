@@ -185,7 +185,7 @@ onMounted(() => {
               <template v-if="completedEnrollments.length">
                 và đã hoàn thành <strong class="font-semibold text-navy">{{ completedEnrollments.length }} khóa</strong>
               </template>
-              trên EduSuggest.
+              trên EduSuggest-UTE.
             </template>
             <template v-else>
               Bắt đầu bằng việc chọn một khóa học hoặc tài liệu phù hợp với mục tiêu hôm nay của bạn.
@@ -623,7 +623,7 @@ onMounted(() => {
           v-for="entry in completedEnrollments.slice(0, 3)"
           :key="entry.id"
           :to="{ name: 'learning', params: { courseId: entry.course?.id } }"
-          class="es-card-interactive group flex items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4 shadow-sm hover:border-teal/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
+          class="es-card-interactive group flex min-w-0 items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4 shadow-sm hover:border-teal/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
         >
           <div class="flex min-w-0 items-center gap-3">
             <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-teal/10 text-teal">

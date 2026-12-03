@@ -6,19 +6,18 @@ const routes = [
   {
     path: '/',
     component: () => import('@/layout/UserLayout.vue'),
-    meta: { demoOnly: true },
     children: [
       {
         path: '',
         name: 'home',
         component: () => import('@/views/user/UserHome.vue'),
-        meta: { title: 'EduSuggest – Nền tảng gợi ý khóa học & tài liệu học tập', actor: 'user' },
+        meta: { title: 'EduSuggest-UTE – Nền tảng gợi ý khóa học & tài liệu học tập', actor: 'user' },
       },
       {
         path: 'dashboard',
         name: 'user-dashboard',
         component: () => import('@/views/user/UserDashboard.vue'),
-        meta: { title: 'Dashboard người học', actor: 'user', requiresRole: 'USER' },
+        meta: { title: 'Tổng quan học tập', actor: 'user', requiresRole: 'USER' },
       },
       {
         path: 'profile',
@@ -30,7 +29,7 @@ const routes = [
         path: 'provider/application',
         name: 'provider-application',
         component: () => import('@/views/user/ProviderApplication.vue'),
-        meta: { title: 'Đăng ký trở thành nhà cung cấp', actor: 'user', requiresRole: 'USER' },
+        meta: { title: 'Đăng ký trở thành nhà phát triển khóa học', actor: 'user', requiresRole: 'USER' },
       },
       {
         path: 'courses',
@@ -123,6 +122,24 @@ const routes = [
         meta: { title: 'Kết quả thanh toán', actor: 'user', requiresRole: 'USER' },
       },
       {
+        path: 'payment/vnpay/return',
+        name: 'vnpay-return',
+        component: () => import('@/views/user/PaymentResultView.vue'),
+        meta: { title: 'Kết quả thanh toán VNPay', actor: 'user', requiresRole: 'USER' },
+      },
+      {
+        path: 'payment/vnpay/token-return',
+        name: 'vnpay-token-return',
+        component: () => import('@/views/user/SavedPaymentMethodsView.vue'),
+        meta: { title: 'Kết quả liên kết phương thức thanh toán', actor: 'user', requiresRole: 'USER' },
+      },
+      {
+        path: 'account/payment-methods',
+        name: 'saved-payment-methods',
+        component: () => import('@/views/user/SavedPaymentMethodsView.vue'),
+        meta: { title: 'Phương thức thanh toán', actor: 'user', requiresRole: 'USER' },
+      },
+      {
         path: 'orders',
         name: 'order-history',
         component: () => import('@/views/user/OrderHistoryView.vue'),
@@ -157,7 +174,7 @@ const routes = [
   ...[
     ['admin', 'ADMIN', 'Không gian quản trị'],
     ['expert', 'EXPERT', 'Không gian chuyên gia'],
-    ['provider', 'PROVIDER', 'Không gian nhà cung cấp'],
+    ['provider', 'PROVIDER', 'Không gian nhà phát triển khóa học'],
     ['user', 'USER', 'Không gian người học'],
   ].map(([role, requiredRole, title]) => ({
     path: `/workspace/${role}`,
@@ -185,7 +202,7 @@ const routes = [
         path: 'provider-applications',
         name: 'admin-provider-applications',
         component: () => import('@/views/admin/AdminProviderApplications.vue'),
-        meta: { title: 'Hồ sơ nhà cung cấp', adminSection: 'Quản lý người dùng', requiresRole: 'ADMIN' },
+        meta: { title: 'Hồ sơ nhà phát triển khóa học', adminSection: 'Quản lý người dùng', requiresRole: 'ADMIN' },
       },
       {
         path: 'specialties',
@@ -196,7 +213,7 @@ const routes = [
       ...[
         ['users', 'admin-users', 'Tài khoản', 'users'],
         ['reviewers', 'admin-reviewers', 'Chuyên gia', 'reviewers'],
-        ['providers', 'admin-providers', 'Người cung cấp', 'providers'],
+        ['providers', 'admin-providers', 'Nhà phát triển khóa học', 'providers'],
         ['categories', 'admin-categories', 'Danh mục', 'categories'],
         ['courses', 'admin-courses', 'Khóa học', 'courses'],
         ['materials', 'admin-materials', 'Tài liệu', 'materials'],
@@ -283,12 +300,6 @@ const routes = [
         name: 'admin-notifications',
         component: () => import('@/views/admin/AdminNotificationsView.vue'),
         meta: { title: 'Trung tâm thông báo', adminSection: 'Hệ thống', requiresRole: 'ADMIN' },
-      },
-      {
-        path: 'recommendations',
-        name: 'admin-recommendations',
-        component: () => import('@/views/admin/AdminRecommendations.vue'),
-        meta: { title: 'Hệ thống gợi ý', adminSection: 'Hệ thống', requiresRole: 'ADMIN' },
       },
       {
         path: 'analytics',
@@ -405,13 +416,13 @@ const routes = [
     path: '/provider/login',
     name: 'provider-login',
     component: () => import('@/views/provider/ProviderAuthNotice.vue'),
-    meta: { title: 'Đăng nhập Provider', demoOnly: true },
+    meta: { title: 'Đăng nhập Nhà phát triển khóa học' },
   },
   {
     path: '/provider/register',
     name: 'provider-register',
     component: () => import('@/views/provider/ProviderAuthNotice.vue'),
-    meta: { title: 'Đăng ký tài khoản', demoOnly: true },
+    meta: { title: 'Đăng ký tài khoản' },
   },
   {
     path: '/provider',
@@ -427,7 +438,7 @@ const routes = [
         path: 'dashboard',
         name: 'provider-dashboard',
         component: () => import('@/views/provider/ProviderDashboard.vue'),
-        meta: { title: 'Tổng quan Provider', providerSection: 'Tổng quan', demoOnly: true },
+        meta: { title: 'Tổng quan Nhà phát triển khóa học', providerSection: 'Tổng quan' },
       },
       {
         path: 'sales',
@@ -439,91 +450,91 @@ const routes = [
         path: 'profile',
         name: 'provider-profile',
         component: () => import('@/views/provider/ProviderProfile.vue'),
-        meta: { title: 'Hồ sơ cá nhân', providerSection: 'Tài khoản', demoOnly: true },
+        meta: { title: 'Hồ sơ cá nhân', providerSection: 'Tài khoản' },
       },
       {
         path: 'courses',
         name: 'provider-courses',
         component: () => import('@/views/provider/ProviderCourseList.vue'),
-        meta: { title: 'Khóa học của tôi', providerSection: 'Quản lý khóa học', demoOnly: true },
+        meta: { title: 'Khóa học của tôi', providerSection: 'Quản lý khóa học' },
       },
       {
         path: 'materials',
         name: 'provider-materials-manage',
         component: () => import('@/views/provider/ProviderMaterialsView.vue'),
-        meta: { title: 'Tài liệu của tôi', providerSection: 'Quản lý nội dung', demoOnly: true },
+        meta: { title: 'Tài liệu của tôi', providerSection: 'Quản lý nội dung' },
       },
       {
         path: 'courses/create',
         name: 'provider-course-create',
         component: () => import('@/views/provider/ProviderCourseEditor.vue'),
-        meta: { title: 'Tạo khóa học', providerSection: 'Quản lý khóa học', demoOnly: true },
+        meta: { title: 'Tạo khóa học', providerSection: 'Quản lý khóa học' },
       },
       {
         path: 'courses/:id/edit',
         name: 'provider-course-edit',
         component: () => import('@/views/provider/ProviderCourseEditor.vue'),
-        meta: { title: 'Chỉnh sửa khóa học', providerSection: 'Quản lý khóa học', demoOnly: true },
+        meta: { title: 'Chỉnh sửa khóa học', providerSection: 'Quản lý khóa học' },
       },
       {
         path: 'courses/:id/submit',
         name: 'provider-review-submit',
         component: () => import('@/views/provider/ProviderCourseEditor.vue'),
-        meta: { title: 'Gửi kiểm duyệt', providerSection: 'Kiểm duyệt', providerInitialStep: 4, demoOnly: true },
+        meta: { title: 'Gửi kiểm duyệt', providerSection: 'Kiểm duyệt', providerInitialStep: 4 },
       },
       {
         path: 'courses/:id/resubmit',
         name: 'provider-resubmit',
         component: () => import('@/views/provider/ProviderCourseEditor.vue'),
-        meta: { title: 'Gửi lại kiểm duyệt', providerSection: 'Kiểm duyệt', providerInitialStep: 4, demoOnly: true },
+        meta: { title: 'Gửi lại kiểm duyệt', providerSection: 'Kiểm duyệt', providerInitialStep: 4 },
       },
       {
         path: 'courses/:id/lessons',
         name: 'provider-lessons',
         component: () => import('@/views/provider/ProviderLessonManager.vue'),
-        meta: { title: 'Chương và bài học', providerSection: 'Quản lý nội dung', demoOnly: true },
+        meta: { title: 'Chương và bài học', providerSection: 'Quản lý nội dung' },
       },
       {
         path: 'courses/:id/videos',
         name: 'provider-videos',
         component: () => import('@/views/provider/ProviderAssetManager.vue'),
-        meta: { title: 'Video bài học', providerSection: 'Quản lý nội dung', demoOnly: true },
+        meta: { title: 'Video bài học', providerSection: 'Quản lý nội dung' },
       },
       {
         path: 'courses/:id/materials',
         name: 'provider-materials',
         component: () => import('@/views/provider/ProviderAssetManager.vue'),
-        meta: { title: 'Tài liệu khóa học', providerSection: 'Quản lý nội dung', demoOnly: true },
+        meta: { title: 'Tài liệu khóa học', providerSection: 'Quản lý nội dung' },
       },
       {
         path: 'courses/:id/feedback',
         name: 'provider-course-feedback',
         component: () => import('@/views/provider/ProviderReviewDetail.vue'),
-        meta: { title: 'Phản hồi Reviewer', providerSection: 'Kiểm duyệt', demoOnly: true },
+        meta: { title: 'Phản hồi chuyên gia', providerSection: 'Kiểm duyệt' },
       },
       {
         path: 'courses/:id',
         name: 'provider-course-detail',
         component: () => import('@/views/provider/ProviderCourseDetail.vue'),
-        meta: { title: 'Chi tiết khóa học', providerSection: 'Quản lý khóa học', demoOnly: true },
+        meta: { title: 'Chi tiết khóa học', providerSection: 'Quản lý khóa học' },
       },
       {
         path: 'reviews',
         name: 'provider-reviews',
         component: () => import('@/views/provider/ProviderReviewList.vue'),
-        meta: { title: 'Theo dõi kiểm duyệt', providerSection: 'Kiểm duyệt', demoOnly: true },
+        meta: { title: 'Theo dõi kiểm duyệt', providerSection: 'Kiểm duyệt' },
       },
       {
         path: 'reviews/history',
         name: 'provider-review-history',
         component: () => import('@/views/provider/ProviderReviewList.vue'),
-        meta: { title: 'Lịch sử kiểm duyệt', providerSection: 'Kiểm duyệt', demoOnly: true },
+        meta: { title: 'Lịch sử kiểm duyệt', providerSection: 'Kiểm duyệt' },
       },
       {
         path: 'reviews/:id',
         name: 'provider-review-detail',
         component: () => import('@/views/provider/ProviderReviewDetail.vue'),
-        meta: { title: 'Chi tiết kiểm duyệt', providerSection: 'Kiểm duyệt', demoOnly: true },
+        meta: { title: 'Chi tiết kiểm duyệt', providerSection: 'Kiểm duyệt' },
       },
     ],
   },
@@ -542,8 +553,8 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
-  const pageTitle = to.meta.title || 'EduSuggest – Gợi ý học tập thông minh'
-  document.title = to.name === 'home' ? pageTitle : `${pageTitle} | EduSuggest`
+  const pageTitle = to.meta.title || 'EduSuggest-UTE – Gợi ý học tập thông minh'
+  document.title = to.name === 'home' ? pageTitle : `${pageTitle} | EduSuggest-UTE`
 
   if (to.meta.publicOnly && authState.accessToken && to.query.authError !== 'unavailable') {
     try {

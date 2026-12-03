@@ -111,7 +111,7 @@ class UserResponse(BaseModel):
     tenVaiTro: str | None
     tenTaiKhoan: str
     hoTen: str
-    email: EmailStr
+    email: str | None = None
     soDienThoai: str | None
     trangThai: str = "ACTIVE"
     batBuocDoiMatKhau: bool = False
@@ -124,7 +124,7 @@ class UserResponse(BaseModel):
             tenVaiTro=user.vaiTro.tenVaiTro if user.vaiTro else None,
             tenTaiKhoan=user.tenTaiKhoan,
             hoTen=user.hoTen or "",
-            email=user.email or "",
+            email=user.email,
             soDienThoai=user.soDienThoai,
             trangThai=getattr(user, "trangThai", None) or "ACTIVE",
             batBuocDoiMatKhau=bool(getattr(user, "batBuocDoiMatKhau", False)),

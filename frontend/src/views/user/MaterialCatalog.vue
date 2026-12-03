@@ -155,7 +155,7 @@ function resetFilters() {
     <section class="border-b border-border pb-6">
       <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <p class="ui-eyebrow">Thư viện mở EduSuggest</p>
+          <p class="ui-eyebrow">Thư viện mở EduSuggest-UTE</p>
           <h1 class="ui-page-title mt-2">Tài liệu học tập chuyên khảo</h1>
           <p class="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
             Khám phá tài liệu độc lập và học liệu chuyên sâu được kiểm duyệt bởi các chuyên gia học thuật.

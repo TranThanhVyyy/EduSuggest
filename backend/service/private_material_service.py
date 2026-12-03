@@ -184,8 +184,10 @@ async def replace_provider_file(
     material = _get_material(db, material_id, for_update=True)
     if int(material.maNhaCungCap or -1) != int(provider_id):
         raise WorkflowNotFoundError("Material was not found for this provider.")
-    if material.trangThaiDuyet not in {"DRAFT", "REJECTED", "NEEDS_REVISION"}:
-        raise WorkflowConflictError("Only editable materials can replace their file.")
+    if material.trangThaiDuyet not in {"DRAFT", "NEEDS_REVISION"}:
+        raise WorkflowConflictError(
+            "Chỉ tài liệu ở trạng thái bản nháp hoặc yêu cầu chỉnh sửa mới được phép thay tệp."
+        )
 
     storage = _storage(db)
     old_reference = material.duongDanTep
