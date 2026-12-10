@@ -492,6 +492,17 @@ def test_f04_durable_worker_fencing_stale_lease_crash_and_multiworker(env):
                 note="Gateway confirmed refund via QueryDR",
             )
 
+    # Isolate test queue on EduSuggest_phase4_test so pre-existing seeded tasks don't interfere
+    # with claiming this test's own freshly-swept task (leaseGeneration must start at 1).
+    with env["SessionLocal"]() as db:
+        db.execute(
+            text(
+                "UPDATE \"TacVuDoiSoatThanhToan\" SET \"trangThai\" = 'CANCELLED' "
+                "WHERE \"trangThai\" IN ('PENDING', 'RETRY_WAIT', 'PROCESSING')"
+            )
+        )
+        db.commit()
+
     order = _buy_now(env, env["tok_u1"], env["c_id"])
     pay = _init_pay(env, env["tok_u1"], order["maDonHang"], gateway="VNPAY_SANDBOX")
 
@@ -502,6 +513,15 @@ def test_f04_durable_worker_fencing_stale_lease_crash_and_multiworker(env):
         db.commit()
         cnt = sweep_stale_payment_tasks(db, pending_age_minutes=5)
         assert cnt >= 1
+        # Keep only this test's newly swept payment task open in queue
+        db.execute(
+            text(
+                "UPDATE \"TacVuDoiSoatThanhToan\" SET \"trangThai\" = 'CANCELLED' "
+                "WHERE \"maThanhToan\" != :pid AND \"trangThai\" IN ('PENDING', 'RETRY_WAIT', 'PROCESSING')"
+            ),
+            {"pid": int(pay["maThanhToan"])},
+        )
+        db.commit()
 
     w1 = PaymentReconciliationWorker(env["SessionLocal"], worker_id="w1", lease_seconds=5, gateway_client=_FakeGateway())
     w2 = PaymentReconciliationWorker(env["SessionLocal"], worker_id="w2", lease_seconds=30, gateway_client=_FakeGateway())

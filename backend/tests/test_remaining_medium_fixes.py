@@ -172,13 +172,20 @@ def test_m06_delete_material_blocked_when_expert_review_exists():
     mock_db = MagicMock()
     mock_db.scalar.return_value = 501  # DanhGiaChuyenGia.maDanhGia exists
     provider = NhaCungCapKhoaHoc(maNhaCungCap=6, maNguoiDung=28)
-    review = DanhGiaChuyenGia(maDanhGia=501, maTaiLieu=101, trangThai="REJECTED")
+    review = DanhGiaChuyenGia(maDanhGia=501, maTaiLieu=101, trangThai="NEEDS_REVISION")
     material = _make_material(
         101,
         provider_id=6,
-        review_status="REJECTED",
+        review_status="NEEDS_REVISION",
         visibility="HIDDEN",
         reviews=[review],
+    )
+    rejected_material = _make_material(
+        104,
+        provider_id=6,
+        review_status="REJECTED",
+        visibility="HIDDEN",
+        reviews=[DanhGiaChuyenGia(maDanhGia=503, maTaiLieu=104, trangThai="REJECTED")],
     )
 
     with (
@@ -196,6 +203,22 @@ def test_m06_delete_material_blocked_when_expert_review_exists():
         with pytest.raises(WorkflowConflictError, match="expert review history"):
             workflow_service.delete_provider_material_by_id(mock_db, 28, 101)
 
+    # Also verify REJECTED material is strictly blocked by Vietnamese status guard
+    with (
+        patch.object(
+            workflow_service.workflow_repository,
+            "get_provider_profile",
+            return_value=provider,
+        ),
+        patch.object(
+            workflow_service.workflow_repository,
+            "get_owned_material_by_id",
+            return_value=rejected_material,
+        ),
+    ):
+        with pytest.raises(WorkflowConflictError, match="bản nháp hoặc yêu cầu chỉnh sửa"):
+            workflow_service.delete_provider_material_by_id(mock_db, 28, 104)
+
     mock_db.delete.assert_not_called()
     mock_db.commit.assert_not_called()
 
@@ -204,8 +227,8 @@ def test_m06_delete_nested_lesson_material_blocked_when_review_exists():
     mock_db = MagicMock()
     mock_db.scalar.return_value = 502
     provider = NhaCungCapKhoaHoc(maNhaCungCap=6, maNguoiDung=28)
-    course = KhoaHoc(maKhoaHoc=1, maNhaCungCap=6, trangThaiDuyet="REJECTED")
-    material = _make_material(102, provider_id=6, course_id=1, lesson_id=10, review_status="REJECTED")
+    course = KhoaHoc(maKhoaHoc=1, maNhaCungCap=6, trangThaiDuyet="NEEDS_REVISION")
+    material = _make_material(102, provider_id=6, course_id=1, lesson_id=10, review_status="NEEDS_REVISION")
 
     with (
         patch.object(

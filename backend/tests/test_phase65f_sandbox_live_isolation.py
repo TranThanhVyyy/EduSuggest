@@ -30,20 +30,20 @@ def _test_engine():
 
 
 def test_schema_guard_and_assignment_worker_aligned_to_f6a7b8c9d0e1():
-    assert REQUIRED_ALEMBIC_REVISION == "a7b8c9d0e1f2"
-    assert REQUIRED_PRODUCTION_ALEMBIC_REVISION == "a7b8c9d0e1f2"
+    assert REQUIRED_ALEMBIC_REVISION == "e1f2a3b4c5d6"
+    assert REQUIRED_PRODUCTION_ALEMBIC_REVISION == REQUIRED_ALEMBIC_REVISION
     eng = _test_engine()
     try:
         res = verify_database_schema_compatibility(eng, require_marketplace_tables=True)
         assert res["compatible"] is True
-        assert res["requiredRevision"] == "a7b8c9d0e1f2"
+        assert res["requiredRevision"] == REQUIRED_ALEMBIC_REVISION
         with eng.connect() as c:
             rev = c.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            assert rev == "a7b8c9d0e1f2"
+            assert rev == REQUIRED_ALEMBIC_REVISION
             tbl_count = c.execute(
                 text("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")
             ).scalar_one()
-            assert tbl_count == 36
+            assert tbl_count == 46
     finally:
         eng.dispose()
 

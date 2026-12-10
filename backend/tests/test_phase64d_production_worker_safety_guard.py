@@ -91,14 +91,27 @@ def test_04_current_database_mismatch_aborts():
         eng.dispose()
 
 
+def _provision_ephemeral_legacy_db(db_name: str, rev: str):
+    base_prefix = get_settings().database_url.get_secret_value().rsplit("/", 1)[0]
+    admin_eng = create_engine(f"{base_prefix}/postgres", isolation_level="AUTOCOMMIT", pool_pre_ping=True)
+    with admin_eng.connect() as conn:
+        conn.execute(text(f'DROP DATABASE IF EXISTS "{db_name}"'))
+        conn.execute(text(f'CREATE DATABASE "{db_name}"'))
+    legacy_eng = create_engine(f"{base_prefix}/{db_name}", pool_pre_ping=True)
+    with legacy_eng.begin() as conn:
+        conn.execute(text('CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)'))
+        conn.execute(text("INSERT INTO alembic_version (version_num) VALUES (:r)"), {"r": rev})
+        conn.execute(text('CREATE TABLE "DangKyKhoaHoc" ("maDangKy" SERIAL PRIMARY KEY)'))
+    return admin_eng, legacy_eng
+
+
 def test_05_wrong_alembic_revision_aborts():
-    base_url = get_settings().database_url.get_secret_value()
-    p3_url = base_url.rsplit("/", 1)[0] + "/EduSuggest_phase3_test"
-    eng = create_engine(p3_url, pool_pre_ping=True)
+    db_name = "edusuggest_guard_wrong_rev_test"
+    admin_eng, eng = _provision_ephemeral_legacy_db(db_name, "c3d4e5f6a7b8")
     try:
         ok, event, details = verify_production_database_runtime(
             eng,
-            expected_database="EduSuggest_phase3_test",
+            expected_database=db_name,
             required_revision=REQUIRED_PRODUCTION_ALEMBIC_REVISION,
         )
         assert not ok
@@ -106,24 +119,29 @@ def test_05_wrong_alembic_revision_aborts():
         assert details["actual_revision"] != REQUIRED_PRODUCTION_ALEMBIC_REVISION
     finally:
         eng.dispose()
+        with admin_eng.connect() as conn:
+            conn.execute(text(f'DROP DATABASE IF EXISTS "{db_name}"'))
+        admin_eng.dispose()
 
 
 def test_06_incomplete_schema_fails_schema_guard():
-    base_url = get_settings().database_url.get_secret_value()
-    p3_url = base_url.rsplit("/", 1)[0] + "/EduSuggest_phase3_test"
-    eng = create_engine(p3_url, pool_pre_ping=True)
+    db_name = "edusuggest_guard_incomplete_schema_test"
+    admin_eng, eng = _provision_ephemeral_legacy_db(db_name, "c3d4e5f6a7b8")
     try:
         with eng.connect() as c:
             p3_rev = c.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
         ok, event, _ = verify_production_database_runtime(
             eng,
-            expected_database="EduSuggest_phase3_test",
+            expected_database=db_name,
             required_revision=p3_rev,
         )
         assert not ok
         assert event == "worker_schema_guard_failed"
     finally:
         eng.dispose()
+        with admin_eng.connect() as conn:
+            conn.execute(text(f'DROP DATABASE IF EXISTS "{db_name}"'))
+        admin_eng.dispose()
 
 
 def test_07_workflow_flag_off_aborts():
