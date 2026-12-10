@@ -750,7 +750,7 @@ def admin_resolve_reconciliation_activate(
             inc_row.ghiChuXuLy = payload.lyDo.strip()
             inc_row.ngayCapNhat = now
 
-        financial_event_service.record_payment_event(
+        ev_row = financial_event_service.record_payment_event(
             db,
             order_id=order.maDonHang,
             payment_id=payment.maThanhToan,
@@ -758,6 +758,17 @@ def admin_resolve_reconciliation_activate(
             source="ADMIN_UI",
             safe_data={"adminId": admin_user.maNguoiDung, "reason": payload.lyDo.strip()},
             idempotency_key=f"recon_act:{order.maDonHang}:{payment.maThanhToan}",
+            now=now,
+        )
+
+        # GĐ7.5B: Atomic 3-party revenue sharing recognition when Admin activates captured order
+        from service import revenue_sharing_service
+
+        revenue_sharing_service.record_revenue_splits_for_order(
+            db,
+            order=order,
+            payment=payment,
+            payment_event_id=int(ev_row.maSuKien) if ev_row is not None else None,
             now=now,
         )
 
@@ -1113,6 +1124,16 @@ def _finalize_confirmed_refund(
                 enr.ngayThuHoi = now
                 enr.lyDoThuHoi = f"Thu hồi do hoàn tiền ngoại lệ ({rec['refundId']})"
 
+    # GĐ7.5B: Atomic REFUND_REVERSAL entries (skips DUPLICATE_CHARGE / EXCESS_PAYMENT / PARTIAL_OVERCHARGE)
+    from service import revenue_sharing_service
+
+    revenue_sharing_service.record_refund_revenue_reversals(
+        db,
+        refund_row=refund_row,
+        order=order,
+        now=now,
+    )
+
     notification_service.create_notification_idempotent(
         db,
         recipient_user_id=order.maNguoiDung,
@@ -1451,8 +1472,15 @@ def _require_provider_profile(db: Session, user: NguoiDung) -> NhaCungCapKhoaHoc
     return profile
 
 
-def provider_sales_summary(db: Session, user: NguoiDung) -> ProviderSalesSummaryResponse:
+def provider_sales_summary(
+    db: Session, user: NguoiDung, *, env: str = "SANDBOX"
+) -> ProviderSalesSummaryResponse:
+    from service import revenue_sharing_service
+
     provider = _require_provider_profile(db, user)
+    norm_env = revenue_sharing_service.normalize_payment_env(env)
+    env_filter = ("SANDBOX", "MOCK") if norm_env == "SANDBOX" else ("LIVE",)
+
     rows = list(
         db.scalars(
             select(ChiTietDonHang)
@@ -1461,6 +1489,7 @@ def provider_sales_summary(db: Session, user: NguoiDung) -> ProviderSalesSummary
             .where(
                 ChiTietDonHang.maNhaCungCap == provider.maNhaCungCap,
                 DonHang.trangThai.in_(("PAID", "REFUNDED")),
+                DonHang.moiTruongThanhToan.in_(env_filter),
             )
             .order_by(ChiTietDonHang.ngayTao.desc())
         )
@@ -1468,8 +1497,17 @@ def provider_sales_summary(db: Session, user: NguoiDung) -> ProviderSalesSummary
         .all()
     )
 
+    split_data = revenue_sharing_service.get_provider_split_breakdown(
+        db, provider_id=int(provider.maNhaCungCap), env=norm_env
+    )
+    split_totals = split_data["totals"]
+    split_by_item = split_data["byItem"]
+
     gross = Decimal("0")
     refunded = Decimal("0")
+    pre_m4_net = Decimal("0")
+    pre_m4_count = 0
+    post_m4_count = 0
     sandbox_gross = Decimal("0")
     sandbox_refunded = Decimal("0")
     live_gross = Decimal("0")
@@ -1491,6 +1529,14 @@ def provider_sales_summary(db: Session, user: NguoiDung) -> ProviderSalesSummary
             sandbox_gross += amt
         day_key = (order.ngayThanhToan or order.ngayTao).strftime("%Y-%m-%d")
         daily_map[day_key]["gross"] += amt
+
+        has_m4 = int(item.maChiTietDonHang) in split_by_item
+        if has_m4:
+            post_m4_count += 1
+        else:
+            pre_m4_count += 1
+            if order.trangThai == "PAID":
+                pre_m4_net += amt
 
         entry = course_map.setdefault(
             int(item.maKhoaHoc),
@@ -1517,8 +1563,15 @@ def provider_sales_summary(db: Session, user: NguoiDung) -> ProviderSalesSummary
                 sandbox_refunded += amt
             daily_map[day_key]["refunded"] += amt
 
+    env_note = (
+        "Số liệu Sandbox chỉ phục vụ nghiệm thu đồ án, không phải doanh thu/số dư tiền thật và chưa kích hoạt chi trả tự động (payout). Các đơn phát sinh trước M4 không áp dụng hồi tố."
+        if norm_env == "SANDBOX"
+        else "Số liệu giao dịch thực (LIVE). Hệ thống hiện ghi nhận sổ cái phân chia doanh thu và chưa kích hoạt chi trả tự động (payout)."
+    )
+
     return ProviderSalesSummaryResponse(
         maNhaCungCap=provider.maNhaCungCap,
+        moiTruongThanhToan=norm_env,
         doanhThuGhiNhan=gross,
         hoanTienSuCo=refunded,
         doanhThuThuan=gross - refunded,
@@ -1531,6 +1584,13 @@ def provider_sales_summary(db: Session, user: NguoiDung) -> ProviderSalesSummary
         tongLuotBan=sold_count,
         soKhoaHocCoDoanhThu=len([c for c in course_map.values() if c["soLuotBan"] > 0]),
         donViTienTe="VND",
+        thuNhapNhaPhatTrienThuan=split_totals["thuNhapNhaPhatTrienThuan"],
+        hoaHongChuyenGiaThuan=split_totals["hoaHongChuyenGiaThuan"],
+        phiNenTangThuan=split_totals["phiNenTangThuan"],
+        dieuChinhHoanTienPhanChia=split_totals["dieuChinhHoanTienNhaPhatTrien"],
+        doanhThuTruocM4=pre_m4_net,
+        soMucTruocM4=pre_m4_count,
+        soMucSauM4=post_m4_count,
         chuoiDoanhThuTheoNgay=[
             RevenuePointResponse(
                 ngay=day,
@@ -1551,12 +1611,19 @@ def provider_sales_summary(db: Session, user: NguoiDung) -> ProviderSalesSummary
             )
             for c in sorted(course_map.values(), key=lambda x: x["net"], reverse=True)
         ],
-        ghiChuPayout="Hệ thống hiện chỉ ghi nhận doanh thu bán hàng; chưa kích hoạt chia hoa hồng hoặc chi trả tự động (payout).",
+        ghiChuPayout=env_note,
     )
 
 
-def provider_sales_items(db: Session, user: NguoiDung) -> list[ProviderSaleItemResponse]:
+def provider_sales_items(
+    db: Session, user: NguoiDung, *, env: str = "SANDBOX"
+) -> list[ProviderSaleItemResponse]:
+    from service import revenue_sharing_service
+
     provider = _require_provider_profile(db, user)
+    norm_env = revenue_sharing_service.normalize_payment_env(env)
+    env_filter = ("SANDBOX", "MOCK") if norm_env == "SANDBOX" else ("LIVE",)
+
     rows = list(
         db.scalars(
             select(ChiTietDonHang)
@@ -1565,24 +1632,45 @@ def provider_sales_items(db: Session, user: NguoiDung) -> list[ProviderSaleItemR
             .where(
                 ChiTietDonHang.maNhaCungCap == provider.maNhaCungCap,
                 DonHang.trangThai.in_(("PAID", "REFUNDED")),
+                DonHang.moiTruongThanhToan.in_(env_filter),
             )
             .order_by(ChiTietDonHang.ngayTao.desc(), ChiTietDonHang.maChiTietDonHang.desc())
         )
         .unique()
         .all()
     )
-    return [
-        ProviderSaleItemResponse(
-            maChiTietDonHang=item.maChiTietDonHang,
-            maDonHang=item.maDonHang,
-            maSoDonHang=item.donHang.maSoDonHang,
-            maKhoaHoc=item.maKhoaHoc,
-            tieuDeSnapshot=item.tieuDeSnapshot,
-            giaTaiThoiDiemMua=Decimal(item.giaTaiThoiDiemMua),
-            donViTienTe=item.donHang.donViTienTe,
-            trangThaiDonHang=item.donHang.trangThai,
-            ngayThanhToan=item.donHang.ngayThanhToan,
-            ngayTao=item.ngayTao,
+    split_by_item = revenue_sharing_service.get_provider_split_breakdown(
+        db, provider_id=int(provider.maNhaCungCap), env=norm_env
+    )["byItem"]
+
+    result: list[ProviderSaleItemResponse] = []
+    for item in rows:
+        sp = split_by_item.get(int(item.maChiTietDonHang))
+        result.append(
+            ProviderSaleItemResponse(
+                maChiTietDonHang=item.maChiTietDonHang,
+                maDonHang=item.maDonHang,
+                maSoDonHang=item.donHang.maSoDonHang,
+                maKhoaHoc=item.maKhoaHoc,
+                tieuDeSnapshot=item.tieuDeSnapshot,
+                giaTaiThoiDiemMua=Decimal(item.giaTaiThoiDiemMua),
+                donViTienTe=item.donHang.donViTienTe,
+                trangThaiDonHang=item.donHang.trangThai,
+                moiTruongThanhToan=revenue_sharing_service.normalize_payment_env(
+                    item.donHang.moiTruongThanhToan
+                ),
+                coPhanChiaM4=bool(sp),
+                phienBanChinhSach=sp["phienBanChinhSach"] if sp else None,
+                thuNhapNhaPhatTrien=sp["thuNhapNhaPhatTrien"] if sp else None,
+                hoaHongChuyenGia=sp["hoaHongChuyenGia"] if sp else None,
+                phiNenTang=sp["phiNenTang"] if sp else None,
+                dieuChinhHoanTien=sp["dieuChinhHoanTien"] if sp else Decimal("0"),
+                tyLeNhaPhatTrien=sp["tyLeNhaPhatTrien"] if sp else None,
+                tyLeChuyenGia=sp["tyLeChuyenGia"] if sp else None,
+                tyLeNenTang=sp["tyLeNenTang"] if sp else None,
+                lyDoKhongCoChuyenGia=sp["lyDoKhongCoChuyenGia"] if sp else None,
+                ngayThanhToan=item.donHang.ngayThanhToan,
+                ngayTao=item.ngayTao,
+            )
         )
-        for item in rows
-    ]
+    return result

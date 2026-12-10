@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   BarChart3,
   CheckCircle2,
+  Coins,
   ReceiptText,
   RefreshCw,
   ShieldAlert,
@@ -26,6 +27,12 @@ import {
   formatVnd,
   generateIdempotencyKey,
 } from '@/service/commerceApiService'
+import {
+  activateAdminRevenuePolicy,
+  createAdminRevenuePolicy,
+  fetchAdminRevenuePolicies,
+  fetchAdminRevenueReconciliation,
+} from '@/service/revenueSharingApiService'
 
 const activeTab = ref('revenue')
 const loading = ref(true)
@@ -40,6 +47,28 @@ const orderStatusFilter = ref('')
 const orderSearch = ref('')
 const reconciliationItems = ref([])
 const incidents = ref([])
+
+// GĐ7.5B Revenue Sharing & Commission Policies
+const revenueEnv = ref('SANDBOX')
+const policies = ref([])
+const revRecon = ref(null)
+const policySubmitting = ref(false)
+const policyActivatingId = ref(null)
+const policyForm = ref({
+  tyLeNhaPhatTrien: 80,
+  tyLeChuyenGia: 5,
+  tyLeNenTang: 15,
+  ngayHieuLuc: '',
+  ghiChu: '',
+  kichHoatNgay: false,
+})
+
+const policySum = computed(
+  () =>
+    Number(policyForm.value.tyLeNhaPhatTrien || 0) +
+    Number(policyForm.value.tyLeChuyenGia || 0) +
+    Number(policyForm.value.tyLeNenTang || 0),
+)
 
 const maxDailyRevenue = computed(() => {
   const list = revenue.value?.chuoiDoanhThuTheoNgay || []
@@ -65,18 +94,22 @@ async function loadAll() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const [ov, rev, ords, rec, inc] = await Promise.all([
+    const [ov, rev, ords, rec, inc, pols, rRec] = await Promise.all([
       fetchAdminCommerceOverview(),
       fetchAdminRevenueDashboard(),
       fetchAdminOrders({ page: 1, pageSize: 20, trangThai: orderStatusFilter.value, q: orderSearch.value }),
       fetchAdminReconciliationQueue(),
       fetchAdminIncidents(),
+      fetchAdminRevenuePolicies(),
+      fetchAdminRevenueReconciliation({ env: revenueEnv.value }),
     ])
     overview.value = ov
     revenue.value = rev
     ordersData.value = ords
     reconciliationItems.value = rec || []
     incidents.value = inc || []
+    policies.value = Array.isArray(pols) ? pols : []
+    revRecon.value = rRec
   } catch (error) {
     errorMessage.value = commerceErrorMessage(error, 'Không thể tải dữ liệu thương mại ADMIN.')
   } finally {
@@ -132,6 +165,64 @@ async function handleExceptionRefundStep(txn) {
     errorMessage.value = commerceErrorMessage(error, 'Không thể xử lý bước hoàn tiền ngoại lệ.')
   } finally {
     busyPaymentId.value = null
+  }
+}
+
+async function handleCreatePolicy() {
+  if (policySubmitting.value) return
+  if (Math.abs(policySum.value - 100) > 0.001) {
+    errorMessage.value = `Tổng tỷ lệ 3 bên phải bằng 100% (hiện tại: ${policySum.value}%).`
+    return
+  }
+  if (!policyForm.value.ngayHieuLuc) {
+    errorMessage.value = 'Vui lòng chọn thời điểm bắt đầu hiệu lực cho chính sách mới.'
+    return
+  }
+  policySubmitting.value = true
+  errorMessage.value = ''
+  actionMessage.value = ''
+  try {
+    const created = await createAdminRevenuePolicy({
+      tyLeNhaPhatTrien: policyForm.value.tyLeNhaPhatTrien,
+      tyLeChuyenGia: policyForm.value.tyLeChuyenGia,
+      tyLeNenTang: policyForm.value.tyLeNenTang,
+      ngayHieuLuc: new Date(policyForm.value.ngayHieuLuc).toISOString(),
+      ghiChu: policyForm.value.ghiChu || null,
+      kichHoatNgay: Boolean(policyForm.value.kichHoatNgay),
+    })
+    actionMessage.value = `Đã tạo chính sách hoa hồng phiên bản v${created.phienBan} (${created.trangThai}).`
+    policyForm.value.ghiChu = ''
+    policyForm.value.kichHoatNgay = false
+    await loadAll()
+  } catch (error) {
+    errorMessage.value = commerceErrorMessage(error, 'Không thể tạo chính sách hoa hồng mới.')
+  } finally {
+    policySubmitting.value = false
+  }
+}
+
+async function handleActivatePolicy(policyId) {
+  if (policyActivatingId.value) return
+  policyActivatingId.value = policyId
+  errorMessage.value = ''
+  actionMessage.value = ''
+  try {
+    const updated = await activateAdminRevenuePolicy(policyId)
+    actionMessage.value = `Đã kích hoạt chính sách hoa hồng phiên bản v${updated.phienBan}.`
+    await loadAll()
+  } catch (error) {
+    errorMessage.value = commerceErrorMessage(error, 'Không thể kích hoạt chính sách hoa hồng.')
+  } finally {
+    policyActivatingId.value = null
+  }
+}
+
+async function switchRevenueEnv(nextEnv) {
+  revenueEnv.value = nextEnv
+  try {
+    revRecon.value = await fetchAdminRevenueReconciliation({ env: nextEnv })
+  } catch (error) {
+    errorMessage.value = commerceErrorMessage(error, 'Không thể tải dữ liệu đối soát phân chia doanh thu.')
   }
 }
 
@@ -210,6 +301,7 @@ onMounted(() => {
       <button
         v-for="tab in [
           { id: 'revenue', label: 'Doanh thu & Phân tích', icon: BarChart3 },
+          { id: 'revenue-sharing', label: 'Phân chia & Chính sách', icon: Coins },
           { id: 'orders', label: `Đơn hàng (${ordersData.total})`, icon: ReceiptText },
           { id: 'reconciliation', label: `Đối soát & Hoàn tiền (${reconciliationItems.length})`, icon: ShieldAlert },
           { id: 'incidents', label: `Báo cáo sự cố (${incidents.length})`, icon: AlertTriangle },
@@ -406,5 +498,273 @@ onMounted(() => {
         </li>
       </ul>
     </section>
+
+    <!-- TAB 5: GĐ7.5B Revenue Sharing Policies & 3-Party Reconciliation -->
+    <div v-else-if="activeTab === 'revenue-sharing'" class="space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-surface p-4">
+        <div class="space-y-0.5">
+          <p class="text-sm font-bold text-navy">Đối soát phân chia doanh thu 3 bên</p>
+          <p class="text-xs text-slate-600">
+            Tách biệt hoàn toàn dữ liệu thử nghiệm VNPAY Sandbox và giao dịch thực LIVE. Không hồi tố giao dịch trước M4.
+          </p>
+        </div>
+        <div class="inline-flex rounded-xl border border-border bg-subtle/70 p-1">
+          <button
+            type="button"
+            :class="[
+              'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+              revenueEnv === 'SANDBOX' ? 'bg-navy text-white' : 'text-slate-600 hover:text-navy',
+            ]"
+            @click="switchRevenueEnv('SANDBOX')"
+          >
+            Thử nghiệm (SANDBOX)
+          </button>
+          <button
+            type="button"
+            :class="[
+              'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+              revenueEnv === 'LIVE' ? 'bg-teal-dark text-white' : 'text-slate-600 hover:text-navy',
+            ]"
+            @click="switchRevenueEnv('LIVE')"
+          >
+            Giao dịch thực (LIVE)
+          </button>
+        </div>
+      </div>
+
+      <section v-if="revRecon" class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <article class="rounded-2xl border border-border bg-surface p-5">
+          <p class="text-xs font-semibold text-muted">Nhà phát triển khóa học (thuần)</p>
+          <p class="mt-2 text-2xl font-bold text-teal-dark tabular-nums">
+            {{ formatVnd(revRecon.phanNhaPhatTrienThuan) }}
+          </p>
+          <p class="mt-1 text-xs text-slate-600 tabular-nums">
+            Đơn sau M4: {{ revRecon.soDonSauM4 }} · Trước M4: {{ revRecon.soDonTruocM4 }}
+          </p>
+        </article>
+        <article class="rounded-2xl border border-border bg-surface p-5">
+          <p class="text-xs font-semibold text-muted">Chuyên gia kiểm duyệt (thuần)</p>
+          <p class="mt-2 text-2xl font-bold text-navy tabular-nums">
+            {{ formatVnd(revRecon.phanChuyenGiaThuan) }}
+          </p>
+          <p class="mt-1 text-xs text-slate-600 tabular-nums">
+            {{ revRecon.hoaHongTheoChuyenGia?.length || 0 }} chuyên gia phát sinh hoa hồng
+          </p>
+        </article>
+        <article class="rounded-2xl border border-border bg-surface p-5">
+          <p class="text-xs font-semibold text-muted">Nền tảng EduSuggest-UTE (thuần)</p>
+          <p class="mt-2 text-2xl font-bold text-navy tabular-nums">
+            {{ formatVnd(revRecon.phanNenTangThuan) }}
+          </p>
+          <p class="mt-1 text-xs text-slate-600 tabular-nums">
+            Điều chỉnh hoàn tiền: {{ formatVnd(revRecon.tongDieuChinhHoanTien) }}
+          </p>
+        </article>
+        <article class="rounded-2xl border border-border bg-surface p-5">
+          <p class="text-xs font-semibold text-muted">Chênh lệch đối soát (sau M4)</p>
+          <p
+            :class="[
+              'mt-2 text-2xl font-bold tabular-nums',
+              Number(revRecon.chenhLechDoiSoat) === 0 ? 'text-teal-dark' : 'text-amber-dark',
+            ]"
+          >
+            {{ formatVnd(revRecon.chenhLechDoiSoat) }}
+          </p>
+          <p class="mt-1 text-xs text-slate-600 tabular-nums">
+            Đơn PAID sau M4: {{ formatVnd(revRecon.tongDoanhThuSauM4) }}
+          </p>
+        </article>
+      </section>
+
+      <div class="grid gap-6 lg:grid-cols-12">
+        <!-- Policy Management -->
+        <section class="rounded-2xl border border-border bg-surface p-6 space-y-4 lg:col-span-7">
+          <h2 class="font-display text-base font-bold text-navy">
+            Phiên bản chính sách hoa hồng ({{ policies.length }})
+          </h2>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-border text-muted">
+                  <th class="pb-2 pr-3 font-semibold">Phiên bản</th>
+                  <th class="pb-2 pr-3 font-semibold">NPH / CG / Nền tảng</th>
+                  <th class="pb-2 pr-3 font-semibold">Ngày hiệu lực</th>
+                  <th class="pb-2 pr-3 font-semibold">Trạng thái</th>
+                  <th class="pb-2 font-semibold">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border/70">
+                <tr v-for="pol in policies" :key="pol.maChinhSach">
+                  <td class="py-2.5 pr-3 font-bold text-navy tabular-nums">v{{ pol.phienBan }}</td>
+                  <td class="py-2.5 pr-3 tabular-nums text-navy">
+                    {{ pol.tyLeNhaPhatTrien }}% / {{ pol.tyLeChuyenGia }}% / {{ pol.tyLeNenTang }}%
+                  </td>
+                  <td class="py-2.5 pr-3 tabular-nums text-slate-600">{{ formatDateTime(pol.ngayHieuLuc) }}</td>
+                  <td class="py-2.5 pr-3">
+                    <span
+                      :class="[
+                        'inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                        pol.trangThai === 'ACTIVE'
+                          ? 'bg-teal/10 text-teal-dark'
+                          : pol.trangThai === 'DRAFT'
+                            ? 'bg-amber/15 text-amber-dark'
+                            : 'bg-subtle text-muted',
+                      ]"
+                    >
+                      {{ pol.trangThai }}
+                    </span>
+                  </td>
+                  <td class="py-2.5">
+                    <button
+                      v-if="pol.coTheKichHoat"
+                      type="button"
+                      class="ui-button ui-button--outline ui-button--sm"
+                      :disabled="policyActivatingId === pol.maChinhSach"
+                      @click="handleActivatePolicy(pol.maChinhSach)"
+                    >
+                      Kích hoạt
+                    </button>
+                    <span v-else class="text-muted tabular-nums">{{ pol.soButToanDaApDung }} bút toán</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Create Future Policy Form -->
+        <section class="rounded-2xl border border-border bg-surface p-6 space-y-4 lg:col-span-5">
+          <h2 class="font-display text-base font-bold text-navy">Tạo chính sách mới (tương lai)</h2>
+          <form class="space-y-3" @submit.prevent="handleCreatePolicy">
+            <div class="grid grid-cols-3 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold text-muted">Nhà phát triển (%)</label>
+                <input
+                  v-model.number="policyForm.tyLeNhaPhatTrien"
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  class="mt-1 w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs tabular-nums"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-muted">Chuyên gia (%)</label>
+                <input
+                  v-model.number="policyForm.tyLeChuyenGia"
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  class="mt-1 w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs tabular-nums"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-muted">Nền tảng (%)</label>
+                <input
+                  v-model.number="policyForm.tyLeNenTang"
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  class="mt-1 w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs tabular-nums"
+                />
+              </div>
+            </div>
+            <p
+              :class="[
+                'text-xs font-semibold tabular-nums',
+                Math.abs(policySum - 100) < 0.001 ? 'text-teal-dark' : 'text-amber-dark',
+              ]"
+            >
+              Tổng tỷ lệ: {{ policySum }}% (bắt buộc = 100%)
+            </p>
+            <div>
+              <label class="block text-[11px] font-semibold text-muted">Thời điểm bắt đầu hiệu lực</label>
+              <input
+                v-model="policyForm.ngayHieuLuc"
+                type="datetime-local"
+                class="mt-1 w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-muted">Ghi chú chính sách</label>
+              <input
+                v-model="policyForm.ghiChu"
+                type="text"
+                placeholder="Ví dụ: Điều chỉnh tỷ lệ quý tới..."
+                class="mt-1 w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+              />
+            </div>
+            <label class="flex items-center gap-2 text-xs text-slate-700">
+              <input v-model="policyForm.kichHoatNgay" type="checkbox" class="rounded border-border" />
+              <span>Kích hoạt ngay (chỉ áp dụng cho giao dịch tương lai)</span>
+            </label>
+            <button
+              type="submit"
+              class="ui-button ui-button--primary ui-button--sm w-full"
+              :disabled="policySubmitting || Math.abs(policySum - 100) > 0.001"
+            >
+              {{ policySubmitting ? 'Đang lưu...' : 'Tạo phiên bản chính sách' }}
+            </button>
+          </form>
+        </section>
+      </div>
+
+      <!-- Per-Expert Commission Breakdown & NO_ELIGIBLE_EXPERT Courses -->
+      <div v-if="revRecon" class="grid gap-6 lg:grid-cols-12">
+        <section class="rounded-2xl border border-border bg-surface p-6 space-y-4 lg:col-span-6">
+          <h2 class="font-display text-base font-bold text-navy">
+            Hoa hồng theo chuyên gia ({{ revRecon.hoaHongTheoChuyenGia?.length || 0 }})
+          </h2>
+          <p v-if="!revRecon.hoaHongTheoChuyenGia?.length" class="py-4 text-sm text-muted">
+            Chưa có chuyên gia nào phát sinh hoa hồng trên môi trường này.
+          </p>
+          <div v-else class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-border text-muted">
+                  <th class="pb-2 pr-3 font-semibold">Chuyên gia</th>
+                  <th class="pb-2 pr-3 font-semibold">Khóa / Lượt</th>
+                  <th class="pb-2 font-semibold text-right">Hoa hồng thuần</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border/70">
+                <tr v-for="exp in revRecon.hoaHongTheoChuyenGia" :key="exp.maNguoiDung">
+                  <td class="py-2.5 pr-3">
+                    <p class="font-semibold text-navy">{{ exp.hoTen }}</p>
+                    <p class="text-[11px] text-muted">{{ exp.email }}</p>
+                  </td>
+                  <td class="py-2.5 pr-3 tabular-nums text-slate-700">
+                    {{ exp.soKhoaHoc }} khóa · {{ exp.soLuotBan }} lượt
+                  </td>
+                  <td class="py-2.5 text-right font-bold text-teal-dark tabular-nums">
+                    {{ formatVnd(exp.hoaHongThuan) }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="rounded-2xl border border-border bg-surface p-6 space-y-4 lg:col-span-6">
+          <h2 class="font-display text-base font-bold text-navy">
+            Khóa chưa có chuyên gia đủ điều kiện ({{ revRecon.khoaHocKhongCoChuyenGia?.length || 0 }})
+          </h2>
+          <p v-if="!revRecon.khoaHocKhongCoChuyenGia?.length" class="py-4 text-sm text-muted">
+            Không có giao dịch nào thiếu căn cứ chuyên gia hưởng hoa hồng trên môi trường này.
+          </p>
+          <ul v-else class="divide-y divide-border/70">
+            <li v-for="nc in revRecon.khoaHocKhongCoChuyenGia" :key="nc.maKhoaHoc" class="py-3 text-xs space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <p class="font-semibold text-navy">#{{ nc.maKhoaHoc }} · {{ nc.tieuDeKhoaHoc }}</p>
+                <span class="font-bold text-navy tabular-nums">{{ formatVnd(nc.tongDoanhThuCoSo) }}</span>
+              </div>
+              <p class="text-slate-600">{{ nc.lyDo }}</p>
+            </li>
+          </ul>
+        </section>
+      </div>
+    </div>
   </div>
 </template>

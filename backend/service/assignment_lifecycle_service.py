@@ -632,6 +632,21 @@ def submit_assignment_decision(
     pc.ngayCapNhat = ts
     db.flush()
 
+    # GĐ7.5B: Grant expert commission entitlement atomically on APPROVED course review
+    if t_type == "COURSE" and trang_thai == "APPROVED" and isinstance(target, KhoaHoc):
+        from service import revenue_sharing_service
+
+        try:
+            revenue_sharing_service.grant_expert_commission_entitlement(
+                db,
+                course=target,
+                review=review,
+                expert=expert,
+                now=ts,
+            )
+        except revenue_sharing_service.RevenueConflictError as exc:
+            raise WorkflowConflictError(str(exc)) from exc
+
     # Cancel any leftover open jobs for this target and wake WAITING_ELIGIBLE jobs (capacity freed!)
     assignment_queue_service.cancel_open_jobs_for_target(
         db,

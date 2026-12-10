@@ -325,3 +325,60 @@ export async function submitStandaloneMaterial(materialId) {
   const { data } = await api.post(`/provider/materials/${materialId}/submit`)
   return mapProviderMaterial(data)
 }
+
+export async function uploadProviderLessonVideo(courseId, lessonId, file, onProgress) {
+  const formData = new FormData()
+  formData.append('file', file)
+  const { data } = await api.post(
+    `/provider/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/video-upload`,
+    formData,
+    {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: (evt) => {
+        if (onProgress && evt.total) {
+          onProgress(Math.min(100, Math.round((evt.loaded * 100) / evt.total)))
+        }
+      },
+    },
+  )
+  return data
+}
+
+export async function fetchProviderVideoStreamTicket(courseId, lessonId) {
+  const { data } = await api.post(
+    `/provider/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/video-stream-ticket`,
+  )
+  return {
+    streamUrl: resolveMediaUrl(data.streamUrl),
+    expiresAt: data.expiresAt,
+    durationSeconds: data.thoiLuongVideoGiay ?? null,
+    attribution: data.nguonVideo || null,
+    subtitles: (data.phuDes || []).map((s) => ({ ...s, url: resolveMediaUrl(s.url) })),
+  }
+}
+
+export async function uploadProviderLessonSubtitle(courseId, lessonId, lang, file) {
+  const formData = new FormData()
+  formData.append('file', file)
+  const { data } = await api.post(
+    `/provider/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/subtitles?lang=${encodeURIComponent(lang)}`,
+    formData,
+    { headers: { 'Content-Type': 'multipart/form-data' } },
+  )
+  return data
+}
+
+export async function fetchProviderLessonQuiz(courseId, lessonId) {
+  const { data } = await api.get(
+    `/provider/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/quiz`,
+  )
+  return data
+}
+
+export async function saveProviderLessonQuiz(courseId, lessonId, payload) {
+  const { data } = await api.put(
+    `/provider/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/quiz`,
+    payload,
+  )
+  return data
+}

@@ -5,6 +5,7 @@ import {
   BookOpen,
   CalendarOff,
   ClipboardCheck,
+  Coins,
   FileText,
   GraduationCap,
   History,
@@ -73,6 +74,7 @@ const navGroups = [
   {
     label: 'Lịch sử & Hồ sơ',
     items: [
+      { label: 'Thu nhập kiểm duyệt', routeName: 'reviewer-commissions', icon: Coins },
       { label: 'Lịch sử kiểm duyệt', routeName: 'reviewer-history', icon: History },
       { label: 'Hồ sơ chuyên gia', routeName: 'reviewer-profile', icon: UserRound },
     ],

@@ -46,9 +46,14 @@ REQUIRED_FINANCIAL_TABLES: tuple[str, ...] = (
     "BaoCaoSuCoThanhToan",
     "SuKienThanhToan",
     "TacVuDoiSoatThanhToan",
+    "CongCuHocTap",
+    "LienKetCongCuHocTap",
+    "ChinhSachHoaHong",
+    "QuyenHuongHoaHong",
+    "PhanChiaDoanhThu",
 )
 
-REQUIRED_ALEMBIC_REVISION = "b8c9d0e1f2a3"
+REQUIRED_ALEMBIC_REVISION = "e1f2a3b4c5d6"
 
 
 class SchemaCompatibilityError(RuntimeError):

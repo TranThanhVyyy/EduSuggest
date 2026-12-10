@@ -1834,6 +1834,20 @@ def decide_course(
         course.ngayDuyet = None
         course.lyDoTuChoi = note if payload.trangThai == "REJECTED" else None
     db.add(review)
+    db.flush()
+    if payload.trangThai == "APPROVED":
+        from service import revenue_sharing_service
+
+        try:
+            revenue_sharing_service.grant_expert_commission_entitlement(
+                db,
+                course=course,
+                review=review,
+                expert=expert,
+                now=now,
+            )
+        except revenue_sharing_service.RevenueConflictError as exc:
+            raise WorkflowConflictError(str(exc)) from exc
     db.commit()
     db.refresh(course)
     db.refresh(review)

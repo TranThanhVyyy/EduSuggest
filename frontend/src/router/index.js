@@ -210,6 +210,12 @@ const routes = [
         component: () => import('@/views/admin/AdminSpecialtiesView.vue'),
         meta: { title: 'Danh mục chuyên môn', adminSection: 'Nội dung & Kiểm duyệt', requiresRole: 'ADMIN' },
       },
+      {
+        path: 'learning-tools',
+        name: 'admin-learning-tools',
+        component: () => import('@/views/admin/AdminToolsView.vue'),
+        meta: { title: 'Công cụ học tập', adminSection: 'Nội dung & Kiểm duyệt', requiresRole: 'ADMIN' },
+      },
       ...[
         ['users', 'admin-users', 'Tài khoản', 'users'],
         ['reviewers', 'admin-reviewers', 'Chuyên gia', 'reviewers'],
@@ -405,6 +411,12 @@ const routes = [
         meta: { title: 'Lịch sử kiểm duyệt', requiresRole: 'EXPERT' },
       },
       {
+        path: 'commissions',
+        name: 'reviewer-commissions',
+        component: () => import('@/views/reviewer/ReviewerCommissionsView.vue'),
+        meta: { title: 'Thu nhập kiểm duyệt', requiresRole: 'EXPERT' },
+      },
+      {
         path: 'profile',
         name: 'reviewer-profile',
         component: () => import('@/views/reviewer/ReviewerProfile.vue'),
@@ -469,6 +481,12 @@ const routes = [
         name: 'provider-course-create',
         component: () => import('@/views/provider/ProviderCourseEditor.vue'),
         meta: { title: 'Tạo khóa học', providerSection: 'Quản lý khóa học' },
+      },
+      {
+        path: 'courses/import-excel',
+        name: 'provider-course-import',
+        component: () => import('@/views/provider/ProviderCourseImportView.vue'),
+        meta: { title: 'Nhập khóa học từ Excel', providerSection: 'Quản lý khóa học', requiresRole: 'PROVIDER' },
       },
       {
         path: 'courses/:id/edit',

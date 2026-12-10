@@ -79,6 +79,7 @@ const menuGroups = [
     links: [
       { label: 'Danh mục', routeName: 'admin-categories', icon: Tags },
       { label: 'Chuyên môn', routeName: 'admin-specialties', icon: Layers },
+      { label: 'Công cụ học tập', routeName: 'admin-learning-tools', icon: ClipboardList },
       { label: 'Khóa học', routeName: 'admin-courses', icon: BookOpen },
       { label: 'Tài liệu', routeName: 'admin-materials', icon: FileText },
       { label: 'Trạng thái hiển thị', routeName: 'admin-visibility', icon: Eye },

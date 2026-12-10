@@ -280,10 +280,10 @@ async function endSession() {
 
         <RouterLink
           :to="{ name: 'home' }"
-          class="flex shrink-0 items-center gap-1.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/40 focus-visible:ring-offset-2 sm:gap-2.5"
+          class="flex min-w-0 shrink items-center gap-1.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/40 focus-visible:ring-offset-2 sm:shrink-0 sm:gap-2.5"
           aria-label="EduSuggest-UTE trang chủ"
         >
-          <span class="flex size-8 items-center justify-center rounded-lg bg-navy text-white sm:size-9">
+          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-navy text-white sm:size-9">
             <GraduationCap :size="18" aria-hidden="true" />
           </span>
           <span class="truncate text-sm font-bold tracking-[-0.02em] text-navy sm:text-lg">

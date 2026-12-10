@@ -647,6 +647,16 @@ class LessonResponse(BaseModel):
     thuTu: int | None
     ngayTao: datetime | None
 
+    @field_validator("loaiNoiDung", mode="before")
+    @classmethod
+    def _default_loai_noi_dung(cls, value: str | None) -> str:
+        return value if value is not None else "TEXT"
+
+    @field_validator("yeuCauKiemTra", mode="before")
+    @classmethod
+    def _default_yeu_cau_kiem_tra(cls, value: bool | None) -> bool:
+        return bool(value) if value is not None else False
+
 
 class MaterialCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -823,6 +833,17 @@ class LearningLessonResponse(CourseLessonDetailResponse):
     trangThaiHoc: str = "NOT_STARTED"
     thoiDiemHoanThanh: datetime | None = None
     ngayCapNhat: datetime | None = None
+    coVideoNoiBo: bool = False
+    nguonVideo: dict | None = None
+
+
+class VideoStreamTicketResponse(BaseModel):
+    maBaiHoc: int
+    streamUrl: str
+    expiresAt: int
+    thoiLuongVideoGiay: int | None = None
+    nguonVideo: dict | None = None
+    phuDes: list[dict] = Field(default_factory=list)
 
 
 class LessonProgressUpdateRequest(BaseModel):

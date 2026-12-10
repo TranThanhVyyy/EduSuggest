@@ -208,7 +208,9 @@ export async function fetchLearningCourse(courseId) {
       title: lesson.tieuDe || 'Bài học chưa có tiêu đề',
       content: lesson.noiDung || '',
       videoUrl: lesson.duongDanVideo || '',
-      contentType: lesson.loaiNoiDung || (lesson.duongDanVideo ? 'VIDEO' : 'TEXT'),
+      hasInternalVideo: Boolean(lesson.coVideoNoiBo),
+      videoAttribution: lesson.nguonVideo || null,
+      contentType: lesson.loaiNoiDung || ((lesson.coVideoNoiBo || lesson.duongDanVideo) ? 'VIDEO' : 'TEXT'),
       videoDurationSeconds: lesson.thoiLuongVideoGiay ?? null,
       requiresQuiz: Boolean(lesson.yeuCauKiemTra),
       completed: Boolean(lesson.daHoanThanh),
@@ -294,6 +296,39 @@ export function flushLearningLessonProgressKeepalive(
   }
 }
 
+export async function fetchLearnerVideoStreamTicket(courseId, lessonId) {
+  const { data } = await api.post(
+    `/learning/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/video-stream-ticket`,
+  )
+  return {
+    lessonId: String(data.maBaiHoc),
+    streamUrl: resolveMediaUrl(data.streamUrl),
+    expiresAt: data.expiresAt,
+    videoDurationSeconds: data.thoiLuongVideoGiay ?? null,
+    attribution: data.nguonVideo || null,
+    subtitles: (data.phuDes || []).map((s) => ({
+      lang: s.lang,
+      label: s.label,
+      url: resolveMediaUrl(s.url),
+    })),
+  }
+}
+
+export async function fetchLessonQuiz(courseId, lessonId) {
+  const { data } = await api.get(
+    `/learning/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/quiz`,
+  )
+  return data
+}
+
+export async function submitLessonQuiz(courseId, lessonId, answers) {
+  const { data } = await api.post(
+    `/learning/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/quiz/submit`,
+    { answers },
+  )
+  return data
+}
+
 export async function fetchLearningProgress(courseId) {
   const { data } = await api.get(`/learning/courses/${encodeURIComponent(courseId)}/progress`)
   return {
@@ -329,4 +364,18 @@ function mapEnrollment(item) {
     completedLessons: item.baiHocHoanThanh || 0,
     status: item.ngayHoanThanh ? 'completed' : 'in_progress',
   }
+}
+
+export async function fetchPublicCatalogSummary() {
+  const { data } = await api.get('/catalog/summary')
+  return {
+    totalCategories: Number(data?.totalCategories ?? 0),
+    visibleCourses: Number(data?.visibleCourses ?? 0),
+    visibleMaterials: Number(data?.visibleMaterials ?? 0),
+  }
+}
+
+export async function fetchCourseLearningTools(courseId) {
+  const { data } = await api.get(`/courses/${encodeURIComponent(courseId)}/tools`)
+  return Array.isArray(data) ? data : []
 }

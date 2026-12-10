@@ -1,4 +1,4 @@
-import api from '@/service/api'
+import api, { resolveMediaUrl } from '@/service/api'
 
 const statusMap = {
   PENDING: 'ChoKiemDuyet',
@@ -125,4 +125,24 @@ export async function getExpertReviewHistory() {
       note: review.ghiChu || review.noiDungDanhGia || '',
     }
   })
+}
+
+export async function fetchExpertVideoStreamTicket(courseId, lessonId) {
+  const { data } = await api.post(
+    `/expert/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/video-stream-ticket`,
+  )
+  return {
+    streamUrl: resolveMediaUrl(data.streamUrl),
+    expiresAt: data.expiresAt,
+    durationSeconds: data.thoiLuongVideoGiay ?? null,
+    attribution: data.nguonVideo || null,
+    subtitles: (data.phuDes || []).map((s) => ({ ...s, url: resolveMediaUrl(s.url) })),
+  }
+}
+
+export async function fetchExpertLessonQuiz(courseId, lessonId) {
+  const { data } = await api.get(
+    `/expert/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/quiz`,
+  )
+  return data
 }

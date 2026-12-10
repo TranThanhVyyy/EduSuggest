@@ -505,8 +505,8 @@ def test_h05_fail_closed_503_on_24_table_db_schema_missing(env, monkeypatch):
 
 def test_h06_startup_schema_guard_blocks_24_table_db_and_passes_30_table_db(pg_engine):
     """GĐ4.7A.1 Fail-Closed Startup Schema Guard:
-    - Passes cleanly on migrated 30-table EduSuggest_phase4_test.
-    - Refuses startup (SchemaCompatibilityError) on unmigrated 24-table EduSuggest (READ ONLY check).
+    - Passes cleanly on migrated 46-table EduSuggest_phase4_test.
+    - Refuses startup (SchemaCompatibilityError) on an isolated unmigrated DB missing GĐ4+ columns/tables.
     """
     from config.schema_guard import SchemaCompatibilityError, verify_database_schema_compatibility
 
@@ -514,12 +514,27 @@ def test_h06_startup_schema_guard_blocks_24_table_db_and_passes_30_table_db(pg_e
     assert res["compatible"] is True
     assert res["database"] == "EduSuggest_phase4_test"
 
-    # Read-only check against 24-table EduSuggest_phase3_test (c3d4e5f6a7b8) MUST fail closed!
-    p3_url = get_settings().database_url.get_secret_value().rsplit("/", 1)[0] + "/EduSuggest_phase3_test"
-    p3_engine = create_engine(p3_url, pool_pre_ping=True)
+    # Provision an isolated unmigrated PostgreSQL DB (legacy schema missing DangKyKhoaHoc.maDonHang)
+    # so the fail-closed guard is verified against a real unmigrated DB without downgrading shared test DBs.
+    base_prefix = get_settings().database_url.get_secret_value().rsplit("/", 1)[0]
+    legacy_db = "edusuggest_legacy_guard_test"
+    admin_engine = create_engine(f"{base_prefix}/postgres", isolation_level="AUTOCOMMIT", pool_pre_ping=True)
+    legacy_engine = None
     try:
+        with admin_engine.connect() as conn:
+            conn.execute(text(f'DROP DATABASE IF EXISTS "{legacy_db}"'))
+            conn.execute(text(f'CREATE DATABASE "{legacy_db}"'))
+        legacy_engine = create_engine(f"{base_prefix}/{legacy_db}", pool_pre_ping=True)
+        with legacy_engine.begin() as conn:
+            conn.execute(text('CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)'))
+            conn.execute(text("INSERT INTO alembic_version (version_num) VALUES ('c3d4e5f6a7b8')"))
+            conn.execute(text('CREATE TABLE "DangKyKhoaHoc" ("maDangKy" SERIAL PRIMARY KEY)'))
         with pytest.raises(SchemaCompatibilityError) as exc_info:
-            verify_database_schema_compatibility(p3_engine, require_marketplace_tables=False)
+            verify_database_schema_compatibility(legacy_engine, require_marketplace_tables=False)
         assert "DangKyKhoaHoc.maDonHang" in str(exc_info.value)
     finally:
-        p3_engine.dispose()
+        if legacy_engine is not None:
+            legacy_engine.dispose()
+        with admin_engine.connect() as conn:
+            conn.execute(text(f'DROP DATABASE IF EXISTS "{legacy_db}"'))
+        admin_engine.dispose()

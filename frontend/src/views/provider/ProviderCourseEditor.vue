@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   ArrowDown,
   ArrowLeft,
@@ -20,7 +20,9 @@ import {
 } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import AdminModal from '@/components/admin/AdminModal.vue'
+import CourseSimilarityPanel from '@/components/shared/CourseSimilarityPanel.vue'
 import ToastMessage from '@/components/reviewer/ToastMessage.vue'
+import { checkProviderCourseSimilarity } from '@/service/learningToolApiService'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiStatusBadge from '@/components/ui/UiStatusBadge.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
@@ -78,6 +80,71 @@ const activeMaterialLessonId = ref('')
 const savingMaterial = ref(false)
 const selectedMaterialFile = ref(null)
 const openingMaterialId = ref('')
+const similarityLoading = ref(false)
+const similarityResult = ref(null)
+const similarityError = ref('')
+let similarityTimer = null
+let similarityAbort = null
+let similaritySeq = 0
+
+async function runSimilarityCheck() {
+  const title = (form.title || '').trim()
+  const desc = (form.description || '').trim()
+  if (title.length < 6 && desc.length < 20) {
+    similarityResult.value = null
+    similarityError.value = ''
+    return
+  }
+  if (similarityAbort) {
+    similarityAbort.abort()
+  }
+  similarityAbort = new AbortController()
+  const seq = ++similaritySeq
+  similarityLoading.value = true
+  similarityError.value = ''
+  try {
+    const cid = courseId.value ? Number(courseId.value) : null
+    const res = await checkProviderCourseSimilarity(
+      {
+        maKhoaHoc: Number.isFinite(cid) && cid > 0 ? cid : null,
+        tieuDe: title,
+        moTa: desc,
+        baiHocs: (lessonDrafts.value || []).map((l) => ({
+          tieuDe: l.title || l.tieuDe || '',
+          noiDung: l.content || l.noiDung || '',
+        })),
+      },
+      { signal: similarityAbort.signal },
+    )
+    if (seq === similaritySeq) {
+      similarityResult.value = res
+    }
+  } catch (err) {
+    if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError') return
+    if (seq === similaritySeq) {
+      similarityError.value = err?.response?.data?.detail || 'Không thể kiểm tra độ tương đồng lúc này.'
+    }
+  } finally {
+    if (seq === similaritySeq) {
+      similarityLoading.value = false
+    }
+  }
+}
+
+function scheduleSimilarityCheck() {
+  if (similarityTimer) clearTimeout(similarityTimer)
+  similarityTimer = setTimeout(runSimilarityCheck, 650)
+}
+
+watch(
+  () => [form.title, form.description, (lessonDrafts.value || []).map((l) => `${l.title || ''}|${(l.content || '').slice(0, 120)}`).join('||')],
+  scheduleSimilarityCheck,
+)
+
+onBeforeUnmount(() => {
+  if (similarityTimer) clearTimeout(similarityTimer)
+  if (similarityAbort) similarityAbort.abort()
+})
 const materialForm = reactive({
   title: '',
   documentType: 'PDF',
@@ -597,6 +664,13 @@ async function submitForReview() {
         :message="errorMessage"
         dismissible
         @dismiss="errorMessage = ''"
+      />
+
+      <CourseSimilarityPanel
+        v-if="similarityLoading || similarityResult || similarityError"
+        :loading="similarityLoading"
+        :result="similarityResult"
+        :error="similarityError"
       />
 
       <!-- 3-Step Studio Navigation -->

@@ -243,12 +243,12 @@ export async function adminReconcileUnknownRefund(paymentId, payload) {
 }
 
 // PROVIDER Sales Dashboard (owner-scoped)
-export async function fetchProviderSalesSummary() {
-  const { data } = await api.get('/provider/sales/summary')
+export async function fetchProviderSalesSummary(env = 'SANDBOX') {
+  const { data } = await api.get('/provider/sales/summary', { params: { env } })
   return data
 }
 
-export async function fetchProviderSalesItems() {
-  const { data } = await api.get('/provider/sales/items')
+export async function fetchProviderSalesItems(env = 'SANDBOX') {
+  const { data } = await api.get('/provider/sales/items', { params: { env } })
   return data
 }

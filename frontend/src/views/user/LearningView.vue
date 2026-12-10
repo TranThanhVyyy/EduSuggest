@@ -22,16 +22,20 @@ import {
   X,
 } from 'lucide-vue-next'
 import { useRoute } from 'vue-router'
+import CourseToolsPanel from '@/components/shared/CourseToolsPanel.vue'
 import MaterialCard from '@/components/user/MaterialCard.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiEmptyState from '@/components/ui/UiEmptyState.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import {
   completeLearningLesson,
+  fetchLearnerVideoStreamTicket,
   fetchLearningCourse,
   fetchLearningProgress,
+  fetchLessonQuiz,
   fetchRecommendedMaterialsWithMeta,
   flushLearningLessonProgressKeepalive,
+  submitLessonQuiz,
   updateLearningLessonProgress,
 } from '@/service/userApiService'
 import { openMaterialFile } from '@/service/materialFileService'
@@ -104,6 +108,181 @@ const hasPrevLesson = computed(() => activeLessonIndex.value > 0)
 const showDesktopSidebar = computed(() => sidebarOpen.value && !theaterMode.value)
 
 const directLessonMaterials = computed(() => activeLesson.value?.materials || [])
+
+const internalVideoStreamUrl = ref('')
+const internalVideoSubtitles = ref([])
+const activeSubtitleLang = ref('')
+const internalVideoLoading = ref(false)
+const internalVideoError = ref('')
+const playbackRate = ref(1)
+let ticketRefreshTimer = null
+let ticketRecoveryAttempted = false
+const quizState = ref({ hasQuiz: false, yeuCauKiemTra: false, passed: false, quiz: null, attempts: [] })
+const quizLoading = ref(false)
+const quizSubmitting = ref(false)
+const quizError = ref('')
+const quizSelections = ref({})
+const quizLastResult = ref(null)
+
+const hasAnyVideo = computed(() => Boolean(activeLesson.value?.hasInternalVideo || safeVideoUrl.value))
+
+function setVideoPlaybackRate(rate) {
+  playbackRate.value = rate
+  if (html5VideoRef.value) {
+    html5VideoRef.value.playbackRate = rate
+  }
+}
+
+function clearTicketRefreshTimer() {
+  if (ticketRefreshTimer) {
+    clearTimeout(ticketRefreshTimer)
+    ticketRefreshTimer = null
+  }
+}
+
+function applySubtitleTrackSelection(lang) {
+  activeSubtitleLang.value = lang
+  const video = html5VideoRef.value
+  if (!video?.textTracks) return
+  for (let i = 0; i < video.textTracks.length; i += 1) {
+    const track = video.textTracks[i]
+    track.mode = lang && track.language === lang ? 'showing' : 'hidden'
+  }
+}
+
+async function loadInternalVideoTicket(courseId, lessonId, { preservePosition = false } = {}) {
+  clearTicketRefreshTimer()
+  if (!preservePosition) {
+    internalVideoStreamUrl.value = ''
+    internalVideoSubtitles.value = []
+    activeSubtitleLang.value = ''
+    ticketRecoveryAttempted = false
+  }
+  internalVideoError.value = ''
+  if (!activeLesson.value?.hasInternalVideo || !courseId || !lessonId) return
+  if (!preservePosition) internalVideoLoading.value = true
+  const savedPos = preservePosition
+    ? Math.floor(Number(html5VideoRef.value?.currentTime || currentPlaybackSeconds.value || 0))
+    : 0
+  const wasPlaying = preservePosition && html5VideoRef.value ? !html5VideoRef.value.paused : false
+  try {
+    const ticket = await fetchLearnerVideoStreamTicket(courseId, lessonId)
+    if (String(activeLesson.value?.id) !== String(lessonId)) return
+    internalVideoStreamUrl.value = ticket.streamUrl
+    internalVideoSubtitles.value = ticket.subtitles || []
+    if (!preservePosition && internalVideoSubtitles.value.length > 0) {
+      const vi = internalVideoSubtitles.value.find((s) => s.lang === 'vi')
+      activeSubtitleLang.value = vi ? 'vi' : internalVideoSubtitles.value[0].lang
+    }
+    if (ticket.videoDurationSeconds) {
+      activeLesson.value.videoDurationSeconds = ticket.videoDurationSeconds
+    }
+    if (ticket.attribution) {
+      activeLesson.value.videoAttribution = ticket.attribution
+    }
+    if (preservePosition && savedPos > 0) {
+      await nextTick()
+      if (html5VideoRef.value) {
+        html5VideoRef.value.currentTime = savedPos
+        html5VideoRef.value.playbackRate = playbackRate.value
+        if (wasPlaying) html5VideoRef.value.play?.().catch(() => {})
+      }
+    }
+    // Proactively refresh short-lived stream ticket 60s before expiry without losing position
+    const msUntilRefresh = Math.max(30_000, ((Number(ticket.expiresAt || 0) - 60) * 1000) - Date.now())
+    if (Number.isFinite(msUntilRefresh) && msUntilRefresh < 3_600_000) {
+      ticketRefreshTimer = setTimeout(() => {
+        if (String(activeLesson.value?.id) === String(lessonId)) {
+          loadInternalVideoTicket(courseId, lessonId, { preservePosition: true })
+        }
+      }, msUntilRefresh)
+    }
+  } catch (cause) {
+    internalVideoError.value = cause.response?.data?.detail || 'Không thể tải luồng phát video bài giảng.'
+  } finally {
+    internalVideoLoading.value = false
+  }
+}
+
+async function handleHtml5VideoError() {
+  if (!activeLesson.value?.hasInternalVideo || ticketRecoveryAttempted) return
+  ticketRecoveryAttempted = true
+  await loadInternalVideoTicket(String(route.params.courseId || ''), activeLesson.value.id, { preservePosition: true })
+}
+
+async function loadActiveLessonQuiz(courseId, lessonId) {
+  quizError.value = ''
+  quizLastResult.value = null
+  quizSelections.value = {}
+  if (!courseId || !lessonId) {
+    quizState.value = { hasQuiz: false, yeuCauKiemTra: false, passed: false, quiz: null, attempts: [] }
+    return
+  }
+  quizLoading.value = true
+  try {
+    const data = await fetchLessonQuiz(courseId, lessonId)
+    if (String(activeLesson.value?.id) !== String(lessonId)) return
+    quizState.value = data
+  } catch {
+    quizState.value = { hasQuiz: false, yeuCauKiemTra: false, passed: false, quiz: null, attempts: [] }
+  } finally {
+    quizLoading.value = false
+  }
+}
+
+function toggleQuizOption(question, optionId) {
+  const qid = question.maCauHoi
+  if (question.loaiCauHoi === 'MULTI_CHOICE') {
+    const current = Array.isArray(quizSelections.value[qid]) ? [...quizSelections.value[qid]] : []
+    const idx = current.indexOf(optionId)
+    if (idx >= 0) current.splice(idx, 1)
+    else current.push(optionId)
+    quizSelections.value = { ...quizSelections.value, [qid]: current }
+  } else {
+    quizSelections.value = { ...quizSelections.value, [qid]: [optionId] }
+  }
+}
+
+function resetQuizAttempt() {
+  quizLastResult.value = null
+  quizSelections.value = {}
+  quizError.value = ''
+}
+
+async function handleQuizSubmit() {
+  const lesson = activeLesson.value
+  const quiz = quizState.value?.quiz
+  const courseId = String(route.params.courseId || '')
+  if (!lesson || !quiz || !courseId) return
+  quizSubmitting.value = true
+  quizError.value = ''
+  try {
+    const answers = (quiz.cauHois || []).map((q) => ({
+      maCauHoi: q.maCauHoi,
+      danhSachMaLuaChon: quizSelections.value[q.maCauHoi] || [],
+    }))
+    const res = await submitLessonQuiz(courseId, lesson.id, answers)
+    quizLastResult.value = res
+    if (res.datYeuCau) {
+      quizState.value.passed = true
+    }
+    if (res.baiHocHoanThanh) {
+      lesson.completed = true
+      lesson.learningStatus = 'COMPLETED'
+    }
+    if (progress.value) {
+      progress.value.totalLessons = res.tongBaiHocKhoaHoc
+      progress.value.completedLessons = res.soBaiHocHoanThanh
+      progress.value.percentage = res.tienDoKhoaHoc
+    }
+    await loadActiveLessonQuiz(courseId, lesson.id)
+    quizLastResult.value = res
+  } catch (cause) {
+    quizError.value = cause.response?.data?.detail || 'Không thể chấm bài kiểm tra. Vui lòng thử lại.'
+  } finally {
+    quizSubmitting.value = false
+  }
+}
 
 // Strict allowlist for safe external video URLs and YouTube privacy-enhanced embeds (anti-XSS)
 const safeVideoUrl = computed(() => {
@@ -334,7 +513,7 @@ function handleHtml5Ended(event) {
 }
 
 function flushActiveVideoOnLeave() {
-  if (!activeLesson.value || !safeVideoUrl.value) return
+  if (!activeLesson.value || !hasAnyVideo.value) return
   let pos = currentPlaybackSeconds.value
   let dur = activeVideoDuration.value
   if (ytPlayer?.getCurrentTime) {
@@ -530,12 +709,21 @@ watch(
     detectedDurationSeconds.value = activeLesson.value?.videoDurationSeconds || 0
     if (courseId && lessonId) {
       loadLessonRecommendedMaterials(courseId, lessonId)
-      if (!isLoading && youtubeId) {
+      if (!isLoading) {
+        loadActiveLessonQuiz(courseId, lessonId)
+      }
+      if (!isLoading && activeLesson.value?.hasInternalVideo) {
+        destroyYoutubePlayer()
+        loadInternalVideoTicket(courseId, lessonId)
+      } else if (!isLoading && youtubeId) {
+        internalVideoStreamUrl.value = ''
         initYoutubePlayer()
       } else {
+        internalVideoStreamUrl.value = ''
         destroyYoutubePlayer()
       }
     } else {
+      internalVideoStreamUrl.value = ''
       destroyYoutubePlayer()
       lessonMaterials.value = []
       lessonMaterialsError.value = ''
@@ -715,7 +903,7 @@ watch(
 
             <!-- Per-Lesson Video Progress Strip (ONLY shown for video lessons) -->
             <div
-              v-if="safeVideoUrl"
+              v-if="hasAnyVideo"
               class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background/80 px-3.5 py-2.5 text-xs"
             >
               <div class="flex flex-wrap items-center gap-2.5 text-slate-600 tabular-nums">
@@ -741,7 +929,7 @@ watch(
                 class="flex items-center gap-2.5"
                 title="Tính theo vị trí xa nhất đã đạt trong video, không phải tổng thời gian xem thực tế"
               >
-                <span class="hidden text-[11px] text-slate-500 sm:inline">Vị trí xa nhất:</span>
+                <span class="hidden text-[11px] text-slate-500 sm:inline">Vị trí đã học:</span>
                 <div class="h-1.5 w-24 overflow-hidden rounded-full bg-border sm:w-28">
                   <div
                     class="h-full rounded-full bg-teal transition-all duration-300"
@@ -753,15 +941,137 @@ watch(
                 </span>
               </div>
               <span v-else class="text-[11px] text-slate-500">
-                Chưa xác định phần trăm video
+                Hãy bắt đầu học
               </span>
             </div>
           </div>
 
-          <!-- Safe Video Player (YouTube IFrame Player API / HTML5 Video / Safe External Link) -->
-          <div v-if="safeVideoUrl" class="space-y-2.5">
+          <!-- Safe Video Player (Native Private HTML5 Streaming -> Legacy YouTube/External Fallback) -->
+          <div v-if="hasAnyVideo" class="space-y-2.5">
+            <!-- Native EduSuggest-UTE Private HTML5 Video Player (HTTP Range Streaming, Zero YouTube) -->
             <div
-              v-if="safeYoutubeVideoId"
+              v-if="activeLesson.hasInternalVideo"
+              :key="`native-vid-${activeLesson.id}`"
+              class="space-y-2.5"
+            >
+              <div class="overflow-hidden rounded-xl border border-border bg-navy aspect-video">
+                <div
+                  v-if="internalVideoLoading"
+                  class="flex h-full w-full items-center justify-center text-xs text-slate-300"
+                >
+                  Đang tải luồng phát video bài giảng…
+                </div>
+                <div
+                  v-else-if="internalVideoError"
+                  class="flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center text-xs text-rose-200"
+                >
+                  <span>{{ internalVideoError }}</span>
+                  <button
+                    type="button"
+                    class="ui-button ui-button--secondary ui-button--sm"
+                    @click="loadInternalVideoTicket(route.params.courseId, activeLesson.id)"
+                  >
+                    Thử tải lại video
+                  </button>
+                </div>
+                <video
+                  v-else-if="internalVideoStreamUrl"
+                  ref="html5VideoRef"
+                  :src="internalVideoStreamUrl"
+                  controls
+                  controlslist="nodownload"
+                  crossorigin="anonymous"
+                  preload="metadata"
+                  playsinline
+                  class="h-full w-full bg-black"
+                  @loadedmetadata="(e) => { handleHtml5Loaded(e); applySubtitleTrackSelection(activeSubtitleLang) }"
+                  @timeupdate="handleHtml5TimeUpdate"
+                  @pause="handleHtml5PauseOrSeek"
+                  @seeked="handleHtml5PauseOrSeek"
+                  @ended="handleHtml5Ended"
+                  @error="handleHtml5VideoError"
+                >
+                  <track
+                    v-for="sub in internalVideoSubtitles"
+                    :key="sub.lang"
+                    kind="subtitles"
+                    :src="sub.url"
+                    :srclang="sub.lang"
+                    :label="sub.label"
+                    :default="sub.lang === activeSubtitleLang"
+                  >
+                </video>
+              </div>
+
+              <!-- Playback Speed, Subtitles & Verified Attribution Bar -->
+              <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-subtle/40 px-3.5 py-2 text-xs">
+                <div class="flex flex-wrap items-center gap-3">
+                  <div class="flex items-center gap-1.5">
+                    <span class="font-medium text-slate-600">Tốc độ:</span>
+                    <button
+                      v-for="r in [0.75, 1, 1.25, 1.5, 2]"
+                      :key="r"
+                      type="button"
+                      :class="[
+                        'rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors',
+                        playbackRate === r ? 'bg-navy text-white' : 'bg-surface text-slate-600 hover:bg-border/60',
+                      ]"
+                      @click="setVideoPlaybackRate(r)"
+                    >
+                      {{ r }}x
+                    </button>
+                  </div>
+
+                  <div v-if="internalVideoSubtitles.length" class="flex items-center gap-1.5">
+                    <span class="font-medium text-slate-600">Phụ đề:</span>
+                    <button
+                      type="button"
+                      :class="[
+                        'rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors',
+                        !activeSubtitleLang ? 'bg-navy text-white' : 'bg-surface text-slate-600 hover:bg-border/60',
+                      ]"
+                      @click="applySubtitleTrackSelection('')"
+                    >
+                      Tắt
+                    </button>
+                    <button
+                      v-for="sub in internalVideoSubtitles"
+                      :key="sub.lang"
+                      type="button"
+                      :class="[
+                        'rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors',
+                        activeSubtitleLang === sub.lang ? 'bg-teal text-white' : 'bg-surface text-slate-600 hover:bg-border/60',
+                      ]"
+                      @click="applySubtitleTrackSelection(sub.lang)"
+                    >
+                      {{ sub.label }}
+                    </button>
+                  </div>
+                </div>
+
+                <div v-if="activeLesson.videoAttribution" class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                  <span class="font-semibold text-navy">Nguồn:</span>
+                  <span>{{ activeLesson.videoAttribution.author }}</span>
+                  <span v-if="activeLesson.videoAttribution.organization">({{ activeLesson.videoAttribution.organization }})</span>
+                  <span v-if="activeLesson.videoAttribution.license" class="rounded bg-teal/10 px-1.5 py-0.5 font-semibold text-teal-dark">
+                    {{ activeLesson.videoAttribution.license }}
+                  </span>
+                  <a
+                    v-if="activeLesson.videoAttribution.sourcePage"
+                    :href="activeLesson.videoAttribution.sourcePage"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-0.5 font-semibold text-teal hover:underline"
+                  >
+                    <span>Trang nguồn</span>
+                    <ExternalLink :size="11" aria-hidden="true" />
+                  </a>
+                </div>
+              </div>
+            </div>
+
+            <div
+              v-else-if="safeYoutubeVideoId"
               :key="`yt-wrap-${activeLesson.id}`"
               class="overflow-hidden rounded-xl border border-border bg-navy aspect-video"
             >
@@ -807,7 +1117,7 @@ watch(
             </div>
 
             <div v-if="safeYoutubeVideoId" class="flex items-center justify-between gap-2 text-xs text-muted">
-              <span>Cho phép tua và đổi tốc độ phát tự do; vị trí xem được lưu tự động.</span>
+             
               <a
                 :href="safeVideoUrl"
                 target="_blank"
@@ -870,6 +1180,135 @@ watch(
                 {{ activeLesson.content || 'Bài học này hiện chưa có nội dung văn bản chi tiết.' }}
               </p>
             </div>
+
+            <CourseToolsPanel v-if="course?.id" :course-id="course.id" />
+
+            <!-- M2 Mandatory Quiz Assessment Panel -->
+            <section
+              v-if="quizState.hasQuiz && quizState.quiz"
+              aria-label="Bài kiểm tra kiến thức bài học"
+              class="space-y-4 rounded-xl border border-border bg-background/70 p-5"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 pb-3">
+                <div>
+                  <span class="block text-[11px] font-bold uppercase tracking-wider text-teal">
+                    {{ activeLesson.requiresQuiz ? 'Kiểm tra kiến thức bắt buộc' : 'Kiểm tra kiến thức' }}
+                  </span>
+                  <h3 class="mt-0.5 text-base font-bold text-navy">
+                    {{ quizState.quiz.tieuDe }}
+                  </h3>
+                </div>
+                <div class="flex flex-wrap items-center gap-2 text-xs">
+                  <span class="rounded-md bg-navy/5 px-2.5 py-1 font-semibold text-navy tabular-nums">
+                    Ngưỡng đạt: {{ Math.round(quizState.quiz.diemDatPhanTram) }}%
+                  </span>
+                  <span
+                    v-if="quizState.passed"
+                    class="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2.5 py-1 font-bold text-success"
+                  >
+                    <Check :size="12" aria-hidden="true" />
+                    <span>Đã đạt kiểm tra</span>
+                  </span>
+                </div>
+              </div>
+
+              <p v-if="quizState.quiz.moTa" class="text-xs leading-relaxed text-slate-600">
+                {{ quizState.quiz.moTa }}
+              </p>
+
+              <UiAlert v-if="quizError" variant="danger" :message="quizError" />
+
+              <!-- Graded Result Banner -->
+              <div
+                v-if="quizLastResult"
+                :class="[
+                  'rounded-xl border p-4 text-sm',
+                  quizLastResult.datYeuCau
+                    ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
+                    : 'border-amber-200 bg-amber-50/80 text-amber-950',
+                ]"
+              >
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <p class="font-bold">
+                    {{ quizLastResult.datYeuCau ? 'Chúc mừng! Bạn đã đạt bài kiểm tra.' : 'Chưa đạt yêu cầu. Hãy ôn lại và làm lại bài kiểm tra.' }}
+                  </p>
+                  <span class="font-bold tabular-nums">
+                    {{ quizLastResult.soCauDung }}/{{ quizLastResult.tongCauHoi }} câu ({{ quizLastResult.diemPhanTram }}%)
+                  </span>
+                </div>
+                <p v-if="quizLastResult.datYeuCau && !quizLastResult.videoDatDieuKien" class="mt-1.5 text-xs">
+                  Bạn đã đạt bài kiểm tra. Hãy xem hết video bài giảng để hệ thống ghi nhận hoàn thành bài học.
+                </p>
+                <p v-else-if="quizLastResult.baiHocHoanThanh" class="mt-1.5 text-xs font-semibold text-emerald-800">
+                  Bài học đã được đánh dấu hoàn thành và cập nhật vào tiến độ khóa học.
+                </p>
+                <button
+                  v-if="!quizLastResult.datYeuCau"
+                  type="button"
+                  class="mt-3 ui-button ui-button--outline ui-button--sm"
+                  @click="resetQuizAttempt"
+                >
+                  Làm lại bài kiểm tra
+                </button>
+              </div>
+
+              <!-- Questions List -->
+              <div class="space-y-4">
+                <div
+                  v-for="(q, qIdx) in quizState.quiz.cauHois"
+                  :key="q.maCauHoi"
+                  class="rounded-xl border border-border/80 bg-surface p-4"
+                >
+                  <p class="text-sm font-semibold text-navy">
+                    Câu {{ qIdx + 1 }}: {{ q.noiDungCauHoi }}
+                  </p>
+                  <div class="mt-3 space-y-2">
+                    <label
+                      v-for="opt in q.luaChons"
+                      :key="opt.maLuaChon"
+                      class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border/70 px-3 py-2 text-xs transition-colors hover:border-teal/50 hover:bg-subtle/50 sm:text-sm"
+                    >
+                      <input
+                        :type="q.loaiCauHoi === 'MULTI_CHOICE' ? 'checkbox' : 'radio'"
+                        :name="`quiz-q-${q.maCauHoi}`"
+                        :checked="(quizSelections[q.maCauHoi] || []).includes(opt.maLuaChon)"
+                        class="mt-0.5 accent-teal"
+                        @change="toggleQuizOption(q, opt.maLuaChon)"
+                      >
+                      <span class="text-ink">{{ opt.noiDung }}</span>
+                    </label>
+                  </div>
+                  <div
+                    v-if="quizLastResult"
+                    class="mt-2.5 text-xs"
+                  >
+                    <template v-for="d in quizLastResult.chiTiet" :key="d.maCauHoi">
+                      <p
+                        v-if="d.maCauHoi === q.maCauHoi"
+                        :class="d.dungHaySai ? 'font-semibold text-success' : 'font-semibold text-rose-600'"
+                      >
+                        {{ d.dungHaySai ? '✓ Chính xác' : '✗ Chưa chính xác' }}
+                        <span v-if="d.giaiThich" class="font-normal text-slate-600"> — {{ d.giaiThich }}</span>
+                      </p>
+                    </template>
+                  </div>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <span v-if="quizState.attempts?.length" class="text-xs text-slate-500 tabular-nums">
+                  Số lần đã làm: {{ quizState.attempts.length }}
+                </span>
+                <button
+                  type="button"
+                  class="ui-button ui-button--primary ui-button--sm ml-auto"
+                  :disabled="quizSubmitting"
+                  @click="handleQuizSubmit"
+                >
+                  {{ quizSubmitting ? 'Đang chấm bài…' : 'Nộp bài kiểm tra' }}
+                </button>
+              </div>
+            </section>
 
             <!-- Compact preview of direct lesson attachments -->
             <div

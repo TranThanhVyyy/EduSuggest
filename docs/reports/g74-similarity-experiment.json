@@ -1,0 +1,245 @@
+{
+  "algorithmVersion": "tfidf-cosine-field-weighted-v1.0",
+  "weights": {
+    "title": 0.3,
+    "description": 0.2,
+    "objectives": 0.15,
+    "curriculum": 0.25,
+    "outcomes": 0.1
+  },
+  "thresholds": {
+    "related": 0.6,
+    "high": 0.75,
+    "duplicateReview": 0.9
+  },
+  "performance": {
+    "coldMs": 205.54,
+    "warmP50Ms": 16.85,
+    "warmP95Ms": 19.47,
+    "warmMaxMs": 19.93,
+    "cacheStats": {
+      "hits": 25,
+      "misses": 1,
+      "entries": 1
+    }
+  },
+  "scenarios": [
+    {
+      "scenario": "1_identical_content",
+      "label": "Nội dung giống hệt khóa #9 (không loại trừ)",
+      "weightedMaxPercent": 100.0,
+      "weightedWarning": "DUPLICATE_REVIEW",
+      "weightedTopCourse": "#9 Quản trị và Tối ưu hóa Cơ sở dữ liệu PostgreSQL Chuyên sâu",
+      "unweightedMaxPercent": 100.0,
+      "unweightedTopCourse": "#9 Quản trị và Tối ưu hóa Cơ sở dữ liệu PostgreSQL Chuyên sâu"
+    },
+    {
+      "scenario": "2_paraphrased_content",
+      "label": "Diễn đạt lại nội dung khóa #9 PostgreSQL nâng cao",
+      "weightedMaxPercent": 68.3,
+      "weightedWarning": "RELATED",
+      "weightedTopCourse": "#9 Quản trị và Tối ưu hóa Cơ sở dữ liệu PostgreSQL Chuyên sâu",
+      "unweightedMaxPercent": 54.5,
+      "unweightedTopCourse": "#9 Quản trị và Tối ưu hóa Cơ sở dữ liệu PostgreSQL Chuyên sâu"
+    },
+    {
+      "scenario": "3_same_title_diff_syllabus",
+      "label": "Tiêu đề gần giống #124 Python nhưng chương trình khác hẳn (Web Scraping & Automation)",
+      "weightedMaxPercent": 41.4,
+      "weightedWarning": "NONE",
+      "weightedTopCourse": "#124 Python nhập môn và tư duy giải quyết bài toán",
+      "unweightedMaxPercent": 0.0,
+      "unweightedTopCourse": null
+    },
+    {
+      "scenario": "4_same_tech_diff_level",
+      "label": "Cùng công nghệ PostgreSQL nhưng trình độ nhập môn cơ bản (khác #9 ADVANCED)",
+      "weightedMaxPercent": 37.3,
+      "weightedWarning": "NONE",
+      "weightedTopCourse": "#149 PostgreSQL từ thiết kế đến vận hành",
+      "unweightedMaxPercent": 27.2,
+      "unweightedTopCourse": "#149 PostgreSQL từ thiết kế đến vận hành"
+    },
+    {
+      "scenario": "5_same_category_diff_goal",
+      "label": "Cùng danh mục Mạng máy tính nhưng khác mục tiêu (#181 DNS/IP/TCP vs Bảo mật Wi-Fi doanh nghiệp)",
+      "weightedMaxPercent": 0.0,
+      "weightedWarning": "NONE",
+      "weightedTopCourse": null,
+      "unweightedMaxPercent": 0.0,
+      "unweightedTopCourse": null
+    },
+    {
+      "scenario": "6_unrelated_topic",
+      "label": "Chủ đề hoàn toàn không liên quan (Thiết kế đồ họa 3D Blender)",
+      "weightedMaxPercent": 0.0,
+      "weightedWarning": "NONE",
+      "weightedTopCourse": null,
+      "unweightedMaxPercent": 0.0,
+      "unweightedTopCourse": null
+    },
+    {
+      "scenario": "7_mixed_vi_en",
+      "label": "Văn bản tiếng Việt kết hợp thuật ngữ tiếng Anh (FastAPI + SQLAlchemy + Docker)",
+      "weightedMaxPercent": 62.8,
+      "weightedWarning": "RELATED",
+      "weightedTopCourse": "#6 Lập trình Web Backend Hiện đại với Python FastAPI và SQLAlchemy",
+      "unweightedMaxPercent": 40.1,
+      "unweightedTopCourse": "#130 Xây dựng REST API với FastAPI và PostgreSQL"
+    },
+    {
+      "scenario": "8_shared_boilerplate_only",
+      "label": "Hai khóa khác chủ đề nhưng chứa cùng đoạn hướng dẫn chung lặp lại",
+      "weightedMaxPercent": 27.4,
+      "weightedWarning": "NONE",
+      "weightedTopCourse": "#207 ESP32 và giao tiếp cảm biến",
+      "unweightedMaxPercent": 27.3,
+      "unweightedTopCourse": "#207 ESP32 và giao tiếp cảm biến"
+    },
+    {
+      "scenario": "9_empty_or_short",
+      "label": "Nội dung rỗng hoàn toàn (kiểm tra an toàn vector rỗng / không NaN)",
+      "weightedMaxPercent": 0.0,
+      "weightedWarning": "NONE",
+      "weightedTopCourse": null,
+      "unweightedMaxPercent": 0.0,
+      "unweightedTopCourse": null
+    },
+    {
+      "scenario": "10_self_exclusion",
+      "label": "Chỉnh sửa chính khóa #9 (phải loại trừ #9 khỏi kết quả)",
+      "weightedMaxPercent": 44.3,
+      "weightedWarning": "NONE",
+      "weightedTopCourse": "#149 PostgreSQL từ thiết kế đến vận hành",
+      "unweightedMaxPercent": 0.0,
+      "unweightedTopCourse": null
+    }
+  ],
+  "realCorpusExamples": [
+    {
+      "sourceCourseId": 9,
+      "warningLevel": "NONE",
+      "maxScorePercent": 44.3,
+      "topMatches": [
+        {
+          "maKhoaHoc": 149,
+          "tieuDe": "PostgreSQL từ thiết kế đến vận hành",
+          "scorePercent": 44.3,
+          "sharedKeywords": [
+            "postgresql",
+            "sở",
+            "sql",
+            "vấn",
+            "truy",
+            "dữ"
+          ]
+        },
+        {
+          "maKhoaHoc": 11,
+          "tieuDe": "Quản trị Cơ sở Dữ liệu MySQL và Kỹ thuật Tối ưu Lập chỉ mục Indexing",
+          "scorePercent": 34.4,
+          "sharedKeywords": [
+            "replication",
+            "query",
+            "indexing",
+            "ưu",
+            "tối",
+            "bảng"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceCourseId": 149,
+      "warningLevel": "NONE",
+      "maxScorePercent": 47.1,
+      "topMatches": [
+        {
+          "maKhoaHoc": 130,
+          "tieuDe": "Xây dựng REST API với FastAPI và PostgreSQL",
+          "scorePercent": 47.1,
+          "sharedKeywords": [
+            "postgresql",
+            "mỗi",
+            "đều",
+            "dụn",
+            "chí",
+            "vào"
+          ]
+        },
+        {
+          "maKhoaHoc": 133,
+          "tieuDe": "Next.js và PostgreSQL cho sản phẩm web",
+          "scorePercent": 46.6,
+          "sharedKeywords": [
+            "postgresql",
+            "mỗi",
+            "đều",
+            "chí",
+            "vào",
+            "tra"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceCourseId": 124,
+      "warningLevel": "NONE",
+      "maxScorePercent": 42.7,
+      "topMatches": [
+        {
+          "maKhoaHoc": 190,
+          "tieuDe": "Cấu trúc dữ liệu với Python",
+          "scorePercent": 42.7,
+          "sharedKeywords": [
+            "python",
+            "lựa",
+            "chọn",
+            "trúc",
+            "cấu",
+            "giải"
+          ]
+        },
+        {
+          "maKhoaHoc": 155,
+          "tieuDe": "Quy trình Khoa học dữ liệu với Python",
+          "scorePercent": 36.8,
+          "sharedKeywords": [
+            "python",
+            "sát",
+            "dữ",
+            "liệu",
+            "lập",
+            "đầu"
+          ]
+        }
+      ]
+    },
+    {
+      "sourceCourseId": 191,
+      "warningLevel": "NONE",
+      "maxScorePercent": 0.0,
+      "topMatches": []
+    },
+    {
+      "sourceCourseId": 181,
+      "warningLevel": "NONE",
+      "maxScorePercent": 47.6,
+      "topMatches": [
+        {
+          "maKhoaHoc": 179,
+          "tieuDe": "Mạng máy tính từ TCP/IP đến HTTP",
+          "scorePercent": 47.6,
+          "sharedKeywords": [
+            "ip",
+            "tcp",
+            "mạng",
+            "http",
+            "tuyến",
+            "máy"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -34,6 +34,7 @@ import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import { authState } from '@/service/authState'
 import { getRoleLandingRouteName, getRoleName } from '@/service/authService'
 import {
+  fetchPublicCatalogSummary,
   fetchPublicMaterials,
   fetchUserCategories,
   fetchUserCourses,
@@ -135,16 +136,18 @@ async function loadPublicContent() {
   coursesRequiresAuth.value = false
   materialsRequiresAuth.value = false
 
-  const [catRes, courseRes, matRes] = await Promise.allSettled([
+  const [catRes, courseRes, matRes, summaryRes] = await Promise.allSettled([
     fetchUserCategories(),
     fetchUserCourses(),
     fetchPublicMaterials({ page: 1, pageSize: 4 }),
+    fetchPublicCatalogSummary(),
   ])
+  const summary = summaryRes.status === 'fulfilled' ? summaryRes.value : null
 
   const catNames = new Map()
   if (catRes.status === 'fulfilled') {
     categories.value = catRes.value
-    totalCategories.value = catRes.value.length
+    totalCategories.value = summary ? summary.totalCategories : catRes.value.length
     for (const c of catRes.value) catNames.set(String(c.id), c.name)
   } else {
     const status = catRes.reason?.response?.status
@@ -160,7 +163,7 @@ async function loadPublicContent() {
       category: catNames.get(String(c.categoryId)) || c.category,
     }))
     allCourses.value = mapped
-    totalCourses.value = mapped.length
+    totalCourses.value = summary ? summary.visibleCourses : mapped.length
     courses.value = mapped.slice(0, 6)
   } else {
     const status = courseRes.reason?.response?.status
@@ -177,7 +180,7 @@ async function loadPublicContent() {
 
   if (matRes.status === 'fulfilled') {
     const items = matRes.value?.items || []
-    totalMaterials.value = Number(matRes.value?.total ?? items.length)
+    totalMaterials.value = summary ? summary.visibleMaterials : Number(matRes.value?.total ?? items.length)
     materials.value = items.slice(0, 4).map((m) => ({
       ...m,
       categoryName: m.categoryName || catNames.get(String(m.categoryId)) || '',

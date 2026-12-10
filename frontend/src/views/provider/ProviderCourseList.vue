@@ -195,9 +195,14 @@ const modalDescription = computed(() => {
         <h1 class="mt-1 font-display text-2xl font-bold tracking-tight text-navy">Khóa học của tôi</h1>
         <p class="mt-1.5 text-sm text-slate-600">Quản lý bản nháp, chỉnh sửa bài giảng và theo dõi trạng thái kiểm duyệt khóa học.</p>
       </div>
-      <RouterLink :to="{ name: 'provider-course-create' }" class="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90">
-        <Plus :size="17" aria-hidden="true" /> Tạo khóa học
-      </RouterLink>
+      <div class="flex flex-wrap items-center gap-2">
+        <RouterLink :to="{ name: 'provider-course-import' }" class="inline-flex items-center gap-2 rounded-xl border border-teal/40 bg-teal/5 px-4 py-2.5 text-sm font-semibold text-teal-dark hover:bg-teal/10">
+          Nhập từ Excel (.xlsx)
+        </RouterLink>
+        <RouterLink :to="{ name: 'provider-course-create' }" class="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90">
+          <Plus :size="17" aria-hidden="true" /> Tạo khóa học
+        </RouterLink>
+      </div>
     </section>
 
     <section class="rounded-2xl border border-slate-200 bg-white shadow-sm">

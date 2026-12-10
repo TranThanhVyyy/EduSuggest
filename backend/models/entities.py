@@ -1424,3 +1424,200 @@ class PhuongThucThanhToan(Base):
     )
 
     nguoiDung: Mapped[NguoiDung] = relationship(foreign_keys=lambda: [PhuongThucThanhToan.maNguoiDung])
+
+
+class ChinhSachHoaHong(Base):
+    """GĐ7.5B Versioned 3-Party Revenue Sharing Policy (Provider / Expert / Platform)."""
+
+    __tablename__ = "ChinhSachHoaHong"
+    __table_args__ = (
+        UniqueConstraint("phienBan", name="uq_ChinhSachHoaHong_phienBan"),
+        CheckConstraint('"phienBan" >= 1', name="ck_ChinhSachHoaHong_phienBan_positive"),
+        CheckConstraint(
+            "\"trangThai\" IN ('DRAFT', 'ACTIVE', 'RETIRED')",
+            name="ck_ChinhSachHoaHong_trangThai",
+        ),
+        CheckConstraint(
+            '"tyLeNhaPhatTrien" >= 0 AND "tyLeNhaPhatTrien" <= 100 '
+            'AND "tyLeChuyenGia" >= 0 AND "tyLeChuyenGia" <= 100 '
+            'AND "tyLeNenTang" >= 0 AND "tyLeNenTang" <= 100 '
+            'AND ("tyLeNhaPhatTrien" + "tyLeChuyenGia" + "tyLeNenTang") = 100.00',
+            name="ck_ChinhSachHoaHong_sum_100",
+        ),
+        Index(
+            "uq_ChinhSachHoaHong_active_effective",
+            "ngayHieuLuc",
+            unique=True,
+            postgresql_where=text("\"trangThai\" = 'ACTIVE'"),
+        ),
+        Index("ix_ChinhSachHoaHong_status_effective", "trangThai", "ngayHieuLuc"),
+    )
+
+    maChinhSach: Mapped[int] = mapped_column(Integer, primary_key=True)
+    phienBan: Mapped[int] = mapped_column(Integer, nullable=False)
+    tyLeNhaPhatTrien: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    tyLeChuyenGia: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    tyLeNenTang: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    ngayHieuLuc: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    trangThai: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="DRAFT", server_default=text("'DRAFT'")
+    )
+    ghiChu: Mapped[str | None] = mapped_column(Text, nullable=True)
+    maNguoiTao: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("NguoiDung.maNguoiDung", ondelete="SET NULL"), nullable=True
+    )
+    ngayTao: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=text("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")
+    )
+    ngayCapNhat: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=text("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")
+    )
+
+    nguoiTao: Mapped[NguoiDung | None] = relationship(foreign_keys=lambda: [ChinhSachHoaHong.maNguoiTao])
+
+
+class QuyenHuongHoaHong(Base):
+    """GĐ7.5B Expert Commission Entitlement tied strictly to an APPROVED DanhGiaChuyenGia."""
+
+    __tablename__ = "QuyenHuongHoaHong"
+    __table_args__ = (
+        UniqueConstraint("maDanhGia", name="uq_QuyenHuongHoaHong_maDanhGia"),
+        CheckConstraint('"phienBanNoiDung" >= 1', name="ck_QuyenHuongHoaHong_phienBan_positive"),
+        CheckConstraint(
+            "\"trangThai\" IN ('ACTIVE', 'SUPERSEDED', 'REVOKED')",
+            name="ck_QuyenHuongHoaHong_trangThai",
+        ),
+        CheckConstraint(
+            '"hieuLucDen" IS NULL OR "hieuLucDen" >= "hieuLucTu"',
+            name="ck_QuyenHuongHoaHong_hieuLuc_range",
+        ),
+        Index(
+            "uq_QuyenHuongHoaHong_active_course",
+            "maKhoaHoc",
+            unique=True,
+            postgresql_where=text("\"trangThai\" = 'ACTIVE'"),
+        ),
+        Index("ix_QuyenHuongHoaHong_course_effective", "maKhoaHoc", "hieuLucTu"),
+        Index("ix_QuyenHuongHoaHong_expert_status", "maChuyenGia", "trangThai"),
+    )
+
+    maQuyenHuong: Mapped[int] = mapped_column(Integer, primary_key=True)
+    maKhoaHoc: Mapped[int] = mapped_column(
+        Integer, ForeignKey("KhoaHoc.maKhoaHoc", ondelete="RESTRICT"), nullable=False
+    )
+    maChuyenGia: Mapped[int] = mapped_column(
+        Integer, ForeignKey("ChuyenGia.maChuyenGia", ondelete="RESTRICT"), nullable=False
+    )
+    maDanhGia: Mapped[int] = mapped_column(
+        Integer, ForeignKey("DanhGiaChuyenGia.maDanhGia", ondelete="RESTRICT"), nullable=False
+    )
+    phienBanNoiDung: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default=text("1")
+    )
+    trangThai: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="ACTIVE", server_default=text("'ACTIVE'")
+    )
+    hieuLucTu: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    hieuLucDen: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ngayTao: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=text("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")
+    )
+
+    khoaHoc: Mapped[KhoaHoc] = relationship(foreign_keys=lambda: [QuyenHuongHoaHong.maKhoaHoc])
+    chuyenGia: Mapped[ChuyenGia] = relationship(foreign_keys=lambda: [QuyenHuongHoaHong.maChuyenGia])
+    danhGia: Mapped[DanhGiaChuyenGia] = relationship(foreign_keys=lambda: [QuyenHuongHoaHong.maDanhGia])
+
+
+class PhanChiaDoanhThu(Base):
+    """GĐ7.5B Immutable Append-Only Revenue Sharing & Expert Commission Ledger."""
+
+    __tablename__ = "PhanChiaDoanhThu"
+    __table_args__ = (
+        UniqueConstraint("khoaChongTrung", name="uq_PhanChiaDoanhThu_khoaChongTrung"),
+        CheckConstraint(
+            "\"vaiTroHuong\" IN ('PROVIDER', 'EXPERT', 'PLATFORM')",
+            name="ck_PhanChiaDoanhThu_vaiTroHuong",
+        ),
+        CheckConstraint(
+            "\"loaiButToan\" IN ('SALE_RECOGNITION', 'REFUND_REVERSAL')",
+            name="ck_PhanChiaDoanhThu_loaiButToan",
+        ),
+        CheckConstraint(
+            "\"moiTruongThanhToan\" IN ('SANDBOX', 'LIVE')",
+            name="ck_PhanChiaDoanhThu_moiTruongThanhToan",
+        ),
+        CheckConstraint('"soTienCoSo" > 0', name="ck_PhanChiaDoanhThu_soTienCoSo_positive"),
+        CheckConstraint(
+            '"tyLeApDung" >= 0 AND "tyLeApDung" <= 100',
+            name="ck_PhanChiaDoanhThu_tyLeApDung_bounds",
+        ),
+        CheckConstraint(
+            '"lyDoKhongCoChuyenGia" IS NULL OR "lyDoKhongCoChuyenGia" IN (\'NO_ELIGIBLE_EXPERT\')',
+            name="ck_PhanChiaDoanhThu_lyDoKhongCoChuyenGia",
+        ),
+        CheckConstraint(
+            '("loaiButToan" = \'SALE_RECOGNITION\' AND "soTienPhanChia" >= 0 AND "maPhanChiaGoc" IS NULL) '
+            'OR ("loaiButToan" = \'REFUND_REVERSAL\' AND "soTienPhanChia" <= 0 '
+            'AND "maPhanChiaGoc" IS NOT NULL AND "maHoanTien" IS NOT NULL)',
+            name="ck_PhanChiaDoanhThu_entry_sign_and_refs",
+        ),
+        Index(
+            "ix_PhanChiaDoanhThu_recipient_env_created",
+            "maNguoiHuong",
+            "vaiTroHuong",
+            "moiTruongThanhToan",
+            "ngayTao",
+        ),
+        Index("ix_PhanChiaDoanhThu_order", "maDonHang"),
+        Index("ix_PhanChiaDoanhThu_order_item", "maChiTietDonHang"),
+        Index("ix_PhanChiaDoanhThu_refund", "maHoanTien"),
+        Index("ix_PhanChiaDoanhThu_policy", "maChinhSach"),
+        Index("ix_PhanChiaDoanhThu_original", "maPhanChiaGoc"),
+    )
+
+    maPhanChia: Mapped[int] = mapped_column(Integer, primary_key=True)
+    maChiTietDonHang: Mapped[int] = mapped_column(
+        Integer, ForeignKey("ChiTietDonHang.maChiTietDonHang", ondelete="RESTRICT"), nullable=False
+    )
+    maDonHang: Mapped[int] = mapped_column(
+        Integer, ForeignKey("DonHang.maDonHang", ondelete="RESTRICT"), nullable=False
+    )
+    maThanhToan: Mapped[int] = mapped_column(
+        Integer, ForeignKey("ThanhToan.maThanhToan", ondelete="RESTRICT"), nullable=False
+    )
+    maSuKienThanhToan: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("SuKienThanhToan.maSuKien", ondelete="RESTRICT"), nullable=True
+    )
+    maHoanTien: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("HoanTienNgoaiLe.maHoanTien", ondelete="RESTRICT"), nullable=True
+    )
+    maPhanChiaGoc: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("PhanChiaDoanhThu.maPhanChia", ondelete="RESTRICT"), nullable=True
+    )
+    maChinhSach: Mapped[int] = mapped_column(
+        Integer, ForeignKey("ChinhSachHoaHong.maChinhSach", ondelete="RESTRICT"), nullable=False
+    )
+    maQuyenHuong: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("QuyenHuongHoaHong.maQuyenHuong", ondelete="RESTRICT"), nullable=True
+    )
+    vaiTroHuong: Mapped[str] = mapped_column(String(20), nullable=False)
+    maNguoiHuong: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("NguoiDung.maNguoiDung", ondelete="RESTRICT"), nullable=True
+    )
+    loaiButToan: Mapped[str] = mapped_column(String(30), nullable=False)
+    moiTruongThanhToan: Mapped[str] = mapped_column(String(20), nullable=False)
+    soTienCoSo: Mapped[Decimal] = mapped_column(Numeric(12, 0), nullable=False)
+    tyLeApDung: Mapped[Decimal] = mapped_column(Numeric(5, 2), nullable=False)
+    soTienPhanChia: Mapped[Decimal] = mapped_column(Numeric(12, 0), nullable=False)
+    lyDoKhongCoChuyenGia: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    khoaChongTrung: Mapped[str] = mapped_column(String(128), nullable=False)
+    ngayTao: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=text("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")
+    )
+
+    chiTietDonHang: Mapped[ChiTietDonHang] = relationship(foreign_keys=lambda: [PhanChiaDoanhThu.maChiTietDonHang])
+    donHang: Mapped[DonHang] = relationship(foreign_keys=lambda: [PhanChiaDoanhThu.maDonHang])
+    thanhToan: Mapped[ThanhToan] = relationship(foreign_keys=lambda: [PhanChiaDoanhThu.maThanhToan])
+    chinhSach: Mapped[ChinhSachHoaHong] = relationship(foreign_keys=lambda: [PhanChiaDoanhThu.maChinhSach])
+    quyenHuong: Mapped[QuyenHuongHoaHong | None] = relationship(foreign_keys=lambda: [PhanChiaDoanhThu.maQuyenHuong])
+    nguoiHuong: Mapped[NguoiDung | None] = relationship(foreign_keys=lambda: [PhanChiaDoanhThu.maNguoiHuong])

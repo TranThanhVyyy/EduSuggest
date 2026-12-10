@@ -23,6 +23,7 @@ import {
 } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import CourseCard from '@/components/user/CourseCard.vue'
+import CourseToolsPanel from '@/components/shared/CourseToolsPanel.vue'
 import MaterialCard from '@/components/user/MaterialCard.vue'
 import UiStatusBadge from '@/components/ui/UiStatusBadge.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
@@ -417,6 +418,8 @@ watch(() => route.params.id, (id) => {
             </div>
           </div>
         </header>
+
+        <CourseToolsPanel v-if="course?.id" :course-id="course.id" />
 
         <!-- Course Curriculum / Syllabus Section -->
         <section aria-label="Đề cương khóa học" class="space-y-4">

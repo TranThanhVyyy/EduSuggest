@@ -62,7 +62,20 @@ def pg_engine():
         db_name = conn.execute(text("SELECT current_database()")).scalar_one()
         assert db_name == "EduSuggest_phase4_test", f"Refusing to run on {db_name}"
         rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        assert rev in {"d4e5f6a7b8c9", "e5f6a7b8c9d0", "f6a7b8c9d0e1", "a7b8c9d0e1f2"}, f"Unexpected revision {rev}"
+        assert rev in {
+            "d4e5f6a7b8c9",
+            "e5f6a7b8c9d0",
+            "f6a7b8c9d0e1",
+            "a7b8c9d0e1f2",
+            "b8c9d0e1f2a3",
+            "c9d0e1f2a3b4",
+            "d0e1f2a3b4c5",
+            "e1f2a3b4c5d6",
+        }, f"Unexpected revision {rev}"
+    from config.schema_guard import verify_database_schema_compatibility
+
+    sg = verify_database_schema_compatibility(engine, require_marketplace_tables=True)
+    assert sg["compatible"] is True and sg["marketplaceTablesPresent"] is True
     yield engine
     engine.dispose()
 

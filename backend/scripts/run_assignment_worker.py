@@ -131,7 +131,7 @@ def _parse_args() -> argparse.Namespace:
         help=(
             "Explicit opt-in required to run against Production 'EduSuggest'. "
             "Requires APP_ENV=production, --expected-database EduSuggest, exact "
-            "alembic revision e5f6a7b8c9d0, and passing schema guard."
+            f"alembic revision {REQUIRED_ALEMBIC_REVISION}, and passing schema guard."
         ),
     )
     parser.add_argument(
