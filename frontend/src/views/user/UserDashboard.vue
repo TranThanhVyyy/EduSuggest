@@ -185,7 +185,7 @@ onMounted(() => {
               <template v-if="completedEnrollments.length">
                 và đã hoàn thành <strong class="font-semibold text-navy">{{ completedEnrollments.length }} khóa</strong>
               </template>
-              trên EduSuggest.
+              trên EduSuggest-UTE.
             </template>
             <template v-else>
               Bắt đầu bằng việc chọn một khóa học hoặc tài liệu phù hợp với mục tiêu hôm nay của bạn.

@@ -23,6 +23,7 @@ import {
 } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import CourseCard from '@/components/user/CourseCard.vue'
+import CourseToolsPanel from '@/components/shared/CourseToolsPanel.vue'
 import MaterialCard from '@/components/user/MaterialCard.vue'
 import UiStatusBadge from '@/components/ui/UiStatusBadge.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
@@ -57,8 +58,8 @@ const isAuthenticated = computed(() => Boolean(authState.accessToken && authStat
 const isLearner = computed(() => isAuthenticated.value && getRoleName() === 'USER')
 const displayProvider = computed(() => {
   const raw = String(course.value?.provider || '').trim()
-  if (!raw || raw === 'Chưa có thông tin' || /^Nhà cung cấp #\d+$/.test(raw)) {
-    return 'Thông tin nhà cung cấp chưa được cập nhật'
+  if (!raw || raw === 'Chưa có thông tin' || /^Nhà phát triển khóa học #\d+$/.test(raw)) {
+    return 'Thông tin nhà phát triển khóa học chưa được cập nhật'
   }
   return raw
 })
@@ -387,13 +388,13 @@ watch(() => route.params.id, (id) => {
           </h1>
 
           <p class="whitespace-pre-line text-sm sm:text-base leading-relaxed text-muted">
-            {{ course.description || 'Khóa học chưa có mô tả chi tiết từ nhà cung cấp.' }}
+            {{ course.description || 'Khóa học chưa có mô tả chi tiết từ nhà phát triển khóa học.' }}
           </p>
 
           <!-- Quick specs bar -->
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-3 border-t border-border/80">
             <div class="bento-card p-3">
-              <span class="text-[11px] font-semibold text-muted uppercase">Nhà cung cấp</span>
+              <span class="text-[11px] font-semibold text-muted uppercase">Nhà phát triển khóa học</span>
               <p class="mt-0.5 text-xs font-bold text-navy truncate">
                 {{ displayProvider }}
               </p>
@@ -417,6 +418,8 @@ watch(() => route.params.id, (id) => {
             </div>
           </div>
         </header>
+
+        <CourseToolsPanel v-if="course?.id" :course-id="course.id" />
 
         <!-- Course Curriculum / Syllabus Section -->
         <section aria-label="Đề cương khóa học" class="space-y-4">
@@ -491,7 +494,7 @@ watch(() => route.params.id, (id) => {
             </div>
 
             <p v-if="!course.lessons || !course.lessons.length" class="text-sm text-muted py-4">
-              Khóa học này hiện đang được nhà cung cấp hoàn thiện nội dung bài học.
+              Khóa học này hiện đang được nhà phát triển khóa học hoàn thiện nội dung bài học.
             </p>
           </div>
 
@@ -653,7 +656,7 @@ watch(() => route.params.id, (id) => {
             >
             <div v-else class="flex h-full w-full flex-col items-center justify-center bg-navy text-white p-6 text-center">
               <GraduationCap :size="48" class="text-teal mb-2" aria-hidden="true" />
-              <span class="font-bold text-sm tracking-wide">EduSuggest Course</span>
+              <span class="font-bold text-sm tracking-wide">Khóa học EduSuggest-UTE</span>
             </div>
           </div>
 

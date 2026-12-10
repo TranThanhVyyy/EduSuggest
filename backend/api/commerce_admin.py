@@ -267,13 +267,15 @@ def reconcile_unknown_admin_refund(
 def get_provider_sales_summary(
     provider: Annotated[NguoiDung, Depends(require_roles("PROVIDER"))],
     db: Annotated[Session, Depends(get_db)],
+    env: str = Query(default="SANDBOX"),
 ) -> ProviderSalesSummaryResponse:
-    return _run(commerce_admin_service.provider_sales_summary, db, provider)
+    return _run(commerce_admin_service.provider_sales_summary, db, provider, env=env)
 
 
 @router.get("/provider/sales/items", response_model=list[ProviderSaleItemResponse])
 def get_provider_sales_items(
     provider: Annotated[NguoiDung, Depends(require_roles("PROVIDER"))],
     db: Annotated[Session, Depends(get_db)],
+    env: str = Query(default="SANDBOX"),
 ) -> list[ProviderSaleItemResponse]:
-    return _run(commerce_admin_service.provider_sales_items, db, provider)
+    return _run(commerce_admin_service.provider_sales_items, db, provider, env=env)

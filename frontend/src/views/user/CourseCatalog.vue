@@ -8,6 +8,7 @@ import UiAlert from '@/components/ui/UiAlert.vue'
 import UiEmptyState from '@/components/ui/UiEmptyState.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import { fetchUserCategories, fetchUserCourses } from '@/service/userApiService'
+import { COURSE_LEVEL_OPTIONS, formatCourseLevel, normalizeCourseLevel } from '@/utils/courseDisplay'
 
 const route = useRoute()
 const router = useRouter()
@@ -30,7 +31,7 @@ const errorMessage = ref('')
 const categoryError = ref('')
 
 const categories = computed(() => categoryOptions.value)
-const levels = computed(() => [...new Set(courses.value.map((course) => course.level).filter(Boolean))].sort())
+const levels = computed(() => COURSE_LEVEL_OPTIONS)
 
 let searchTimer
 let requestSequence = 0
@@ -107,7 +108,7 @@ const filteredCourses = computed(() => {
     const searchable = course.title.toLocaleLowerCase('vi')
     return (!search || searchable.includes(search))
       && (!category.value || String(course.categoryId) === category.value)
-      && (!level.value || course.level === level.value)
+      && (!level.value || normalizeCourseLevel(course.level) === level.value)
       && (!price.value || (price.value === 'free' ? course.price === 0 : course.price > 0))
   })
   return [...filtered].sort((first, second) => {
@@ -136,7 +137,7 @@ const activeFilterChips = computed(() => {
     chips.push({ key: 'category', label: `Danh mục: ${name}` })
   }
   if (level.value) {
-    chips.push({ key: 'level', label: `Trình độ: ${level.value}` })
+    chips.push({ key: 'level', label: `Trình độ: ${formatCourseLevel(level.value)}` })
   }
   if (price.value) {
     chips.push({ key: 'price', label: price.value === 'free' ? 'Miễn phí' : 'Có phí' })
@@ -186,7 +187,7 @@ function clearFilters() {
         <p class="ui-eyebrow">Khám phá khóa học</p>
         <h1 class="ui-page-title mt-1.5">Danh sách khóa học</h1>
         <p class="mt-2 max-w-2xl text-sm leading-6 text-muted">
-          Tất cả khóa học đã được chuyên gia kiểm duyệt và mở đăng ký trên EduSuggest.
+          Tất cả khóa học đã được chuyên gia kiểm duyệt và mở đăng ký trên EduSuggest-UTE.
         </p>
       </div>
 
@@ -273,7 +274,7 @@ function clearFilters() {
             Trình độ
             <select v-model="level" class="ui-input mt-1.5 text-sm font-normal">
               <option value="">Mọi trình độ</option>
-              <option v-for="item in levels" :key="item" :value="item">{{ item }}</option>
+              <option v-for="item in levels" :key="item.code" :value="item.code">{{ item.label }}</option>
             </select>
           </label>
 
@@ -424,7 +425,7 @@ function clearFilters() {
             Trình độ
             <select v-model="level" class="ui-input mt-1.5 text-sm font-normal">
               <option value="">Mọi trình độ</option>
-              <option v-for="item in levels" :key="item" :value="item">{{ item }}</option>
+              <option v-for="item in levels" :key="item.code" :value="item.code">{{ item.label }}</option>
             </select>
           </label>
 

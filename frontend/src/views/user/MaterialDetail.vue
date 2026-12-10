@@ -33,8 +33,8 @@ const isAuthenticated = computed(() => Boolean(authState.accessToken && authStat
 const isLearner = computed(() => isAuthenticated.value && getRoleName() === 'USER')
 const displayProvider = computed(() => {
   const raw = String(material.value?.providerName || material.value?.provider || '').trim()
-  if (!raw || raw === 'Chưa có thông tin' || /^Nhà cung cấp #\d+$/.test(raw)) {
-    return 'Thông tin nhà cung cấp chưa được cập nhật'
+  if (!raw || raw === 'Chưa có thông tin' || /^Nhà phát triển khóa học #\d+$/.test(raw)) {
+    return 'Thông tin nhà phát triển khóa học chưa được cập nhật'
   }
   return raw
 })
@@ -218,12 +218,12 @@ watch(materialId, loadData, { immediate: true })
             <p class="text-xs text-muted">
               {{
                 material.fileUrl
-                  ? 'Có thể tải về hoặc xem trực tuyến theo liên kết nhà cung cấp cung cấp.'
+                  ? 'Có thể tải về hoặc xem trực tuyến theo liên kết nhà phát triển khóa học cung cấp.'
                   : !isAuthenticated
                     ? 'Bạn đang xem thông tin công khai của tài liệu. Vui lòng đăng nhập tài khoản học viên để truy cập nội dung tệp.'
                     : material.courseId
                       ? 'Tài liệu này thuộc khóa học liên kết. Hãy đăng ký khóa học để mở khóa tệp học tập.'
-                      : 'Nhà cung cấp chưa đính kèm liên kết tệp cho tài liệu này.'
+                      : 'Nhà phát triển khóa học chưa đính kèm liên kết tệp cho tài liệu này.'
               }}
             </p>
           </div>

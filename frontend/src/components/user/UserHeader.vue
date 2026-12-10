@@ -262,13 +262,13 @@ async function endSession() {
     class="sticky top-0 z-30 border-b border-border/80 bg-surface/95 backdrop-blur-md"
   >
     <!-- Row 1: Main Navigation -->
-    <div class="mx-auto flex h-[60px] max-w-7xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-6 lg:px-8">
+    <div class="mx-auto flex h-[60px] max-w-7xl items-center justify-between gap-2 px-3 sm:h-16 sm:gap-3 sm:px-6 lg:px-8">
       <!-- Left: Mobile toggle + Brand -->
-      <div class="flex shrink-0 items-center gap-2.5">
+      <div class="flex min-w-0 shrink items-center gap-1.5 sm:shrink-0 sm:gap-2.5">
         <button
           ref="mobileToggleButtonRef"
           type="button"
-          class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/90 text-navy transition-[background-color,border-color,transform] duration-150 hover:bg-subtle active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/40 lg:hidden"
+          class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/90 text-navy transition-[background-color,border-color,transform] duration-150 hover:bg-subtle active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/40 sm:size-9 lg:hidden"
           aria-label="Mở menu điều hướng"
           :aria-expanded="mobileOpen"
           @click="mobileOpen = !mobileOpen"
@@ -279,14 +279,14 @@ async function endSession() {
 
         <RouterLink
           :to="{ name: 'home' }"
-          class="flex shrink-0 items-center gap-2.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/40 focus-visible:ring-offset-2"
-          aria-label="EduSuggest trang chủ"
+          class="flex min-w-0 shrink items-center gap-1.5 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/40 focus-visible:ring-offset-2 sm:shrink-0 sm:gap-2.5"
+          aria-label="EduSuggest-UTE trang chủ"
         >
-          <span class="flex size-9 items-center justify-center rounded-lg bg-navy text-white">
-            <GraduationCap :size="19" aria-hidden="true" />
+          <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-navy text-white sm:size-9">
+            <GraduationCap :size="18" aria-hidden="true" />
           </span>
-          <span class="text-lg font-bold tracking-[-0.02em] text-navy">
-            Edu<span class="text-teal">Suggest</span>
+          <span class="truncate text-sm font-bold tracking-[-0.02em] text-navy sm:text-lg">
+            Edu<span class="text-teal">Suggest-UTE</span>
           </span>
         </RouterLink>
       </div>
@@ -570,7 +570,7 @@ async function endSession() {
                     @click="accountOpen = false"
                   >
                     <UserPlus :size="15" aria-hidden="true" />
-                    <span>Đăng ký nhà cung cấp</span>
+                    <span>Đăng ký nhà phát triển khóa học</span>
                   </RouterLink>
                 </template>
 

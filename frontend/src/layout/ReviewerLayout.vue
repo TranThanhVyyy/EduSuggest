@@ -25,7 +25,7 @@ const mobileNavigationOpen = ref(false)
 
       <footer class="mt-auto border-t border-border/70 bg-surface/60 px-4 py-3.5 sm:px-6 lg:px-10">
         <div class="mx-auto flex max-w-6xl items-center justify-between text-xs text-slate-500">
-          <span>EduSuggest</span>
+          <span>EduSuggest-UTE</span>
           <span>Khu vực chuyên gia kiểm duyệt</span>
         </div>
       </footer>

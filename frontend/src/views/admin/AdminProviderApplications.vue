@@ -81,7 +81,7 @@ onMounted(loadApplications)
     <section class="flex flex-wrap items-end justify-between gap-3">
       <div>
         <p class="text-sm text-muted">Quản lý người dùng</p>
-        <h1 class="mt-1 text-2xl font-bold text-navy">Hồ sơ đăng ký nhà cung cấp</h1>
+        <h1 class="mt-1 text-2xl font-bold text-navy">Hồ sơ đăng ký nhà phát triển khóa học</h1>
        
       </div>
       <div class="flex items-center gap-2">

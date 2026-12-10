@@ -1,7 +1,10 @@
 """Safe standalone launcher for the PostgreSQL assignment queue worker.
 
-This GĐ3.8.1 launcher is deliberately restricted to EduSuggest_phase3_test.
-It never mutates project .env and never starts from FastAPI import/lifespan.
+Fail-closed by default: only explicitly allowlisted test databases are permitted
+unless the operator explicitly passes --allow-production-database together with
+APP_ENV=production, --expected-database EduSuggest, exact alembic revision
+e5f6a7b8c9d0, passing schema guard, and enabled workflow/worker feature flags.
+Never mutates project .env and never starts from FastAPI import/lifespan.
 """
 from __future__ import annotations
 
@@ -9,6 +12,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import signal
 import sys
 import threading
@@ -30,10 +34,18 @@ if str(BACKEND_DIR) not in sys.path:
 os.environ["DEBUG"] = "False"
 
 from config.config import get_settings
+from config.schema_guard import (
+    REQUIRED_ALEMBIC_REVISION,
+    SchemaCompatibilityError,
+    verify_database_schema_compatibility,
+)
 from service.assignment_worker import AssignmentQueueWorker
 
 EXPECTED_TEST_DATABASE = "EduSuggest_phase3_test"
+PRODUCTION_DATABASE_NAME = "EduSuggest"
+REQUIRED_PRODUCTION_ALEMBIC_REVISION = REQUIRED_ALEMBIC_REVISION
 ALLOWED_TEST_DATABASES = frozenset({"EduSuggest_phase3_test", "EduSuggest_phase4_test"})
+WORKER_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{3,80}$")
 RETRY_DELAYS_SECONDS = (5, 15, 30, 60)
 
 
@@ -113,6 +125,16 @@ def _parse_args() -> argparse.Namespace:
         help="Run one real worker tick and exit; intended for integration checks.",
     )
     parser.add_argument(
+        "--allow-production-database",
+        action="store_true",
+        default=False,
+        help=(
+            "Explicit opt-in required to run against Production 'EduSuggest'. "
+            "Requires APP_ENV=production, --expected-database EduSuggest, exact "
+            f"alembic revision {REQUIRED_ALEMBIC_REVISION}, and passing schema guard."
+        ),
+    )
+    parser.add_argument(
         "--allow-multiple",
         action="store_true",
         help="Compatibility flag for intentional multi-worker operation.",
@@ -125,6 +147,132 @@ def _parse_args() -> argparse.Namespace:
     return args
 
 
+def authorize_database_target(
+    *,
+    expected_database: str,
+    allow_production_database: bool,
+    app_env: str,
+    configured_database: str | None,
+    worker_id: str,
+) -> tuple[bool, int, str, dict[str, Any]]:
+    """Pure, deterministic, fail-closed database & environment authorization guard."""
+    if not WORKER_ID_PATTERN.fullmatch(worker_id or ""):
+        return (
+            False,
+            2,
+            "worker_invalid_identity",
+            {"worker_id": worker_id},
+        )
+
+    env_normalized = (app_env or "").strip().lower()
+    is_prod_target = expected_database == PRODUCTION_DATABASE_NAME
+
+    if is_prod_target:
+        if not allow_production_database:
+            return (
+                False,
+                3,
+                "worker_db_guard_abort",
+                {
+                    "expected_database": expected_database,
+                    "reason": "production_flag_required",
+                    "allowed_databases": sorted(ALLOWED_TEST_DATABASES),
+                },
+            )
+        if env_normalized != "production":
+            return (
+                False,
+                3,
+                "worker_db_guard_abort",
+                {
+                    "expected_database": expected_database,
+                    "app_env": env_normalized,
+                    "reason": "production_requires_app_env_production",
+                },
+            )
+        if configured_database != PRODUCTION_DATABASE_NAME:
+            return (
+                False,
+                3,
+                "worker_db_guard_abort",
+                {
+                    "expected_database": expected_database,
+                    "configured_database": configured_database,
+                    "reason": "configured_database_must_match_production",
+                },
+            )
+        return (True, 0, "authorized_production", {"mode": "production"})
+
+    # Non-production database path
+    if allow_production_database:
+        return (
+            False,
+            3,
+            "worker_db_guard_abort",
+            {
+                "expected_database": expected_database,
+                "reason": "production_flag_disallowed_for_non_production_db",
+            },
+        )
+    if expected_database not in ALLOWED_TEST_DATABASES:
+        return (
+            False,
+            3,
+            "worker_db_guard_abort",
+            {
+                "expected_database": expected_database,
+                "allowed_databases": sorted(ALLOWED_TEST_DATABASES),
+            },
+        )
+    if configured_database not in ({PRODUCTION_DATABASE_NAME} | ALLOWED_TEST_DATABASES):
+        return (
+            False,
+            2,
+            "worker_start_rejected_configured_database",
+            {"configured_database": configured_database},
+        )
+    return (True, 0, "authorized_test", {"mode": "test"})
+
+
+def verify_production_database_runtime(
+    engine: Any,
+    *,
+    expected_database: str,
+    required_revision: str = REQUIRED_PRODUCTION_ALEMBIC_REVISION,
+) -> tuple[bool, str, dict[str, Any]]:
+    """Verify live current_database(), exact alembic revision, and full schema guard."""
+    with engine.connect() as conn:
+        actual_db = conn.execute(text("SELECT current_database()")).scalar_one()
+        if actual_db != expected_database:
+            return (
+                False,
+                "worker_database_guard_failed",
+                {"expected_database": expected_database, "actual_database": actual_db},
+            )
+        rev = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one_or_none()
+        if rev != required_revision:
+            return (
+                False,
+                "worker_alembic_revision_guard_failed",
+                {"expected_revision": required_revision, "actual_revision": rev},
+            )
+    try:
+        schema_res = verify_database_schema_compatibility(
+            engine, require_marketplace_tables=True
+        )
+    except SchemaCompatibilityError as exc:
+        return (
+            False,
+            "worker_schema_guard_failed",
+            {"detail": str(exc)},
+        )
+    return (
+        True,
+        "runtime_verified",
+        {"database": actual_db, "revision": rev, "schema": schema_res},
+    )
+
+
 def main() -> int:
     args = _parse_args()
     configure_logging(args.log_file)
@@ -132,37 +280,27 @@ def main() -> int:
     worker_id = args.worker_id or f"worker-{os.getpid()}"
     settings = get_settings()
 
-    if args.expected_database not in ALLOWED_TEST_DATABASES:
-        emit(
-            logger,
-            logging.CRITICAL,
-            "worker_db_guard_abort",
-            worker_id=worker_id,
-            expected_database=args.expected_database,
-            allowed_databases=sorted(ALLOWED_TEST_DATABASES),
-        )
-        return 3
+    configured_url = make_url(settings.database_url.get_secret_value())
+    authorized, abort_code, event_name, details = authorize_database_target(
+        expected_database=args.expected_database,
+        allow_production_database=bool(args.allow_production_database),
+        app_env=settings.app_env,
+        configured_database=configured_url.database,
+        worker_id=worker_id,
+    )
+    if not authorized:
+        emit(logger, logging.CRITICAL, event_name, worker_id=worker_id, **details)
+        return abort_code
 
     required_flags = {
         "AUTO_ASSIGNMENT_WORKFLOW_ENABLED": settings.auto_assignment_workflow_enabled,
         "AUTO_ASSIGNMENT_WORKER_ENABLED": settings.auto_assignment_worker_enabled,
-        "ACCOUNTABILITY_ENABLED": settings.accountability_enabled,
     }
     disabled = [key for key, enabled in required_flags.items() if not enabled]
     if disabled:
         emit(logger, logging.ERROR, "worker_refused_flag_disabled", worker_id=worker_id, disabled=disabled)
         return 2
 
-    configured_url = make_url(settings.database_url.get_secret_value())
-    if configured_url.database not in ({"EduSuggest"} | ALLOWED_TEST_DATABASES):
-        emit(
-            logger,
-            logging.ERROR,
-            "worker_start_rejected_configured_database",
-            worker_id=worker_id,
-            configured_database=configured_url.database,
-        )
-        return 2
     target_url = configured_url.set(database=args.expected_database)
 
     engine = create_engine(
@@ -174,18 +312,27 @@ def main() -> int:
     )
     sessions = sessionmaker(bind=engine, autoflush=False, autocommit=False)
     try:
-        with engine.connect() as conn:
-            actual_db = conn.execute(text("SELECT current_database()")).scalar_one()
-            if actual_db != args.expected_database:
-                emit(
-                    logger,
-                    logging.CRITICAL,
-                    "worker_database_guard_failed",
-                    worker_id=worker_id,
-                    expected_database=args.expected_database,
-                    actual_database=actual_db,
-                )
+        if args.expected_database == PRODUCTION_DATABASE_NAME:
+            ok_rt, rt_event, rt_details = verify_production_database_runtime(
+                engine, expected_database=args.expected_database
+            )
+            if not ok_rt:
+                emit(logger, logging.CRITICAL, rt_event, worker_id=worker_id, **rt_details)
                 return 3
+            actual_db = rt_details["database"]
+        else:
+            with engine.connect() as conn:
+                actual_db = conn.execute(text("SELECT current_database()")).scalar_one()
+                if actual_db != args.expected_database:
+                    emit(
+                        logger,
+                        logging.CRITICAL,
+                        "worker_database_guard_failed",
+                        worker_id=worker_id,
+                        expected_database=args.expected_database,
+                        actual_database=actual_db,
+                    )
+                    return 3
 
         control_dir = args.control_dir
         pid_file: Path | None = None
@@ -233,9 +380,11 @@ def main() -> int:
             "worker_started",
             worker_id=worker_id,
             database=actual_db,
+            app_env=settings.app_env,
+            production_opt_in=bool(args.allow_production_database),
             workflow_enabled=True,
             worker_enabled=True,
-            accountability_enabled=True,
+            accountability_enabled=bool(settings.accountability_enabled),
             poll_interval_seconds=args.poll_interval,
             once=args.once,
         )

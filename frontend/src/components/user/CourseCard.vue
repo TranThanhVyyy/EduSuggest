@@ -52,7 +52,7 @@ const cleanCategory = computed(() => {
 
 const cleanProvider = computed(() => {
   const value = String(props.course?.provider || '').trim()
-  if (!value || value === 'Chưa có thông tin' || /^Nhà cung cấp #\d+$/.test(value)) return ''
+  if (!value || value === 'Chưa có thông tin' || /^Nhà phát triển khóa học #\d+$/.test(value)) return ''
   return value
 })
 
@@ -138,7 +138,7 @@ function formatPrice(price) {
             <component :is="coverTheme.icon" :size="20" aria-hidden="true" />
           </div>
           <span class="text-[11px] font-semibold tracking-wide text-slate-600">
-            EduSuggest
+            EduSuggest-UTE
           </span>
         </div>
       </div>

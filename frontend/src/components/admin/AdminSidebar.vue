@@ -61,7 +61,7 @@ const menuGroups = [
     links: [
       { label: 'Tài khoản', routeName: 'admin-users', icon: Users },
       { label: 'Chuyên gia', routeName: 'admin-reviewers', icon: UserCog },
-      { label: 'Nhà cung cấp', routeName: 'admin-providers', icon: GraduationCap },
+      { label: 'Nhà phát triển khóa học', routeName: 'admin-providers', icon: GraduationCap },
       { label: 'Hồ sơ đăng ký', routeName: 'admin-provider-applications', icon: ClipboardList },
     ],
   },
@@ -80,6 +80,7 @@ const menuGroups = [
     links: [
       { label: 'Danh mục', routeName: 'admin-categories', icon: Tags },
       { label: 'Chuyên môn', routeName: 'admin-specialties', icon: Layers },
+      { label: 'Công cụ học tập', routeName: 'admin-learning-tools', icon: ClipboardList },
       { label: 'Khóa học', routeName: 'admin-courses', icon: BookOpen },
       { label: 'Tài liệu', routeName: 'admin-materials', icon: FileText },
       { label: 'Trạng thái hiển thị', routeName: 'admin-visibility', icon: Eye },
@@ -120,13 +121,13 @@ function isActive(link) {
       <RouterLink
         :to="{ name: 'admin-dashboard' }"
         class="flex min-w-0 items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
-        aria-label="EduSuggest Quản trị"
+        aria-label="EduSuggest-UTE Quản trị"
       >
         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-navy text-white">
           <GraduationCap :size="17" aria-hidden="true" />
         </span>
         <span v-if="!collapsed" class="truncate text-[15px] font-bold tracking-tight text-navy">
-          EduSuggest
+          EduSuggest-UTE
         </span>
       </RouterLink>
 
@@ -211,7 +212,7 @@ function isActive(link) {
             <span class="flex size-8 items-center justify-center rounded-lg bg-navy text-white">
               <GraduationCap :size="17" aria-hidden="true" />
             </span>
-            <span class="text-[15px] font-bold tracking-tight text-navy">EduSuggest</span>
+            <span class="text-[15px] font-bold tracking-tight text-navy">EduSuggest-UTE</span>
           </RouterLink>
           <button
             type="button"

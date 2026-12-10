@@ -3,8 +3,9 @@ from pathlib import Path
 from typing import Annotated, ParamSpec, TypeVar
 import uuid
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi.responses import FileResponse, StreamingResponse
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_optional_current_user, require_roles
@@ -13,6 +14,9 @@ from config.storage import course_media_directory
 from models import KhoaHoc, NguoiDung
 from schemas.workflow import (
     AdminAnalyticsSummaryResponse,
+    AdminCourseAssignmentHistoryItem,
+    AdminCourseDetailResponse,
+    AdminCourseReviewHistoryItem,
     AdminCreateExpertRequest,
     AdminCreateExpertResponse,
     AdminExpertCandidateResponse,
@@ -38,6 +42,8 @@ from schemas.workflow import (
     ExpertSpecialtyItem,
     GrantExpertRoleRequest,
     LessonCreateRequest,
+    LessonProgressUpdateRequest,
+    LessonProgressUpdateResponse,
     LessonResponse,
     LessonUpdateRequest,
     EnrollmentResponse,
@@ -45,6 +51,8 @@ from schemas.workflow import (
     LearningHistoryResponse,
     LearningLessonResponse,
     LearningProgressResponse,
+    LessonProgressUpdateRequest,
+    LessonProgressUpdateResponse,
     MaterialCreateRequest,
     MaterialDecisionRequest,
     MaterialResponse,
@@ -61,10 +69,15 @@ from schemas.workflow import (
     SpecialtyResponse,
     SpecialtyStatusUpdateRequest,
     SpecialtyUpdateRequest,
+    VideoStreamTicketResponse,
     VisibilityUpdateRequest,
 )
-from service import private_material_service, workflow_service
+from service import private_material_service, private_video_storage, workflow_service
 from service.private_file_storage import PrivateFileValidationError
+from service.private_video_storage import (
+    PrivateVideoNotFoundError,
+    PrivateVideoValidationError,
+)
 from service.workflow_service import (
     WorkflowConflictError,
     WorkflowForbiddenError,
@@ -194,10 +207,11 @@ def _course_detail(
         )
         for lesson in ordered_lessons
     ]
+    base_data = CourseResponse.model_validate(course).model_dump()
+    base_data["tenNhaCungCap"] = provider_name
+    base_data["soLuongBaiHoc"] = len(ordered_lessons)
     return CourseDetailResponse(
-        **CourseResponse.model_validate(course).model_dump(),
-        tenNhaCungCap=provider_name,
-        soLuongBaiHoc=len(ordered_lessons),
+        **base_data,
         deCuongCongKhai=public_syllabus,
         baiHocs=[
             CourseLessonDetailResponse(
@@ -348,8 +362,11 @@ def assign_expert_role(
     payload: GrantExpertRoleRequest,
     db: Annotated[Session, Depends(get_db)],
 ) -> AdminUserResponse:
-    expert = _run_workflow(workflow_service.grant_expert_role, db, user_id, payload)
-    return _admin_user_response(expert)
+    _ = (user_id, payload, db)
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail="Chức năng nâng cấp tài khoản học viên thành chuyên gia đã được loại bỏ. Vui lòng tạo tài khoản chuyên gia riêng tại mục Quản lý chuyên gia.",
+    )
 
 
 @router.patch(
@@ -486,6 +503,10 @@ def _expert_profile_response(user: NguoiDung, profile) -> ExpertProfileResponse:
     return ExpertProfileResponse(
         maChuyenGia=profile.maChuyenGia,
         maNguoiDung=profile.maNguoiDung,
+        tenTaiKhoan=user.tenTaiKhoan,
+        hoTen=user.hoTen,
+        email=user.email,
+        soDienThoai=user.soDienThoai,
         tieuSu=profile.tieuSu,
         chuyenMon=profile.chuyenMon,
         soNamKinhNghiem=profile.soNamKinhNghiem,
@@ -599,7 +620,7 @@ def create_admin_expert(
         maChuyenGia=profile.maChuyenGia,
         tenTaiKhoan=user.tenTaiKhoan,
         hoTen=user.hoTen or "",
-        email=user.email or "",
+        email=user.email,
         matKhauTamThoi=temp_password,
         batBuocDoiMatKhau=True,
         message="Đã tạo tài khoản Chuyên gia. Chuyên gia bắt buộc đổi mật khẩu ở lần đăng nhập đầu tiên.",
@@ -765,9 +786,75 @@ def list_admin_courses(
     db: Annotated[Session, Depends(get_db)],
 ) -> list[CourseResponse]:
     return [
-        CourseResponse.model_validate(item)
-        for item in workflow_service.list_admin_courses(db)
+        CourseResponse(**item)
+        for item in workflow_service.list_admin_courses_enriched(db)
     ]
+
+
+@router.get(
+    "/admin/courses/{course_id}",
+    response_model=AdminCourseDetailResponse,
+    dependencies=[Depends(require_roles("ADMIN"))],
+)
+def get_admin_course_detail(
+    course_id: int,
+    db: Annotated[Session, Depends(get_db)],
+) -> AdminCourseDetailResponse:
+    info = _run_workflow(workflow_service.get_admin_course_detail, db, course_id)
+    course = info["course"]
+    base = _course_detail(course)
+    review_items = [
+        AdminCourseReviewHistoryItem(
+            maDanhGia=int(r.maDanhGia),
+            maChuyenGia=r.maChuyenGia,
+            tenChuyenGia=(
+                (r.chuyenGia.nguoiDung.hoTen or r.chuyenGia.nguoiDung.tenTaiKhoan)
+                if r.chuyenGia and r.chuyenGia.nguoiDung
+                else None
+            ),
+            trangThai=r.trangThai,
+            noiDungDanhGia=r.noiDungDanhGia,
+            ghiChu=r.ghiChu,
+            diemKyThuat=r.diemKyThuat,
+            diemNoiDung=r.diemNoiDung,
+            ngayTao=r.ngayTao,
+        )
+        for r in info["reviews"]
+    ]
+    assignment_items = [
+        AdminCourseAssignmentHistoryItem(
+            maPhanCong=int(pc.maPhanCong),
+            maChuyenGia=pc.maChuyenGia,
+            tenChuyenGia=(
+                (pc.chuyenGia.nguoiDung.hoTen or pc.chuyenGia.nguoiDung.tenTaiKhoan)
+                if pc.chuyenGia and pc.chuyenGia.nguoiDung
+                else None
+            ),
+            trangThai=pc.trangThai,
+            phuongThucPhanCong=pc.phuongThucPhanCong,
+            soVongKiemDuyet=pc.soVongKiemDuyet,
+            ngayPhanCong=pc.ngayPhanCong,
+            hanTiepNhan=pc.hanTiepNhan,
+            hanKiemDuyet=pc.hanKiemDuyet,
+            lyDoTuChoi=pc.lyDoTuChoi,
+            lyDoHuy=pc.lyDoHuy,
+        )
+        for pc in info["assignments"]
+    ]
+    base_data = base.model_dump()
+    base_data.update(
+        {
+            "tenDanhMuc": info["tenDanhMuc"],
+            "chuyenGiaPhanCong": info["chuyenGiaPhanCong"],
+            "trangThaiPhanCong": info["trangThaiPhanCong"],
+            "lyDoChuaPhanCong": info["lyDoChuaPhanCong"],
+            "soVongKiemDuyetHienTai": int(getattr(course, "soVongKiemDuyetHienTai", 0) or 0),
+            "trangThaiHangDoi": info["trangThaiHangDoi"],
+            "lichSuDanhGia": review_items,
+            "lichSuPhanCong": assignment_items,
+        }
+    )
+    return AdminCourseDetailResponse(**base_data)
 
 
 @router.patch(
@@ -880,6 +967,7 @@ def update_expert_profile(
     profile = _run_workflow(
         workflow_service.update_expert_profile, db, user.maNguoiDung, payload
     )
+    db.refresh(user)
     return _expert_profile_response(user, profile)
 
 
@@ -1073,9 +1161,9 @@ def get_provider_courses(
     db: Annotated[Session, Depends(get_db)],
 ) -> list[CourseResponse]:
     courses = _run_workflow(
-        workflow_service.list_provider_courses, db, user.maNguoiDung
+        workflow_service.list_provider_courses_enriched, db, user.maNguoiDung
     )
-    return [CourseResponse.model_validate(item) for item in courses]
+    return [CourseResponse(**item) for item in courses]
 
 
 @router.post(
@@ -1103,7 +1191,9 @@ def get_provider_course(
     course = _run_workflow(
         workflow_service.get_provider_course, db, user.maNguoiDung, course_id
     )
-    return _course_detail(course)
+    detail = _course_detail(course)
+    detail.soNguoiMua = workflow_service.get_course_active_buyer_count(db, course_id)
+    return detail
 
 
 @router.put("/provider/courses/{course_id}", response_model=CourseResponse)
@@ -1193,6 +1283,27 @@ def submit_course(
     course = _run_workflow(
         workflow_service.submit_provider_course, db, user.maNguoiDung, course_id
     )
+    # GĐ7.4/GĐ7.5A: non-blocking submit-time similarity audit check
+    try:
+        from service import course_similarity_service
+        import logging
+
+        sim = course_similarity_service.evaluate_existing_course_similarity(
+            db,
+            int(course.maKhoaHoc),
+            viewer_role="PROVIDER",
+            viewer_user_id=user.maNguoiDung,
+            top_k=3,
+        )
+        logging.getLogger("app.fastapi").info(
+            "Course submit similarity check: course_id=%s warningLevel=%s maxScorePercent=%s topMatches=%s",
+            course.maKhoaHoc,
+            sim.get("warningLevel"),
+            sim.get("maxScorePercent"),
+            [m["maKhoaHoc"] for m in sim.get("matches", [])],
+        )
+    except Exception:
+        pass
     return CourseResponse.model_validate(course)
 
 
@@ -1703,7 +1814,11 @@ def get_my_enrollments(
     history = workflow_service.get_user_learning_history(db, user.maNguoiDung)
     completed_by_course: dict[int, set[int]] = {}
     for item in history:
-        if item.tienDo == "COMPLETED" and item.maKhoaHoc is not None and item.maBaiHoc is not None:
+        if (
+            (bool(getattr(item, "daHoanThanh", False)) or item.tienDo in ("COMPLETED", "100.0"))
+            and item.maKhoaHoc is not None
+            and item.maBaiHoc is not None
+        ):
             completed_by_course.setdefault(item.maKhoaHoc, set()).add(item.maBaiHoc)
     return [
         EnrollmentResponse(
@@ -1730,25 +1845,356 @@ def get_learning_course(
     user: Annotated[NguoiDung, Depends(require_roles("USER"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> LearningCourseResponse:
-    course, completed = _run_workflow(
+    course, history_by_lesson = _run_workflow(
         workflow_service.get_user_learning_course, db, user.maNguoiDung, course_id
+    )
+    ordered_lessons = sorted(
+        list(course.baiHocs or []),
+        key=lambda l: (l.thuTu if l.thuTu is not None else 999999, l.maBaiHoc),
     )
     return LearningCourseResponse(
         khoaHoc=CourseResponse.model_validate(course),
         baiHocs=[
             LearningLessonResponse(
-                **LessonResponse.model_validate(lesson).model_dump(),
+                **{
+                    **LessonResponse.model_validate(lesson).model_dump(),
+                    "duongDanVideo": (
+                        None
+                        if private_video_storage.is_internal_video_reference(lesson.duongDanVideo)
+                        else lesson.duongDanVideo
+                    ),
+                },
                 taiLieus=[
                     MaterialResponse.model_validate(item)
                     for item in lesson.taiLieus
                     if item.trangThaiDuyet == "APPROVED"
                     and item.trangThaiHienThi == "VISIBLE"
                 ],
-                daHoanThanh=lesson.maBaiHoc in completed,
+                coVideoNoiBo=private_video_storage.is_internal_video_reference(lesson.duongDanVideo),
+                nguonVideo=private_video_storage.get_safe_video_attribution(
+                    str(db.execute(text("SELECT current_database()")).scalar_one() or "EduSuggest"),
+                    lesson.duongDanVideo,
+                ),
+                **workflow_service.compute_lesson_progress_snapshot(
+                    lesson, history_by_lesson.get(lesson.maBaiHoc)
+                ),
             )
-            for lesson in course.baiHocs
+            for lesson in ordered_lessons
         ],
     )
+
+
+@router.post(
+    "/learning/courses/{course_id}/lessons/{lesson_id}/video-stream-ticket",
+    response_model=VideoStreamTicketResponse,
+)
+def create_learner_video_stream_ticket(
+    course_id: int,
+    lesson_id: int,
+    user: Annotated[NguoiDung, Depends(require_roles("USER"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> VideoStreamTicketResponse:
+    course, _ = _run_workflow(
+        workflow_service.get_user_learning_course, db, user.maNguoiDung, course_id
+    )
+    lesson = next((l for l in course.baiHocs if l.maBaiHoc == lesson_id), None)
+    if lesson is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy bài học trong khóa học.")
+    if not private_video_storage.is_internal_video_reference(lesson.duongDanVideo):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Bài học này chưa có video nội bộ.")
+    db_ns = str(db.execute(text("SELECT current_database()")).scalar_one() or "EduSuggest")
+    try:
+        stored = private_video_storage.resolve_private_video(db_ns, lesson.duongDanVideo or "")
+    except (PrivateVideoValidationError, PrivateVideoNotFoundError) as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy tệp video bài giảng.") from exc
+    ticket, exp = private_video_storage.issue_video_stream_ticket(
+        user_id=user.maNguoiDung,
+        role="USER",
+        lesson_id=lesson.maBaiHoc,
+        object_id=stored.object_id,
+        namespace=db_ns,
+    )
+    subs = [
+        {**s, "url": f"/api/videos/subtitles/{lesson.maBaiHoc}/{s['lang']}.vtt?ticket={ticket}"}
+        for s in private_video_storage.list_video_subtitles(db_ns, stored.object_id)
+    ]
+    return VideoStreamTicketResponse(
+        maBaiHoc=lesson.maBaiHoc,
+        streamUrl=f"/api/videos/stream/{lesson.maBaiHoc}?ticket={ticket}",
+        expiresAt=exp,
+        thoiLuongVideoGiay=lesson.thoiLuongVideoGiay,
+        nguonVideo=private_video_storage.get_safe_video_attribution(db_ns, lesson.duongDanVideo),
+        phuDes=subs,
+    )
+
+
+@router.post(
+    "/provider/courses/{course_id}/lessons/{lesson_id}/video-stream-ticket",
+    response_model=VideoStreamTicketResponse,
+)
+def create_provider_video_stream_ticket(
+    course_id: int,
+    lesson_id: int,
+    user: Annotated[NguoiDung, Depends(require_roles("PROVIDER"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> VideoStreamTicketResponse:
+    course = _run_workflow(
+        workflow_service.get_provider_course, db, user.maNguoiDung, course_id
+    )
+    lesson = next((l for l in course.baiHocs if l.maBaiHoc == lesson_id), None)
+    if lesson is None or not private_video_storage.is_internal_video_reference(lesson.duongDanVideo):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy video nội bộ cho bài học này.")
+    db_ns = str(db.execute(text("SELECT current_database()")).scalar_one() or "EduSuggest")
+    try:
+        stored = private_video_storage.resolve_private_video(db_ns, lesson.duongDanVideo or "")
+    except (PrivateVideoValidationError, PrivateVideoNotFoundError) as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy tệp video.") from exc
+    ticket, exp = private_video_storage.issue_video_stream_ticket(
+        user_id=user.maNguoiDung,
+        role="PROVIDER",
+        lesson_id=lesson.maBaiHoc,
+        object_id=stored.object_id,
+        namespace=db_ns,
+    )
+    subs = [
+        {**s, "url": f"/api/videos/subtitles/{lesson.maBaiHoc}/{s['lang']}.vtt?ticket={ticket}"}
+        for s in private_video_storage.list_video_subtitles(db_ns, stored.object_id)
+    ]
+    return VideoStreamTicketResponse(
+        maBaiHoc=lesson.maBaiHoc,
+        streamUrl=f"/api/videos/stream/{lesson.maBaiHoc}?ticket={ticket}",
+        expiresAt=exp,
+        thoiLuongVideoGiay=lesson.thoiLuongVideoGiay,
+        nguonVideo=private_video_storage.get_safe_video_attribution(db_ns, lesson.duongDanVideo),
+        phuDes=subs,
+    )
+
+
+@router.post(
+    "/provider/courses/{course_id}/lessons/{lesson_id}/video-upload",
+    response_model=LessonResponse,
+)
+async def upload_provider_lesson_video(
+    course_id: int,
+    lesson_id: int,
+    file: UploadFile,
+    user: Annotated[NguoiDung, Depends(require_roles("PROVIDER"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> LessonResponse:
+    course = _run_workflow(
+        workflow_service.get_provider_course, db, user.maNguoiDung, course_id
+    )
+    if course.trangThaiDuyet not in ("DRAFT", "NEEDS_REVISION", "REJECTED"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Chỉ được thay video khi khóa học ở trạng thái bản nháp hoặc cần chỉnh sửa.",
+        )
+    lesson = next((l for l in course.baiHocs if l.maBaiHoc == lesson_id), None)
+    if lesson is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy bài học.")
+    db_ns = str(db.execute(text("SELECT current_database()")).scalar_one() or "EduSuggest")
+    try:
+        stored = await private_video_storage.save_uploaded_private_video(
+            db_ns,
+            file,
+            provenance={"uploaded_by_user_id": user.maNguoiDung, "source": "PROVIDER_UPLOAD"},
+        )
+    except PrivateVideoValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    probe_dur = (stored.metadata.get("probe") or {}).get("duration_seconds")
+    lesson.duongDanVideo = stored.reference
+    lesson.loaiNoiDung = "VIDEO"
+    lesson.thoiLuongVideoGiay = int(probe_dur) if probe_dur else None
+    db.execute(
+        text(
+            'UPDATE "LichSuHocTap" '
+            'SET "viTriXemCuoiGiay" = NULL, "viTriXaNhatGiay" = NULL '
+            'WHERE "maBaiHoc" = :lesson_id'
+        ),
+        {"lesson_id": lesson.maBaiHoc},
+    )
+    db.commit()
+    db.refresh(lesson)
+    return LessonResponse.model_validate(lesson)
+
+
+@router.post(
+    "/expert/courses/{course_id}/lessons/{lesson_id}/video-stream-ticket",
+    response_model=VideoStreamTicketResponse,
+)
+def create_expert_video_stream_ticket(
+    course_id: int,
+    lesson_id: int,
+    user: Annotated[NguoiDung, Depends(require_roles("EXPERT", "ADMIN"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> VideoStreamTicketResponse:
+    from models import BaiHoc as _BaiHoc
+    lesson = db.scalar(
+        select(_BaiHoc).where(_BaiHoc.maKhoaHoc == course_id, _BaiHoc.maBaiHoc == lesson_id)
+    )
+    if lesson is None or not private_video_storage.is_internal_video_reference(lesson.duongDanVideo):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy video nội bộ cho bài học này.")
+    db_ns = str(db.execute(text("SELECT current_database()")).scalar_one() or "EduSuggest")
+    try:
+        stored = private_video_storage.resolve_private_video(db_ns, lesson.duongDanVideo or "")
+    except (PrivateVideoValidationError, PrivateVideoNotFoundError) as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy tệp video.") from exc
+    ticket, exp = private_video_storage.issue_video_stream_ticket(
+        user_id=user.maNguoiDung,
+        role=str(user.vaiTro.tenVaiTro if user.vaiTro else "EXPERT"),
+        lesson_id=lesson.maBaiHoc,
+        object_id=stored.object_id,
+        namespace=db_ns,
+    )
+    subs = [
+        {**s, "url": f"/api/videos/subtitles/{lesson.maBaiHoc}/{s['lang']}.vtt?ticket={ticket}"}
+        for s in private_video_storage.list_video_subtitles(db_ns, stored.object_id)
+    ]
+    return VideoStreamTicketResponse(
+        maBaiHoc=lesson.maBaiHoc,
+        streamUrl=f"/api/videos/stream/{lesson.maBaiHoc}?ticket={ticket}",
+        expiresAt=exp,
+        thoiLuongVideoGiay=lesson.thoiLuongVideoGiay,
+        nguonVideo=private_video_storage.get_safe_video_attribution(db_ns, lesson.duongDanVideo),
+        phuDes=subs,
+    )
+
+
+def _enforce_live_stream_authorization(db: Session, claims: dict, lesson_id: int) -> str:
+    """Re-verify live user status, enrollment/ownership, and current lesson video object_id on every stream request."""
+    uid = int(claims.get("u") or 0)
+    role = str(claims.get("r") or "USER").upper()
+    obj_id = str(claims.get("o") or "")
+    expected_ref = f"{private_video_storage.VIDEO_INTERNAL_SCHEME}{obj_id}"
+
+    user_row = db.execute(
+        text('SELECT "trangThai" FROM "NguoiDung" WHERE "maNguoiDung" = :uid'),
+        {"uid": uid},
+    ).fetchone()
+    if user_row is None or str(user_row[0] or "").upper() != "ACTIVE":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Tài khoản không còn hoạt động.")
+
+    lesson_row = db.execute(
+        text('SELECT "maKhoaHoc", "duongDanVideo" FROM "BaiHoc" WHERE "maBaiHoc" = :lid'),
+        {"lid": lesson_id},
+    ).fetchone()
+    if lesson_row is None or (lesson_row[1] or "").strip() != expected_ref:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Phiên bản video đã thay đổi, vui lòng tải lại bài học.")
+
+    course_id = int(lesson_row[0])
+    if role == "USER":
+        enr = db.execute(
+            text("""
+                SELECT 1 FROM "DangKyKhoaHoc"
+                WHERE "maNguoiDung" = :uid AND "maKhoaHoc" = :cid AND "trangThaiQuyenHoc" = 'ACTIVE'
+                LIMIT 1
+            """),
+            {"uid": uid, "cid": course_id},
+        ).scalar_one_or_none()
+        if enr is None:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Quyền học khóa học không còn hiệu lực.")
+    elif role == "PROVIDER":
+        owns = db.execute(
+            text("""
+                SELECT 1 FROM "KhoaHoc" k
+                JOIN "NhaCungCapKhoaHoc" n ON n."maNhaCungCap" = k."maNhaCungCap"
+                WHERE k."maKhoaHoc" = :cid AND n."maNguoiDung" = :uid
+                LIMIT 1
+            """),
+            {"cid": course_id, "uid": uid},
+        ).scalar_one_or_none()
+        if owns is None:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Không có quyền xem trước video này.")
+
+    return expected_ref
+
+
+@router.get("/videos/stream/{lesson_id}")
+def stream_private_lesson_video(
+    lesson_id: int,
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    ticket: str = Query(..., min_length=10),
+) -> StreamingResponse:
+    claims = private_video_storage.verify_video_stream_ticket(ticket, expected_lesson_id=lesson_id)
+    ref = _enforce_live_stream_authorization(db, claims, lesson_id)
+    try:
+        stored = private_video_storage.resolve_private_video(str(claims["n"]), ref)
+    except (PrivateVideoValidationError, PrivateVideoNotFoundError) as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Tệp video không tồn tại.") from exc
+    return private_video_storage.build_range_video_response(request, stored.path)
+
+
+@router.get("/videos/subtitles/{lesson_id}/{lang}.vtt")
+def stream_private_lesson_subtitle(
+    lesson_id: int,
+    lang: str,
+    db: Annotated[Session, Depends(get_db)],
+    ticket: str = Query(..., min_length=10),
+) -> Response:
+    claims = private_video_storage.verify_video_stream_ticket(ticket, expected_lesson_id=lesson_id)
+    _enforce_live_stream_authorization(db, claims, lesson_id)
+    try:
+        sub_path = private_video_storage.resolve_video_subtitle(str(claims["n"]), str(claims["o"]), lang)
+    except (PrivateVideoValidationError, PrivateVideoNotFoundError) as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy tệp phụ đề.") from exc
+    return Response(
+        content=sub_path.read_text(encoding="utf-8"),
+        media_type="text/vtt; charset=utf-8",
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@router.post("/provider/courses/{course_id}/lessons/{lesson_id}/subtitles")
+async def upload_provider_lesson_subtitle(
+    course_id: int,
+    lesson_id: int,
+    file: UploadFile,
+    lang: str = Query("vi", min_length=2, max_length=2),
+    user: Annotated[NguoiDung, Depends(require_roles("PROVIDER"))] = None,
+    db: Annotated[Session, Depends(get_db)] = None,
+) -> dict:
+    course = _run_workflow(workflow_service.get_provider_course, db, user.maNguoiDung, course_id)
+    if course.trangThaiDuyet not in ("DRAFT", "NEEDS_REVISION", "REJECTED"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Chỉ được cập nhật phụ đề khi khóa học ở trạng thái bản nháp hoặc cần chỉnh sửa.")
+    lesson = next((l for l in course.baiHocs if l.maBaiHoc == lesson_id), None)
+    if lesson is None or not private_video_storage.is_internal_video_reference(lesson.duongDanVideo):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Bài học chưa có video nội bộ để gắn phụ đề.")
+    raw_bytes = await file.read()
+    if len(raw_bytes) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Tệp phụ đề vượt quá 5 MB.")
+    db_ns = str(db.execute(text("SELECT current_database()")).scalar_one() or "EduSuggest")
+    obj_id = private_video_storage.extract_video_object_id(lesson.duongDanVideo or "")
+    try:
+        private_video_storage.store_video_subtitle(db_ns, obj_id, lang, raw_bytes.decode("utf-8", errors="ignore"))
+    except PrivateVideoValidationError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    return {"maBaiHoc": lesson_id, "subtitles": private_video_storage.list_video_subtitles(db_ns, obj_id)}
+
+
+@router.put(
+    "/learning/courses/{course_id}/lessons/{lesson_id}/progress",
+    response_model=LessonProgressUpdateResponse,
+)
+def update_learning_lesson_progress(
+    course_id: int,
+    lesson_id: int,
+    payload: LessonProgressUpdateRequest,
+    user: Annotated[NguoiDung, Depends(require_roles("USER"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> LessonProgressUpdateResponse:
+    result = _run_workflow(
+        workflow_service.update_user_lesson_progress,
+        db,
+        user.maNguoiDung,
+        course_id,
+        lesson_id,
+        vi_tri_xem_cuoi_giay=payload.viTriXemCuoiGiay,
+        thoi_luong_video_giay=payload.thoiLuongVideoGiay,
+        client_timestamp_ms=payload.clientTimestampMs,
+        da_ket_thuc_video=payload.daKetThucVideo,
+    )
+    return LessonProgressUpdateResponse(**result)
 
 
 @router.get("/learning/courses/{course_id}/progress", response_model=LearningProgressResponse)

@@ -265,7 +265,7 @@ def preview_order(
                 raise CommerceNotFoundError(reason or "Khóa học không khả dụng.")
             raise CommerceBadRequestError(reason or "Khóa học không đủ điều kiện thanh toán.")
         if course.maNhaCungCap is None:
-            raise CommerceConflictError(f"Khóa học #{cid} thiếu thông tin nhà cung cấp.")
+            raise CommerceConflictError(f"Khóa học #{cid} thiếu thông tin nhà phát triển khóa học.")
 
         total += price
         items.append(
@@ -355,7 +355,7 @@ def create_order(
                 raise CommerceNotFoundError(reason or "Khóa học không khả dụng.")
             raise CommerceBadRequestError(reason or "Khóa học không đủ điều kiện đặt hàng.")
         if course.maNhaCungCap is None:
-            raise CommerceConflictError(f"Khóa học #{cid} thiếu thông tin nhà cung cấp.")
+            raise CommerceConflictError(f"Khóa học #{cid} thiếu thông tin nhà phát triển khóa học.")
 
         total += price
         snapshot_specs.append(
@@ -1054,7 +1054,7 @@ def _apply_verified_callback(
             now=now,
         )
 
-        financial_event_service.record_payment_event(
+        ev_row = financial_event_service.record_payment_event(
             db,
             order_id=order.maDonHang,
             payment_id=payment.maThanhToan,
@@ -1067,6 +1067,17 @@ def _apply_verified_callback(
                 "courseIds": course_ids,
             },
             idempotency_key=f"activated:{order.maDonHang}:{payment.maThanhToan}",
+            now=now,
+        )
+
+        # GĐ7.5B: Atomic 3-party revenue sharing recognition inside the same DB transaction
+        from service import revenue_sharing_service
+
+        revenue_sharing_service.record_revenue_splits_for_order(
+            db,
+            order=order,
+            payment=payment,
+            payment_event_id=int(ev_row.maSuKien) if ev_row is not None else None,
             now=now,
         )
 

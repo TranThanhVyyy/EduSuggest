@@ -75,7 +75,7 @@ const roleSegments = computed(() => {
   const total = usersList.value.length
   const defs = [
     { role: 'USER', label: 'Người học', color: '#0D9488', dotClass: 'bg-teal', route: 'admin-users' },
-    { role: 'PROVIDER', label: 'Nhà cung cấp', color: '#D97706', dotClass: 'bg-amber', route: 'admin-providers' },
+    { role: 'PROVIDER', label: 'Nhà phát triển khóa học', color: '#D97706', dotClass: 'bg-amber', route: 'admin-providers' },
     { role: 'EXPERT', label: 'Chuyên gia', color: '#112233', dotClass: 'bg-navy', route: 'admin-reviewers' },
     { role: 'ADMIN', label: 'Quản trị', color: '#94A3B8', dotClass: 'bg-slate-400', route: 'admin-dashboard' },
   ]
@@ -136,7 +136,7 @@ const courseStatusBreakdown = computed(() => {
 
 const coreOperations = [
   {
-    title: 'Duyệt hồ sơ nhà cung cấp',
+    title: 'Duyệt hồ sơ nhà phát triển khóa học',
     description: 'Xét duyệt yêu cầu nâng cấp tài khoản đối tác đào tạo mới.',
     route: 'admin-provider-applications',
     icon: ClipboardList,
@@ -164,7 +164,7 @@ const coreOperations = [
 
 const systemAreas = [
   { title: 'Đội ngũ chuyên gia', subtitle: 'Cấp lại mật khẩu, khóa & quản lý chuyên gia', route: 'admin-reviewers', icon: UserCog },
-  { title: 'Nhà cung cấp đào tạo', subtitle: 'Quản lý đối tác xuất bản nội dung', route: 'admin-providers', icon: GraduationCap },
+  { title: 'Nhà phát triển khóa học đào tạo', subtitle: 'Quản lý đối tác xuất bản nội dung', route: 'admin-providers', icon: GraduationCap },
   { title: 'Theo dõi kiểm duyệt', subtitle: 'Giám sát hàng đợi & phản hồi', route: 'admin-review-monitor', icon: ClipboardCheck },
   { title: 'Hệ thống gợi ý', subtitle: 'Cấu hình & vận hành gợi ý học tập', route: 'admin-recommendations', icon: Sparkles },
 ]

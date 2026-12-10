@@ -12,7 +12,7 @@ const routes = [
         path: '',
         name: 'home',
         component: () => import('@/views/user/UserHome.vue'),
-        meta: { title: 'EduSuggest – Nền tảng gợi ý khóa học & tài liệu học tập', actor: 'user' },
+        meta: { title: 'EduSuggest-UTE – Nền tảng gợi ý khóa học & tài liệu học tập', actor: 'user' },
       },
       {
         path: 'dashboard',
@@ -30,7 +30,7 @@ const routes = [
         path: 'provider/application',
         name: 'provider-application',
         component: () => import('@/views/user/ProviderApplication.vue'),
-        meta: { title: 'Đăng ký trở thành nhà cung cấp', actor: 'user', requiresRole: 'USER' },
+        meta: { title: 'Đăng ký trở thành nhà phát triển khóa học', actor: 'user', requiresRole: 'USER' },
       },
       {
         path: 'courses',
@@ -157,7 +157,7 @@ const routes = [
   ...[
     ['admin', 'ADMIN', 'Không gian quản trị'],
     ['expert', 'EXPERT', 'Không gian chuyên gia'],
-    ['provider', 'PROVIDER', 'Không gian nhà cung cấp'],
+    ['provider', 'PROVIDER', 'Không gian nhà phát triển khóa học'],
     ['user', 'USER', 'Không gian người học'],
   ].map(([role, requiredRole, title]) => ({
     path: `/workspace/${role}`,
@@ -185,7 +185,7 @@ const routes = [
         path: 'provider-applications',
         name: 'admin-provider-applications',
         component: () => import('@/views/admin/AdminProviderApplications.vue'),
-        meta: { title: 'Hồ sơ nhà cung cấp', adminSection: 'Quản lý người dùng', requiresRole: 'ADMIN' },
+        meta: { title: 'Hồ sơ nhà phát triển khóa học', adminSection: 'Quản lý người dùng', requiresRole: 'ADMIN' },
       },
       {
         path: 'specialties',
@@ -193,10 +193,16 @@ const routes = [
         component: () => import('@/views/admin/AdminSpecialtiesView.vue'),
         meta: { title: 'Danh mục chuyên môn', adminSection: 'Nội dung & Kiểm duyệt', requiresRole: 'ADMIN' },
       },
+      {
+        path: 'learning-tools',
+        name: 'admin-learning-tools',
+        component: () => import('@/views/admin/AdminToolsView.vue'),
+        meta: { title: 'Công cụ học tập', adminSection: 'Nội dung & Kiểm duyệt', requiresRole: 'ADMIN' },
+      },
       ...[
         ['users', 'admin-users', 'Tài khoản', 'users'],
         ['reviewers', 'admin-reviewers', 'Chuyên gia', 'reviewers'],
-        ['providers', 'admin-providers', 'Người cung cấp', 'providers'],
+        ['providers', 'admin-providers', 'Nhà phát triển khóa học', 'providers'],
         ['categories', 'admin-categories', 'Danh mục', 'categories'],
         ['courses', 'admin-courses', 'Khóa học', 'courses'],
         ['materials', 'admin-materials', 'Tài liệu', 'materials'],
@@ -394,6 +400,12 @@ const routes = [
         meta: { title: 'Lịch sử kiểm duyệt', requiresRole: 'EXPERT' },
       },
       {
+        path: 'commissions',
+        name: 'reviewer-commissions',
+        component: () => import('@/views/reviewer/ReviewerCommissionsView.vue'),
+        meta: { title: 'Thu nhập kiểm duyệt', requiresRole: 'EXPERT' },
+      },
+      {
         path: 'profile',
         name: 'reviewer-profile',
         component: () => import('@/views/reviewer/ReviewerProfile.vue'),
@@ -458,6 +470,12 @@ const routes = [
         name: 'provider-course-create',
         component: () => import('@/views/provider/ProviderCourseEditor.vue'),
         meta: { title: 'Tạo khóa học', providerSection: 'Quản lý khóa học', demoOnly: true },
+      },
+      {
+        path: 'courses/import-excel',
+        name: 'provider-course-import',
+        component: () => import('@/views/provider/ProviderCourseImportView.vue'),
+        meta: { title: 'Nhập khóa học từ Excel', providerSection: 'Quản lý khóa học', requiresRole: 'PROVIDER' },
       },
       {
         path: 'courses/:id/edit',
@@ -542,8 +560,8 @@ const router = createRouter({
 })
 
 router.beforeEach(async (to) => {
-  const pageTitle = to.meta.title || 'EduSuggest – Gợi ý học tập thông minh'
-  document.title = to.name === 'home' ? pageTitle : `${pageTitle} | EduSuggest`
+  const pageTitle = to.meta.title || 'EduSuggest-UTE – Gợi ý học tập thông minh'
+  document.title = to.name === 'home' ? pageTitle : `${pageTitle} | EduSuggest-UTE`
 
   if (to.meta.publicOnly && authState.accessToken && to.query.authError !== 'unavailable') {
     try {

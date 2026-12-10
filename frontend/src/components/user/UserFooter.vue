@@ -12,11 +12,11 @@ const dashboardRouteName = computed(() => getRoleLandingRouteName())
   <footer class="mt-auto border-t border-border bg-subtle/60">
     <div class="mx-auto grid max-w-7xl gap-5 px-4 py-5 sm:px-6 md:grid-cols-2 lg:grid-cols-4 lg:px-8">
       <div class="md:col-span-2">
-        <RouterLink :to="{ name: 'home' }" class="inline-flex items-center gap-2" aria-label="EduSuggest trang chủ">
+        <RouterLink :to="{ name: 'home' }" class="inline-flex items-center gap-2" aria-label="EduSuggest-UTE trang chủ">
           <span class="flex size-7 items-center justify-center rounded-md bg-navy text-white">
             <GraduationCap :size="15" aria-hidden="true" />
           </span>
-          <span class="text-base font-bold text-navy">Edu<span class="text-teal">Suggest</span></span>
+          <span class="text-base font-bold text-navy">Edu<span class="text-teal">Suggest-UTE</span></span>
         </RouterLink>
         <p class="mt-1.5 max-w-md text-xs leading-5 text-muted">
           Nền tảng khám phá gợi ý khóa học và tài liệu học tập.
@@ -49,7 +49,7 @@ const dashboardRouteName = computed(() => getRoleLandingRouteName())
     </div>
 
     <div class="border-t border-border/70 px-4 py-2.5 text-center text-[11px] text-muted">
-      © {{ new Date().getFullYear() }} EduSuggest · Nền tảng gợi ý khóa học và tài liệu học tập
+      © {{ new Date().getFullYear() }} EduSuggest-UTE · Nền tảng gợi ý khóa học và tài liệu học tập
     </div>
   </footer>
 </template>

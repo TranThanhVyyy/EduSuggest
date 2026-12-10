@@ -100,7 +100,7 @@ const chartBars = [
   <div v-if="activeView === 'student'" class="min-h-screen bg-background text-navy">
     <header class="border-b border-slate-200 bg-white">
       <div class="mx-auto flex max-w-7xl items-center justify-between gap-6 px-4 py-4 sm:px-6 lg:px-8">
-        <a href="#" class="flex shrink-0 items-center gap-2.5" aria-label="EduSuggest trang chủ">
+        <a href="#" class="flex shrink-0 items-center gap-2.5" aria-label="EduSuggest-UTE trang chủ">
           <span class="flex size-10 items-center justify-center rounded-xl bg-primary text-white">
             <GraduationCap :size="22" aria-hidden="true" />
           </span>
@@ -285,7 +285,7 @@ const chartBars = [
               <Sparkles :size="21" aria-hidden="true" />
             </span>
             <div>
-              <p class="text-sm font-semibold text-accent">EduSuggest AI</p>
+              <p class="text-sm font-semibold text-accent">EduSuggest-UTE AI</p>
               <h2 id="recommendation-title" class="mt-1 text-lg font-bold text-navy">Gợi ý tiếp theo cho bạn</h2>
               <p class="mt-1 text-sm text-muted">Dựa trên lĩnh vực Công nghệ và mục tiêu phát triển kỹ năng.</p>
             </div>
@@ -299,19 +299,19 @@ const chartBars = [
 
     <footer class="border-t border-slate-200 bg-white">
       <div class="mx-auto flex max-w-7xl flex-col gap-2 px-4 py-5 text-sm text-muted sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-        <p><span class="font-bold text-navy">EduSuggest</span> · Học đúng hướng, vững tương lai.</p>
-        <p>© 2026 EduSuggest. Đồng hành cùng hành trình học tập của bạn.</p>
+        <p><span class="font-bold text-navy">EduSuggest-UTE</span> · Học đúng hướng, vững tương lai.</p>
+        <p>© 2026 EduSuggest-UTE. Đồng hành cùng hành trình học tập của bạn.</p>
       </div>
     </footer>
   </div>
 
   <div v-else class="min-h-screen bg-background text-navy lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
     <aside class="hidden min-h-screen flex-col bg-navy px-4 py-6 text-white lg:flex">
-      <a href="#" class="flex items-center gap-2.5 px-2" aria-label="EduSuggest quản trị">
+      <a href="#" class="flex items-center gap-2.5 px-2" aria-label="EduSuggest-UTE quản trị">
         <span class="flex size-10 items-center justify-center rounded-xl bg-primary text-white">
           <GraduationCap :size="22" aria-hidden="true" />
         </span>
-        <span class="text-lg font-bold">EduSuggest</span>
+        <span class="text-lg font-bold">EduSuggest-UTE</span>
       </a>
       <p class="mb-3 mt-10 px-3 text-xs font-semibold uppercase tracking-wider text-white/50">Quản lý</p>
       <nav class="space-y-1" aria-label="Điều hướng quản trị">
@@ -330,7 +330,7 @@ const chartBars = [
       </nav>
       <div class="mt-auto rounded-xl border border-white/10 bg-white/5 p-4">
         <p class="text-sm font-semibold">Cần hỗ trợ?</p>
-        <p class="mt-1 text-xs leading-5 text-white/60">Xem hướng dẫn quản lý EduSuggest.</p>
+        <p class="mt-1 text-xs leading-5 text-white/60">Xem hướng dẫn quản lý EduSuggest-UTE.</p>
         <button type="button" class="mt-3 text-xs font-semibold text-white underline underline-offset-4">Trung tâm trợ giúp</button>
       </div>
     </aside>
@@ -338,7 +338,7 @@ const chartBars = [
     <div class="min-w-0">
       <header class="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-4 sm:px-7">
         <div>
-          <p class="text-sm text-muted">EduSuggest / Quản trị</p>
+          <p class="text-sm text-muted">EduSuggest-UTE / Quản trị</p>
           <h1 class="mt-1 text-xl font-bold tracking-tight text-navy">Tổng quan</h1>
         </div>
         <div class="flex items-center gap-2 sm:gap-4">

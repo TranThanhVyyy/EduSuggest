@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   ArrowDown,
   ArrowLeft,
@@ -20,7 +20,9 @@ import {
 } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import AdminModal from '@/components/admin/AdminModal.vue'
+import CourseSimilarityPanel from '@/components/shared/CourseSimilarityPanel.vue'
 import ToastMessage from '@/components/reviewer/ToastMessage.vue'
+import { checkProviderCourseSimilarity } from '@/service/learningToolApiService'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiStatusBadge from '@/components/ui/UiStatusBadge.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
@@ -78,6 +80,71 @@ const activeMaterialLessonId = ref('')
 const savingMaterial = ref(false)
 const selectedMaterialFile = ref(null)
 const openingMaterialId = ref('')
+const similarityLoading = ref(false)
+const similarityResult = ref(null)
+const similarityError = ref('')
+let similarityTimer = null
+let similarityAbort = null
+let similaritySeq = 0
+
+async function runSimilarityCheck() {
+  const title = (form.title || '').trim()
+  const desc = (form.description || '').trim()
+  if (title.length < 6 && desc.length < 20) {
+    similarityResult.value = null
+    similarityError.value = ''
+    return
+  }
+  if (similarityAbort) {
+    similarityAbort.abort()
+  }
+  similarityAbort = new AbortController()
+  const seq = ++similaritySeq
+  similarityLoading.value = true
+  similarityError.value = ''
+  try {
+    const cid = courseId.value ? Number(courseId.value) : null
+    const res = await checkProviderCourseSimilarity(
+      {
+        maKhoaHoc: Number.isFinite(cid) && cid > 0 ? cid : null,
+        tieuDe: title,
+        moTa: desc,
+        baiHocs: (lessonDrafts.value || []).map((l) => ({
+          tieuDe: l.title || l.tieuDe || '',
+          noiDung: l.content || l.noiDung || '',
+        })),
+      },
+      { signal: similarityAbort.signal },
+    )
+    if (seq === similaritySeq) {
+      similarityResult.value = res
+    }
+  } catch (err) {
+    if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError') return
+    if (seq === similaritySeq) {
+      similarityError.value = err?.response?.data?.detail || 'Không thể kiểm tra độ tương đồng lúc này.'
+    }
+  } finally {
+    if (seq === similaritySeq) {
+      similarityLoading.value = false
+    }
+  }
+}
+
+function scheduleSimilarityCheck() {
+  if (similarityTimer) clearTimeout(similarityTimer)
+  similarityTimer = setTimeout(runSimilarityCheck, 650)
+}
+
+watch(
+  () => [form.title, form.description, (lessonDrafts.value || []).map((l) => `${l.title || ''}|${(l.content || '').slice(0, 120)}`).join('||')],
+  scheduleSimilarityCheck,
+)
+
+onBeforeUnmount(() => {
+  if (similarityTimer) clearTimeout(similarityTimer)
+  if (similarityAbort) similarityAbort.abort()
+})
 const materialForm = reactive({
   title: '',
   documentType: 'PDF',
@@ -100,12 +167,11 @@ function syncLessonsFromCourse(course) {
 
 const isEditable = computed(() => !originalCourse.value || [
   PROVIDER_STATUS.draft,
-  PROVIDER_STATUS.rejected,
   PROVIDER_STATUS.changesRequested,
 ].includes(originalCourse.value.status))
 
 const isResubmission = computed(() => originalCourse.value
-  && [PROVIDER_STATUS.rejected, PROVIDER_STATUS.changesRequested].includes(originalCourse.value.status))
+  && originalCourse.value.status === PROVIDER_STATUS.changesRequested)
 
 const savedLessonsCount = computed(() => originalCourse.value?.lessons?.length || 0)
 
@@ -146,7 +212,7 @@ onMounted(async () => {
       courseLoadError.value = 'Chưa có danh mục khả dụng. Quản trị viên cần tạo danh mục trước khi xuất bản khóa học.'
     }
   } catch (error) {
-    courseLoadError.value = providerErrorMessage(error, 'Không thể tải danh mục hoặc khóa học từ Backend.')
+    courseLoadError.value = providerErrorMessage(error, 'Không thể tải danh mục hoặc thông tin khóa học từ hệ thống.')
   }
 })
 
@@ -545,7 +611,12 @@ async function submitForReview() {
         <h2 class="ui-section-title">Khóa học hiện không thể chỉnh sửa</h2>
       </div>
       <p class="text-sm text-muted">
-        Khóa học đang ở trạng thái <strong>{{ PROVIDER_STATUS_LABELS[originalCourse.status] }}</strong>. Khóa học đã gửi kiểm duyệt hoặc đã duyệt công khai cần tuân thủ quy trình xét duyệt của Chuyên gia.
+        <template v-if="originalCourse.status === PROVIDER_STATUS.rejected">
+          Khóa học đã bị từ chối và hồ sơ kiểm duyệt đã kết thúc. Bạn chỉ có thể xem lại nội dung và lý do từ chối.
+        </template>
+        <template v-else>
+          Khóa học đang ở trạng thái <strong>{{ PROVIDER_STATUS_LABELS[originalCourse.status] }}</strong> nên hiện không thể chỉnh sửa.
+        </template>
       </p>
       <RouterLink :to="{ name: 'provider-course-detail', params: { id: courseId } }" class="ui-button ui-button--primary ui-button--sm inline-flex items-center gap-1.5">
         <span>Xem chi tiết khóa học</span>
@@ -554,22 +625,25 @@ async function submitForReview() {
 
     <!-- Main 3-Step Course Editor Flow -->
     <div v-else class="space-y-6">
-      <!-- Top Bar -->
-      <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-border pb-5">
-        <div>
-          <span class="ui-tag-label">
-            <GraduationCap :size="15" aria-hidden="true" />
-            <span>{{ originalCourse ? 'Cập nhật khóa học' : 'Tạo mới khóa học' }}</span>
-          </span>
-          <h1 class="ui-page-title mt-1.5">
-            {{ form.title || 'Khóa học mới chưa đặt tên' }}
-          </h1>
-          <p class="mt-1 text-xs sm:text-sm text-muted">
-            Thiết lập thông tin chung, thêm danh sách bài học và gửi Chuyên gia kiểm duyệt.
+      <!-- Top Studio Bar (no uppercase kicker) -->
+      <header class="flex flex-col gap-4 border-b border-border/80 pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div class="min-w-0 space-y-1">
+          <div class="flex flex-wrap items-center gap-2.5">
+            <h1 class="truncate font-display text-2xl font-bold tracking-tight text-navy sm:text-[28px]">
+              {{ form.title || 'Khóa học mới chưa đặt tên' }}
+            </h1>
+            <UiStatusBadge
+              v-if="originalCourse?.status"
+              :tone="originalCourse.status === PROVIDER_STATUS.approved ? 'success' : originalCourse.status === PROVIDER_STATUS.pending ? 'warning' : 'neutral'"
+              :label="PROVIDER_STATUS_LABELS[originalCourse.status] || 'Chưa xác định'"
+            />
+          </div>
+          <p class="text-xs sm:text-sm text-slate-600">
+            {{ originalCourse ? 'Biên soạn thông tin, đề cương bài học và học liệu trước khi gửi thẩm định.' : 'Khởi tạo khóa học mới với cấu trúc bài giảng và xem trước trực tiếp.' }}
           </p>
         </div>
 
-        <div class="flex items-center gap-2.5">
+        <div class="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             class="ui-button ui-button--outline ui-button--sm inline-flex items-center gap-1.5"
@@ -592,7 +666,14 @@ async function submitForReview() {
         @dismiss="errorMessage = ''"
       />
 
-      <!-- 3-Step Stepper Navigation -->
+      <CourseSimilarityPanel
+        v-if="similarityLoading || similarityResult || similarityError"
+        :loading="similarityLoading"
+        :result="similarityResult"
+        :error="similarityError"
+      />
+
+      <!-- 3-Step Studio Navigation -->
       <div class="rounded-xl border border-border bg-subtle p-1.5">
         <ol class="grid grid-cols-1 gap-1.5 sm:grid-cols-3" aria-label="Các bước tạo khóa học">
           <li v-for="(label, index) in steps" :key="label">
@@ -609,7 +690,7 @@ async function submitForReview() {
             >
               <span
                 :class="[
-                  'flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
+                  'flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold tabular-nums',
                   step === index ? 'bg-teal text-white' : 'bg-border text-slate-600',
                 ]"
               >
@@ -621,6 +702,9 @@ async function submitForReview() {
         </ol>
       </div>
 
+      <!-- 2-Zone Studio Grid on Steps 0 & 1 (Live Preview + Readiness Rail on Desktop) -->
+      <div :class="step < 2 ? 'grid grid-cols-1 items-start gap-6 lg:grid-cols-12' : ''">
+        <div :class="step < 2 ? 'lg:col-span-8' : ''">
       <!-- STEP 0: THÔNG TIN KHÓA HỌC -->
       <section v-if="step === 0" class="bento-card bg-surface p-6 sm:p-8 space-y-6">
         <div class="border-b border-border pb-3">
@@ -1300,6 +1384,72 @@ async function submitForReview() {
           </button>
         </div>
       </section>
+        </div>
+
+        <!-- Sticky Studio Inspector Rail (Steps 0 & 1) -->
+        <aside v-if="step < 2" class="space-y-5 lg:sticky lg:top-6 lg:col-span-4">
+          <!-- Live 16:9 Course Card Preview -->
+          <section class="overflow-hidden rounded-2xl border border-border bg-surface">
+            <div class="border-b border-border/70 px-4 py-3 flex items-center justify-between">
+              <span class="text-xs font-bold text-navy">Xem trước thẻ khóa học</span>
+              <span class="text-[11px] text-slate-500">Cập nhật trực tiếp</span>
+            </div>
+            <div class="aspect-video w-full bg-canvas flex items-center justify-center overflow-hidden">
+              <img
+                v-if="form.coverImageUrl"
+                :src="form.coverImageUrl"
+                :alt="form.title || 'Ảnh bìa khóa học'"
+                class="size-full object-cover"
+              />
+              <div v-else class="flex flex-col items-center gap-1.5 text-slate-400">
+                <ImagePlus :size="24" aria-hidden="true" />
+                <span class="text-xs">Chưa có ảnh bìa 16:9</span>
+              </div>
+            </div>
+            <div class="p-4 space-y-2">
+              <span class="inline-block rounded-full bg-subtle px-2.5 py-0.5 text-[11px] font-semibold text-teal-dark">
+                {{ selectedCategoryName }}
+              </span>
+              <h3 class="line-clamp-2 text-sm font-bold text-navy">
+                {{ form.title || 'Tiêu đề khóa học sẽ hiển thị tại đây' }}
+              </h3>
+              <div class="flex items-center justify-between pt-1 text-xs text-slate-500 tabular-nums">
+                <span>{{ form.level || 'Mọi trình độ' }} · {{ lessonDrafts.length || savedLessonsCount }} bài</span>
+                <span class="font-bold text-navy">
+                  {{ form.price ? `${Number(form.price).toLocaleString('vi-VN')} ₫` : 'Miễn phí' }}
+                </span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Real-Time Course Readiness Checklist -->
+          <section class="rounded-2xl border border-border bg-surface p-5 space-y-3">
+            <h2 class="text-xs font-bold text-navy">Mức độ sẵn sàng gửi duyệt</h2>
+            <ul class="space-y-2 text-xs">
+              <li class="flex items-center gap-2" :class="form.title.trim() ? 'text-navy' : 'text-slate-400'">
+                <CheckCircle2 :size="14" :class="form.title.trim() ? 'text-teal' : 'text-slate-300'" aria-hidden="true" />
+                <span>Tiêu đề khóa học rõ ràng</span>
+              </li>
+              <li class="flex items-center gap-2" :class="form.categoryId ? 'text-navy' : 'text-slate-400'">
+                <CheckCircle2 :size="14" :class="form.categoryId ? 'text-teal' : 'text-slate-300'" aria-hidden="true" />
+                <span>Đã chọn danh mục chuyên môn</span>
+              </li>
+              <li class="flex items-center gap-2" :class="form.coverImageUrl ? 'text-navy' : 'text-slate-400'">
+                <CheckCircle2 :size="14" :class="form.coverImageUrl ? 'text-teal' : 'text-slate-300'" aria-hidden="true" />
+                <span>Ảnh bìa 16:9 đã tải lên</span>
+              </li>
+              <li class="flex items-center gap-2" :class="form.description.trim() ? 'text-navy' : 'text-slate-400'">
+                <CheckCircle2 :size="14" :class="form.description.trim() ? 'text-teal' : 'text-slate-300'" aria-hidden="true" />
+                <span>Mô tả mục tiêu & nội dung khóa</span>
+              </li>
+              <li class="flex items-center gap-2" :class="savedLessonsCount > 0 ? 'text-navy' : 'text-slate-400'">
+                <CheckCircle2 :size="14" :class="savedLessonsCount > 0 ? 'text-teal' : 'text-slate-300'" aria-hidden="true" />
+                <span>Tối thiểu 1 bài học đã lưu ({{ savedLessonsCount }})</span>
+              </li>
+            </ul>
+          </section>
+        </aside>
+      </div>
 
       <!-- Confirmation Modal -->
       <AdminModal

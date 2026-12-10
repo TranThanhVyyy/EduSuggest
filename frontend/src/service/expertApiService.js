@@ -1,4 +1,4 @@
-import api from '@/service/api'
+import api, { resolveMediaUrl } from '@/service/api'
 
 const statusMap = {
   PENDING: 'ChoKiemDuyet',
@@ -13,8 +13,8 @@ function mapCourse(course) {
     title: course.tieuDe || 'Khóa học chưa có tiêu đề',
     description: course.moTa || '',
     category: course.maDanhMuc ? `Danh mục #${course.maDanhMuc}` : '',
-    provider: course.maNhaCungCap ? `Nhà cung cấp #${course.maNhaCungCap}` : '',
-    creator: course.maNhaCungCap ? `Nhà cung cấp #${course.maNhaCungCap}` : '',
+    provider: course.maNhaCungCap ? `Nhà phát triển khóa học #${course.maNhaCungCap}` : '',
+    creator: course.maNhaCungCap ? `Nhà phát triển khóa học #${course.maNhaCungCap}` : '',
     creatorEmail: '',
     price: course.gia == null ? null : Number(course.gia),
     duration: course.thoiLuong,
@@ -62,8 +62,8 @@ export function mapExpertMaterial(material) {
     title: material.tieuDe || 'Tài liệu chưa có tiêu đề',
     description: material.moTa || '',
     category: material.maDanhMuc ? `Danh mục #${material.maDanhMuc}` : '',
-    provider: material.maNhaCungCap ? `Nhà cung cấp #${material.maNhaCungCap}` : '',
-    creator: material.maNhaCungCap ? `Nhà cung cấp #${material.maNhaCungCap}` : '',
+    provider: material.maNhaCungCap ? `Nhà phát triển khóa học #${material.maNhaCungCap}` : '',
+    creator: material.maNhaCungCap ? `Nhà phát triển khóa học #${material.maNhaCungCap}` : '',
     creatorEmail: '',
     courseId: material.maKhoaHoc != null ? String(material.maKhoaHoc) : null,
     lessonId: material.maBaiHoc != null ? String(material.maBaiHoc) : null,
@@ -125,4 +125,24 @@ export async function getExpertReviewHistory() {
       note: review.ghiChu || review.noiDungDanhGia || '',
     }
   })
+}
+
+export async function fetchExpertVideoStreamTicket(courseId, lessonId) {
+  const { data } = await api.post(
+    `/expert/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/video-stream-ticket`,
+  )
+  return {
+    streamUrl: resolveMediaUrl(data.streamUrl),
+    expiresAt: data.expiresAt,
+    durationSeconds: data.thoiLuongVideoGiay ?? null,
+    attribution: data.nguonVideo || null,
+    subtitles: (data.phuDes || []).map((s) => ({ ...s, url: resolveMediaUrl(s.url) })),
+  }
+}
+
+export async function fetchExpertLessonQuiz(courseId, lessonId) {
+  const { data } = await api.get(
+    `/expert/courses/${encodeURIComponent(courseId)}/lessons/${encodeURIComponent(lessonId)}/quiz`,
+  )
+  return data
 }

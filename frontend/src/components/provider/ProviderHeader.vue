@@ -17,7 +17,7 @@ const logoutError = ref('')
 
 const pageTitle = computed(() => route.meta.title || 'Tổng quan')
 const notifications = ref([])
-const fullName = computed(() => authState.user?.hoTen || 'Nhà cung cấp')
+const fullName = computed(() => authState.user?.hoTen || 'Nhà phát triển khóa học')
 const initials = computed(() => {
   const words = fullName.value.trim().split(/\s+/).filter(Boolean)
   return words.length > 1
@@ -82,7 +82,7 @@ async function logout() {
             :to="{ name: 'provider-dashboard' }"
             class="shrink-0 font-medium text-slate-500 transition-colors duration-150 hover:text-navy"
           >
-            Nhà cung cấp
+            Nhà phát triển khóa học
           </RouterLink>
           <ChevronRight :size="14" class="shrink-0 text-slate-400" aria-hidden="true" />
           <span class="truncate font-semibold text-navy">{{ pageTitle }}</span>
@@ -152,7 +152,7 @@ async function logout() {
             >
               <div class="border-b border-border/70 px-3 py-2 mb-1">
                 <p class="truncate text-sm font-semibold text-navy">{{ fullName }}</p>
-                <p class="text-xs text-slate-500">Nhà cung cấp khóa học</p>
+                <p class="text-xs text-slate-500">Nhà phát triển khóa học</p>
               </div>
               <RouterLink
                 :to="{ name: 'provider-profile' }"

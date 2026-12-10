@@ -26,7 +26,7 @@ const cleanCategory = computed(() => {
 
 const cleanProvider = computed(() => {
   const value = String(props.material?.provider || '').trim()
-  if (!value || /^Nhà cung cấp #\d+$/.test(value)) return ''
+  if (!value || /^Nhà phát triển khóa học #\d+$/.test(value)) return ''
   return value
 })
 
@@ -34,6 +34,22 @@ const effectiveReasonCodes = computed(() => {
   if (!props.showReasons) return []
   if (Array.isArray(props.reasonCodes)) return props.reasonCodes
   return Array.isArray(props.material?.reasonCodes) ? props.material.reasonCodes : []
+})
+
+const materialTypeLabel = computed(() => {
+  const raw = String(props.material?.type || '').trim().toUpperCase()
+  const map = {
+    TEXT: 'Văn bản',
+    ARTICLE: 'Bài viết',
+    DOCUMENT: 'Tài liệu',
+    PDF: 'PDF',
+    DOCX: 'Word',
+    SLIDE: 'Trình chiếu',
+    LINK: 'Liên kết',
+    VIDEO: 'Video',
+    CODE: 'Mã nguồn',
+  }
+  return map[raw] || props.material?.type || ''
 })
 </script>
 
@@ -47,8 +63,8 @@ const effectiveReasonCodes = computed(() => {
 
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span v-if="material.type" class="rounded-md border border-border bg-subtle px-2 py-0.5 font-semibold text-ink">
-            {{ material.type }}
+          <span v-if="materialTypeLabel" class="rounded-md border border-border bg-subtle px-2 py-0.5 font-semibold text-ink">
+            {{ materialTypeLabel }}
           </span>
           <span v-if="cleanCategory" class="max-w-[140px] truncate rounded-md bg-navy px-2 py-0.5 font-medium text-white">
             {{ cleanCategory }}

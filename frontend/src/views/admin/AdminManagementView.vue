@@ -32,7 +32,7 @@ const resource = computed(() => route.meta.adminResource)
 const titles = {
   users: 'Tài khoản người học',
   reviewers: 'Tài khoản chuyên gia',
-  providers: 'Tài khoản nhà cung cấp',
+  providers: 'Tài khoản nhà phát triển khóa học',
   categories: 'Danh mục khóa học',
   courses: 'Danh sách khóa học',
   materials: 'Tài liệu học tập',
@@ -41,7 +41,7 @@ const titles = {
 const subtitles = {
   users: 'Quản lý danh sách tài khoản học viên (USER), cấp vai trò chuyên gia, khóa hoặc xóa tài khoản.',
   reviewers: 'Quản lý tài khoản chuyên gia kiểm duyệt do quản trị viên cấp, hỗ trợ cấp lại mật khẩu, khóa hoặc xóa.',
-  providers: 'Quản lý tài khoản nhà cung cấp đào tạo, hỗ trợ khóa hoặc xóa tài khoản.',
+  providers: 'Quản lý tài khoản nhà phát triển khóa học đào tạo, hỗ trợ khóa hoặc xóa tài khoản.',
   categories: 'Tạo mới, chỉnh sửa và chuẩn hóa nhóm ngành đào tạo trên hệ thống.',
   courses: 'Tra cứu toàn bộ khóa học và trạng thái kiểm duyệt, hiển thị.',
   materials: 'Quản lý tài liệu học tập và trạng thái hiển thị công khai.',
@@ -644,7 +644,7 @@ onBeforeUnmount(() => {
       <UiEmptyState
         title="Chưa có dữ liệu"
         :description="resource === 'providers'
-          ? 'Chưa có tài khoản nhà cung cấp nào được phê duyệt.'
+          ? 'Chưa có tài khoản nhà phát triển khóa học nào được phê duyệt.'
           : resource === 'reviewers'
             ? 'Chưa có tài khoản chuyên gia nào. Bạn có thể cấp quyền Chuyên gia từ mục Tài khoản.'
             : 'Hệ thống chưa ghi nhận bản ghi nào trong mục này.'

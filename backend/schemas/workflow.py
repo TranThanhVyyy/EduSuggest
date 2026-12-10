@@ -229,7 +229,7 @@ class AdminCreateExpertRequest(BaseModel):
         pattern=r"^[A-Za-z0-9._-]{3,50}$",
     )
     hoTen: str = Field(min_length=1, max_length=255)
-    email: EmailStr
+    email: EmailStr | None = None
     soDienThoai: str | None = Field(default=None, max_length=20)
     matKhauTamThoi: str | None = Field(default=None, min_length=8, max_length=128)
 
@@ -245,10 +245,25 @@ class AdminCreateExpertRequest(BaseModel):
     def normalize_name(cls, value: str) -> str:
         return _required_text(value, "hoTen")
 
-    @field_validator("email")
+    @field_validator("email", mode="before")
     @classmethod
-    def normalize_email(cls, value: EmailStr) -> str:
-        return str(value).strip().lower()
+    def normalize_email(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            cleaned = value.strip().lower()
+            return cleaned or None
+        return value
+
+    @field_validator("soDienThoai", mode="before")
+    @classmethod
+    def normalize_phone(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return cleaned or None
+        return value
 
 
 class AdminCreateExpertResponse(BaseModel):
@@ -256,7 +271,7 @@ class AdminCreateExpertResponse(BaseModel):
     maChuyenGia: int
     tenTaiKhoan: str
     hoTen: str
-    email: str
+    email: str | None = None
     matKhauTamThoi: str
     batBuocDoiMatKhau: bool = True
     message: str
@@ -323,11 +338,41 @@ class GrantExpertRoleRequest(BaseModel):
 class ExpertProfileUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    hoTen: str | None = Field(default=None, min_length=1, max_length=255)
+    email: EmailStr | None = None
+    soDienThoai: str | None = Field(default=None, max_length=20)
     chuyenMon: str | None = Field(default=None, max_length=255)
     tieuSu: str | None = None
     soNamKinhNghiem: int | None = Field(default=None, ge=0, le=60)
     primarySpecialtyId: int | None = None
     secondarySpecialtyIds: list[int] | None = None
+
+    @field_validator("hoTen")
+    @classmethod
+    def normalize_ho_ten(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _required_text(value, "hoTen")
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            cleaned = value.strip().lower()
+            return cleaned or None
+        return value
+
+    @field_validator("soDienThoai", mode="before")
+    @classmethod
+    def normalize_phone(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return cleaned or None
+        return value
 
     @model_validator(mode="after")
     def validate_profile_update(self) -> "ExpertProfileUpdateRequest":
@@ -369,6 +414,10 @@ class ProviderProfileResponse(BaseModel):
 class ExpertProfileResponse(BaseModel):
     maChuyenGia: int
     maNguoiDung: int | None
+    tenTaiKhoan: str | None = None
+    hoTen: str | None = None
+    email: str | None = None
+    soDienThoai: str | None = None
     tieuSu: str | None
     chuyenMon: str | None
     soNamKinhNghiem: int | None = None
@@ -421,12 +470,38 @@ class CategoryResponse(BaseModel):
     moTa: str | None
 
 
+_LEVEL_ALIASES = {
+    "cơ bản": "BEGINNER",
+    "beginner": "BEGINNER",
+    "trung cấp": "INTERMEDIATE",
+    "intermediate": "INTERMEDIATE",
+    "nâng cao": "ADVANCED",
+    "advanced": "ADVANCED",
+    "mọi trình độ": "ALL_LEVELS",
+    "all_levels": "ALL_LEVELS",
+    "all levels": "ALL_LEVELS",
+}
+
+
+def _normalize_course_level(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    return _LEVEL_ALIASES.get(cleaned.lower(), cleaned)
+
+
 class CourseCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     maDanhMuc: int
     tieuDe: str = Field(min_length=1, max_length=255)
     moTa: str | None = None
+    mucTieu: str | None = None
+    doiTuong: str | None = None
+    kienThucTienQuyet: str | None = None
+    ketQuaDatDuoc: str | None = None
     hinhAnh: str | None = Field(default=None, max_length=500)
     gia: Decimal | None = Field(default=None, ge=0)
     trinhDo: str | None = Field(default=None, max_length=100)
@@ -437,6 +512,11 @@ class CourseCreateRequest(BaseModel):
     def normalize_title(cls, value: str) -> str:
         return _required_text(value, "tieuDe")
 
+    @field_validator("trinhDo")
+    @classmethod
+    def normalize_level(cls, value: str | None) -> str | None:
+        return _normalize_course_level(value)
+
 
 class CourseUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -444,6 +524,10 @@ class CourseUpdateRequest(BaseModel):
     maDanhMuc: int | None = None
     tieuDe: str | None = Field(default=None, min_length=1, max_length=255)
     moTa: str | None = None
+    mucTieu: str | None = None
+    doiTuong: str | None = None
+    kienThucTienQuyet: str | None = None
+    ketQuaDatDuoc: str | None = None
     hinhAnh: str | None = Field(default=None, max_length=500)
     gia: Decimal | None = Field(default=None, ge=0)
     trinhDo: str | None = Field(default=None, max_length=100)
@@ -455,6 +539,11 @@ class CourseUpdateRequest(BaseModel):
         if value is None:
             return None
         return _required_text(value, "tieuDe")
+
+    @field_validator("trinhDo")
+    @classmethod
+    def normalize_level(cls, value: str | None) -> str | None:
+        return _normalize_course_level(value)
 
     @model_validator(mode="after")
     def require_update_fields(self) -> "CourseUpdateRequest":
@@ -472,6 +561,10 @@ class CourseResponse(BaseModel):
     maNguoiDuyet: int | None
     tieuDe: str | None
     moTa: str | None
+    mucTieu: str | None = None
+    doiTuong: str | None = None
+    kienThucTienQuyet: str | None = None
+    ketQuaDatDuoc: str | None = None
     hinhAnh: str | None = None
     gia: Decimal | None
     trinhDo: str | None
@@ -482,6 +575,17 @@ class CourseResponse(BaseModel):
     ngayDuyet: datetime | None
     ngayTao: datetime | None
     ngayCapNhat: datetime | None
+    soVongKiemDuyetHienTai: int | None = None
+    tenDanhMuc: str | None = None
+    tenNhaCungCap: str | None = None
+    soLuongBaiHoc: int | None = None
+    soNguoiMua: int | None = None
+    chuyenGiaPhanCong: str | None = None
+    trangThaiPhanCong: str | None = None
+    lyDoChuaPhanCong: str | None = None
+    trangThaiHangDoi: str | None = None
+    ngayTaoHangDoi: datetime | None = None
+    thoiDiemChayTiepTheoHangDoi: datetime | None = None
 
 
 class VisibilityUpdateRequest(BaseModel):
@@ -536,6 +640,9 @@ class LessonResponse(BaseModel):
     tieuDe: str | None
     noiDung: str | None
     duongDanVideo: str | None
+    loaiNoiDung: str = "TEXT"
+    thoiLuongVideoGiay: int | None = None
+    yeuCauKiemTra: bool = False
     thoiLuong: int | None
     thuTu: int | None
     ngayTao: datetime | None
@@ -664,6 +771,39 @@ class CourseDetailResponse(CourseResponse):
     baiHocs: list[CourseLessonDetailResponse]
 
 
+class AdminCourseReviewHistoryItem(BaseModel):
+    maDanhGia: int
+    maChuyenGia: int | None = None
+    tenChuyenGia: str | None = None
+    trangThai: str | None = None
+    noiDungDanhGia: str | None = None
+    ghiChu: str | None = None
+    diemKyThuat: Decimal | None = None
+    diemNoiDung: Decimal | None = None
+    ngayTao: datetime | None = None
+
+
+class AdminCourseAssignmentHistoryItem(BaseModel):
+    maPhanCong: int
+    maChuyenGia: int | None = None
+    tenChuyenGia: str | None = None
+    trangThai: str | None = None
+    phuongThucPhanCong: str | None = None
+    soVongKiemDuyet: int | None = None
+    ngayPhanCong: datetime | None = None
+    hanTiepNhan: datetime | None = None
+    hanKiemDuyet: datetime | None = None
+    lyDoTuChoi: str | None = None
+    lyDoHuy: str | None = None
+
+
+class AdminCourseDetailResponse(CourseDetailResponse):
+    soVongKiemDuyetHienTai: int = 0
+    trangThaiHangDoi: str | None = None
+    lichSuDanhGia: list[AdminCourseReviewHistoryItem] = Field(default_factory=list)
+    lichSuPhanCong: list[AdminCourseAssignmentHistoryItem] = Field(default_factory=list)
+
+
 class EnrollmentResponse(BaseModel):
     maDangKy: int
     maKhoaHoc: int
@@ -677,6 +817,48 @@ class EnrollmentResponse(BaseModel):
 
 class LearningLessonResponse(CourseLessonDetailResponse):
     daHoanThanh: bool
+    viTriXemCuoiGiay: int | None = None
+    viTriXaNhatGiay: int | None = None
+    phanTramVideo: float | None = None
+    trangThaiHoc: str = "NOT_STARTED"
+    thoiDiemHoanThanh: datetime | None = None
+    ngayCapNhat: datetime | None = None
+    coVideoNoiBo: bool = False
+    nguonVideo: dict | None = None
+
+
+class VideoStreamTicketResponse(BaseModel):
+    maBaiHoc: int
+    streamUrl: str
+    expiresAt: int
+    thoiLuongVideoGiay: int | None = None
+    nguonVideo: dict | None = None
+    phuDes: list[dict] = Field(default_factory=list)
+
+
+class LessonProgressUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    viTriXemCuoiGiay: int = Field(ge=0, le=86400 * 7)
+    thoiLuongVideoGiay: int | None = Field(default=None, gt=0, le=86400 * 7)
+    clientTimestampMs: int | None = Field(default=None, ge=0)
+    daKetThucVideo: bool = False
+
+
+class LessonProgressUpdateResponse(BaseModel):
+    maKhoaHoc: int
+    maBaiHoc: int
+    thoiLuongVideoGiay: int | None = None
+    viTriXemCuoiGiay: int | None = None
+    viTriXaNhatGiay: int | None = None
+    phanTramVideo: float | None = None
+    daHoanThanh: bool = False
+    trangThaiHoc: str = "IN_PROGRESS"
+    thoiDiemHoanThanh: datetime | None = None
+    ngayCapNhat: datetime | None = None
+    tongBaiHoc: int
+    baiHocHoanThanh: int
+    tienDoKhoaHoc: Decimal
 
 
 class LearningCourseResponse(BaseModel):

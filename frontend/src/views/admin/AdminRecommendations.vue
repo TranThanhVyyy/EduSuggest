@@ -1,7 +1,7 @@
 <template>
   <main class="max-w-3xl space-y-5">
     <header class="border-b border-border pb-5">
-      <p class="ui-eyebrow">Điều hành EduSuggest</p>
+      <p class="ui-eyebrow">Điều hành EduSuggest-UTE</p>
       <h1 class="ui-page-title mt-2">Gợi ý học tập</h1>
     </header>
     <section class="border-l-2 border-accent py-1 pl-4" role="status">

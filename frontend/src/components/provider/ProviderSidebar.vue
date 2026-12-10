@@ -86,13 +86,13 @@ function isActive(item) {
       <RouterLink
         :to="{ name: 'provider-dashboard' }"
         class="flex min-w-0 items-center gap-2.5 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
-        aria-label="EduSuggest"
+        aria-label="EduSuggest-UTE"
       >
         <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-navy text-white">
           <GraduationCap :size="17" aria-hidden="true" />
         </span>
         <span v-if="!collapsed" class="truncate text-[15px] font-bold tracking-tight text-navy">
-          EduSuggest
+          EduSuggest-UTE
         </span>
       </RouterLink>
 
@@ -108,7 +108,7 @@ function isActive(item) {
     </div>
 
     <!-- Navigation Groups -->
-    <nav class="mt-4 flex-1 space-y-6 overflow-y-auto px-3 pb-4" aria-label="Điều hướng Nhà cung cấp">
+    <nav class="mt-4 flex-1 space-y-6 overflow-y-auto px-3 pb-4" aria-label="Điều hướng Nhà phát triển khóa học">
       <section v-for="group in navGroups" :key="group.label">
         <p
           v-if="!collapsed"
@@ -183,7 +183,7 @@ function isActive(item) {
             <span class="flex size-8 items-center justify-center rounded-lg bg-navy text-white">
               <GraduationCap :size="17" aria-hidden="true" />
             </span>
-            <span class="text-[15px] font-bold tracking-tight text-navy">EduSuggest</span>
+            <span class="text-[15px] font-bold tracking-tight text-navy">EduSuggest-UTE</span>
           </RouterLink>
           <button
             type="button"

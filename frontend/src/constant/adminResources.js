@@ -127,7 +127,7 @@ export const ADMIN_RESOURCE_CONFIGS = {
     searchFields: ['id', 'title', 'category', 'providerName', 'reviewerName'],
     columns: [
       { key: 'id', label: 'Mã khóa học' }, { key: 'title', label: 'Tên khóa học' },
-      { key: 'category', label: 'Danh mục' }, { key: 'providerName', label: 'Người cung cấp' },
+      { key: 'category', label: 'Danh mục' }, { key: 'providerName', label: 'Nhà phát triển khóa học' },
       { key: 'reviewerName', label: 'Reviewer' }, { key: 'approvedAt', label: 'Ngày duyệt' },
       { key: 'lessonCount', label: 'Bài học' }, { key: 'enrollments', label: 'Lượt đăng ký' },
       { key: 'visibility', label: 'Hiển thị' },
@@ -148,7 +148,7 @@ export const ADMIN_RESOURCE_CONFIGS = {
     columns: [
       { key: 'id', label: 'Mã tài liệu' }, { key: 'title', label: 'Tên tài liệu' },
       { key: 'documentType', label: 'Loại' }, { key: 'mimeType', label: 'Định dạng' },
-      { key: 'providerName', label: 'Người cung cấp' }, { key: 'courseTitle', label: 'Khóa học liên quan' },
+      { key: 'providerName', label: 'Nhà phát triển khóa học' }, { key: 'courseTitle', label: 'Khóa học liên quan' },
       { key: 'reviewerName', label: 'Reviewer' }, { key: 'visibility', label: 'Hiển thị' },
     ],
     filters: [

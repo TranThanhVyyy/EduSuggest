@@ -155,7 +155,7 @@ function formatDate(value) {
             <span v-if="counts[PROVIDER_STATUS.pending]"> · {{ counts[PROVIDER_STATUS.pending] }} chờ duyệt</span>.
           </template>
           <template v-else>
-            Sẵn sàng biên soạn và xuất bản khóa học đầu tiên của bạn trên EduSuggest.
+            Sẵn sàng biên soạn và xuất bản khóa học đầu tiên của bạn trên EduSuggest-UTE.
           </template>
         </p>
       </div>
@@ -364,7 +364,7 @@ function formatDate(value) {
             Bắt đầu xuất bản
           </p>
           <h2 class="font-display text-xl font-bold text-navy">
-            Quy trình đưa khóa học lên EduSuggest
+            Quy trình đưa khóa học lên EduSuggest-UTE
           </h2>
           <p class="text-sm text-slate-600">
             Hoàn thiện 3 bước dưới đây để khóa học của bạn sẵn sàng thẩm định và tiếp cận người học.

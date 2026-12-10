@@ -281,7 +281,7 @@ function formatBytes(bytes) {
         </label>
         <label class="text-xs font-semibold text-muted md:col-span-2">Hoặc URL tệp ngoài
           <input v-model="materialForm.fileUrl" type="url" :disabled="Boolean(selectedMaterialFile)" class="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-normal text-navy outline-none focus:border-primary disabled:bg-background" placeholder="https://example.org/material.pdf">
-          <span class="mt-1 block font-normal">URL ngoài không thể được EduSuggest thu hồi.</span>
+          <span class="mt-1 block font-normal">URL ngoài không thể được EduSuggest-UTE thu hồi.</span>
         </label>
       </div>
       <div class="mt-4 flex justify-end gap-2">
@@ -289,7 +289,7 @@ function formatBytes(bytes) {
         <button type="button" class="rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-white hover:opacity-90" @click="saveMaterial">Lưu tài liệu</button>
       </div>
     </section>
-    <p v-if="assetType === 'material'" class="text-xs leading-5 text-muted">Tệp riêng tư được mở qua API có xác thực. URL ngoài tiếp tục hoạt động theo máy chủ lưu trữ và không thể thu hồi từ EduSuggest.</p>
+    <p v-if="assetType === 'material'" class="text-xs leading-5 text-muted">Tệp riêng tư được mở qua API có xác thực. URL ngoài tiếp tục hoạt động theo máy chủ lưu trữ và không thể thu hồi từ EduSuggest-UTE.</p>
     <ToastMessage :message="toastMessage" @close="toastMessage = ''" />
   </div>
 </template>

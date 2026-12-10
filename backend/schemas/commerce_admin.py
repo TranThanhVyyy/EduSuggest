@@ -192,12 +192,20 @@ class AdminRevenueDashboardResponse(BaseModel):
 
 class ProviderSalesSummaryResponse(BaseModel):
     maNhaCungCap: int
+    moiTruongThanhToan: str = "SANDBOX"
     doanhThuGhiNhan: Decimal
     hoanTienSuCo: Decimal
     doanhThuThuan: Decimal
     tongLuotBan: int
     soKhoaHocCoDoanhThu: int
     donViTienTe: str = "VND"
+    thuNhapNhaPhatTrienThuan: Decimal = Decimal("0")
+    hoaHongChuyenGiaThuan: Decimal = Decimal("0")
+    phiNenTangThuan: Decimal = Decimal("0")
+    dieuChinhHoanTienPhanChia: Decimal = Decimal("0")
+    doanhThuTruocM4: Decimal = Decimal("0")
+    soMucTruocM4: int = 0
+    soMucSauM4: int = 0
     chuoiDoanhThuTheoNgay: list[RevenuePointResponse]
     hieuQuaTheoKhoaHoc: list[TopCourseRevenueResponse]
     ghiChuPayout: str
@@ -212,5 +220,16 @@ class ProviderSaleItemResponse(BaseModel):
     giaTaiThoiDiemMua: Decimal
     donViTienTe: str = "VND"
     trangThaiDonHang: str
+    moiTruongThanhToan: str = "SANDBOX"
+    coPhanChiaM4: bool = False
+    phienBanChinhSach: int | None = None
+    thuNhapNhaPhatTrien: Decimal | None = None
+    hoaHongChuyenGia: Decimal | None = None
+    phiNenTang: Decimal | None = None
+    dieuChinhHoanTien: Decimal = Decimal("0")
+    tyLeNhaPhatTrien: Decimal | None = None
+    tyLeChuyenGia: Decimal | None = None
+    tyLeNenTang: Decimal | None = None
+    lyDoKhongCoChuyenGia: str | None = None
     ngayThanhToan: datetime | None = None
     ngayTao: datetime

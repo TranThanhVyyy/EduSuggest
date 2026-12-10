@@ -34,6 +34,7 @@ import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import { authState } from '@/service/authState'
 import { getRoleLandingRouteName, getRoleName } from '@/service/authService'
 import {
+  fetchPublicCatalogSummary,
   fetchPublicMaterials,
   fetchUserCategories,
   fetchUserCourses,
@@ -135,16 +136,18 @@ async function loadPublicContent() {
   coursesRequiresAuth.value = false
   materialsRequiresAuth.value = false
 
-  const [catRes, courseRes, matRes] = await Promise.allSettled([
+  const [catRes, courseRes, matRes, summaryRes] = await Promise.allSettled([
     fetchUserCategories(),
     fetchUserCourses(),
     fetchPublicMaterials({ page: 1, pageSize: 4 }),
+    fetchPublicCatalogSummary(),
   ])
+  const summary = summaryRes.status === 'fulfilled' ? summaryRes.value : null
 
   const catNames = new Map()
   if (catRes.status === 'fulfilled') {
     categories.value = catRes.value
-    totalCategories.value = catRes.value.length
+    totalCategories.value = summary ? summary.totalCategories : catRes.value.length
     for (const c of catRes.value) catNames.set(String(c.id), c.name)
   } else {
     const status = catRes.reason?.response?.status
@@ -160,7 +163,7 @@ async function loadPublicContent() {
       category: catNames.get(String(c.categoryId)) || c.category,
     }))
     allCourses.value = mapped
-    totalCourses.value = mapped.length
+    totalCourses.value = summary ? summary.visibleCourses : mapped.length
     courses.value = mapped.slice(0, 6)
   } else {
     const status = courseRes.reason?.response?.status
@@ -177,7 +180,7 @@ async function loadPublicContent() {
 
   if (matRes.status === 'fulfilled') {
     const items = matRes.value?.items || []
-    totalMaterials.value = Number(matRes.value?.total ?? items.length)
+    totalMaterials.value = summary ? summary.visibleMaterials : Number(matRes.value?.total ?? items.length)
     materials.value = items.slice(0, 4).map((m) => ({
       ...m,
       categoryName: m.categoryName || catNames.get(String(m.categoryId)) || '',
@@ -274,7 +277,7 @@ onBeforeUnmount(() => {
             </h1>
 
             <p class="max-w-xl text-sm sm:text-base leading-relaxed text-slate-600">
-              EduSuggest giúp bạn khám phá khóa học có kiểm duyệt chuyên gia và thư viện tài liệu học tập mở, kết hợp gợi ý cá nhân hóa theo mục tiêu học tập.
+              EduSuggest-UTE giúp bạn khám phá khóa học có kiểm duyệt chuyên gia và thư viện tài liệu học tập mở, kết hợp gợi ý cá nhân hóa theo mục tiêu học tập.
             </p>
           </div>
 
@@ -341,7 +344,7 @@ onBeforeUnmount(() => {
 
         <!-- Right Column: Live Editorial Bento Showcase (100% Real API Data) -->
         <aside
-          aria-label="Tổng quan thư viện tri thức EduSuggest"
+          aria-label="Tổng quan thư viện tri thức EduSuggest-UTE"
           class="es-hero-enter-delay min-w-0 grid gap-3.5 lg:col-span-5"
         >
           <!-- Top Bento Tile: Deep Navy Live Library Metrics -->
@@ -720,7 +723,7 @@ onBeforeUnmount(() => {
       />
     </section>
 
-    <!-- F. WHY EDUSUGGEST – 3-Pillar Editorial Bento Grid -->
+    <!-- F. WHY EDUSUGGEST-UTE – 3-Pillar Editorial Bento Grid -->
     <section
       :ref="registerSection('about')"
       data-reveal-key="about"
@@ -828,7 +831,7 @@ onBeforeUnmount(() => {
       <div class="es-dot-grid rounded-2xl border border-navy/15 bg-navy p-7 sm:p-12 text-white shadow-md">
         <div class="flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
           <div class="max-w-2xl space-y-2.5">
-            <p class="text-xs font-bold uppercase tracking-wider text-amber">Bắt đầu cùng EduSuggest</p>
+            <p class="text-xs font-bold uppercase tracking-wider text-amber">Bắt đầu cùng EduSuggest-UTE</p>
             <h2 class="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-white">
               Sẵn sàng mở rộng hành trình tri thức của bạn?
             </h2>

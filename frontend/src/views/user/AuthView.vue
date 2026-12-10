@@ -153,12 +153,12 @@ async function submit() {
 <template>
   <main v-if="!isRegister" class="auth-screen auth-screen--login">
     <header class="auth-topbar">
-      <RouterLink :to="{ name: 'home' }" class="auth-brand" aria-label="EduSuggest">
+      <RouterLink :to="{ name: 'home' }" class="auth-brand" aria-label="EduSuggest-UTE">
         <span class="auth-brand__mark"><GraduationCap :size="21" aria-hidden="true" /></span>
-        <span>EduSuggest</span>
+        <span>EduSuggest-UTE</span>
       </RouterLink>
       <div class="auth-topbar__aside">
-        <span class="hidden text-sm text-muted sm:inline">Bạn mới với EduSuggest?</span>
+        <span class="hidden text-sm text-muted sm:inline">Bạn mới với EduSuggest-UTE?</span>
         <RouterLink :to="{ name: 'register' }" class="auth-text-link">Tạo tài khoản <span aria-hidden="true"></span></RouterLink>
       </div>
     </header>
@@ -178,7 +178,7 @@ async function submit() {
         <div class="auth-form-heading">
           <p class="auth-eyebrow">Không gian học tập của bạn</p>
           <h2 id="auth-title">Chào mừng trở lại</h2>
-          <p>Đăng nhập bằng tên tài khoản EduSuggest.</p>
+         
         </div>
 
         <form class="auth-form" novalidate @submit.prevent="submit">
@@ -206,14 +206,14 @@ async function submit() {
        
       </section>
     </div>
-    <footer class="auth-footer"><span>EDUSUGGEST</span><span>Học tập có định hướng, tiến bộ có ý nghĩa.</span></footer>
+    <footer class="auth-footer"><span>EDUSUGGEST-UTE</span><span>Học tập có định hướng, tiến bộ có ý nghĩa.</span></footer>
   </main>
 
   <main v-else class="auth-screen auth-screen--register">
     <header class="auth-topbar">
-      <RouterLink :to="{ name: 'home' }" class="auth-brand" aria-label="EduSuggest">
+      <RouterLink :to="{ name: 'home' }" class="auth-brand" aria-label="EduSuggest-UTE">
         <span class="auth-brand__mark"><GraduationCap :size="21" aria-hidden="true" /></span>
-        <span>EduSuggest</span>
+        <span>EduSuggest-UTE</span>
       </RouterLink>
       <div class="auth-topbar__aside">
         <span class="hidden text-sm text-muted sm:inline">Đã có tài khoản?</span>
@@ -297,7 +297,7 @@ async function submit() {
         </form>
       </section>
     </div>
-    <footer class="auth-footer"><span>EDUSUGGEST</span><span>Học tập có định hướng, tiến bộ có ý nghĩa.</span></footer>
+    <footer class="auth-footer"><span>EDUSUGGEST-UTE</span><span>Học tập có định hướng, tiến bộ có ý nghĩa.</span></footer>
   </main>
 </template>
 

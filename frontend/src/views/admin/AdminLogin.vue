@@ -8,7 +8,7 @@ import { KeyRound } from 'lucide-vue-next'
       <span class="mx-auto flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
         <KeyRound :size="22" aria-hidden="true" />
       </span>
-      <p class="mt-4 text-sm font-semibold text-primary">EduSuggest · Admin</p>
+      <p class="mt-4 text-sm font-semibold text-primary">EduSuggest-UTE · Admin</p>
       <h1 class="mt-2 text-2xl font-bold text-navy">Đăng nhập quản trị</h1>
       <div class="mt-5 rounded-xl border border-slate-200 bg-background p-4 text-left text-sm leading-6 text-muted">
         Chức năng xác thực chưa được tích hợp. Dự án hiện không có API đăng nhập hoặc phân quyền Admin; vì vậy trang này không thu thập thông tin đăng nhập và không giả lập đăng nhập thành công.

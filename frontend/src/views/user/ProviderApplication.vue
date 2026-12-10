@@ -98,7 +98,7 @@ onMounted(refreshApplication)
 <template>
   <div class="mx-auto max-w-5xl space-y-5">
     <section class="flex flex-wrap items-end justify-between gap-3">
-      <div><p class="text-sm text-muted">Tài khoản User · vai trò hiện tại không thay đổi</p><h1 class="mt-1 text-2xl font-bold text-navy">Trở thành nhà cung cấp khóa học</h1><p class="mt-2 max-w-2xl text-sm leading-6 text-muted">Chia sẻ kiến thức và xây dựng cộng đồng học tập cùng EduSuggest. Đây là hồ sơ bổ sung cho tài khoản User hiện có.</p></div>
+      <div><p class="text-sm text-muted">Tài khoản User · vai trò hiện tại không thay đổi</p><h1 class="mt-1 text-2xl font-bold text-navy">Trở thành nhà phát triển khóa học</h1><p class="mt-2 max-w-2xl text-sm leading-6 text-muted">Chia sẻ kiến thức và xây dựng cộng đồng học tập cùng EduSuggest-UTE. Đây là hồ sơ bổ sung cho tài khoản User hiện có.</p></div>
       <RouterLink :to="{ name: 'user-profile' }" class="inline-flex items-center gap-2 text-sm font-semibold text-primary hover:underline"><ArrowLeft :size="15" aria-hidden="true" /> Hồ sơ cá nhân</RouterLink>
     </section>
 

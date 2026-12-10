@@ -6,7 +6,7 @@ import { getRoleName } from '@/service/authService'
 const roleTitles = {
   ADMIN: 'Quản trị viên',
   EXPERT: 'Chuyên gia',
-  PROVIDER: 'Nhà cung cấp',
+  PROVIDER: 'Nhà phát triển khóa học',
   USER: 'Người học',
 }
 const roleTitle = computed(() => roleTitles[getRoleName()] || 'Tài khoản')
@@ -16,7 +16,7 @@ const userName = computed(() => authState.user?.hoTen || authState.user?.email |
 <template>
   <main class="mx-auto flex min-h-[65vh] max-w-3xl items-center px-4 py-12 sm:px-6">
     <section class="w-full rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-10">
-      <p class="text-xs font-semibold uppercase tracking-wider text-primary">Không gian EduSuggest</p>
+      <p class="text-xs font-semibold uppercase tracking-wider text-primary">Không gian EduSuggest-UTE</p>
       <h1 class="mt-3 text-3xl font-bold text-navy">Xin chào{{ userName ? `, ${userName}` : '' }}!</h1>
       <p class="mt-3 text-base leading-7 text-muted">
         Bạn đang đăng nhập với vai trò <strong class="text-navy">{{ roleTitle }}</strong>.

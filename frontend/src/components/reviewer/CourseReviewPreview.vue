@@ -101,7 +101,7 @@ function hasLessonAttachmentData(lecture) {
               <dd class="mt-1 break-words text-sm font-semibold text-navy">{{ item.category || 'Chưa có dữ liệu' }}</dd>
             </div>
             <div>
-              <dt class="text-xs font-medium uppercase tracking-wide text-muted">Người cung cấp</dt>
+              <dt class="text-xs font-medium uppercase tracking-wide text-muted">Nhà phát triển khóa học</dt>
               <dd class="mt-1 break-words text-sm font-semibold text-navy">{{ item.provider || item.creator || 'Chưa có dữ liệu' }}</dd>
             </div>
             <div>

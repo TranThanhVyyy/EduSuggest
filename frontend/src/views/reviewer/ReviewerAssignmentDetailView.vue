@@ -5,15 +5,24 @@ import {
   ArrowLeft,
   BookOpen,
   CheckCircle2,
+  ClipboardList,
   FileText,
   Play,
   Save,
   Send,
+  Video,
 } from 'lucide-vue-next'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import UiStatusBadge from '@/components/ui/UiStatusBadge.vue'
+import CourseSimilarityPanel from '@/components/shared/CourseSimilarityPanel.vue'
+import CourseToolsPanel from '@/components/shared/CourseToolsPanel.vue'
+import { fetchExpertCourseSimilarity } from '@/service/learningToolApiService'
 import { formatDateTimeVi } from '@/service/adminPhase3ApiService'
+import {
+  fetchExpertLessonQuiz,
+  fetchExpertVideoStreamTicket,
+} from '@/service/expertApiService'
 import { openMaterialFile } from '@/service/materialFileService'
 import {
   acceptMyAssignment,
@@ -40,6 +49,11 @@ const confirmOpen = ref(false)
 const submitting = ref(false)
 const actionBusy = ref(false)
 const openingMaterialId = ref('')
+const lessonVideoPreviews = reactive({})
+const lessonQuizPreviews = reactive({})
+const similarityLoading = ref(false)
+const similarityResult = ref(null)
+const similarityError = ref('')
 
 const form = reactive({
   trangThai: 'APPROVED',
@@ -75,6 +89,49 @@ async function openReviewMaterial(material) {
   }
 }
 
+async function toggleLessonVideoPreview(lesson) {
+  const id = lesson?.maBaiHoc
+  if (!id) return
+  if (lessonVideoPreviews[id]?.open) {
+    lessonVideoPreviews[id].open = false
+    return
+  }
+  lessonVideoPreviews[id] = { open: true, loading: true, error: '', ticket: null }
+  try {
+    const ticket = await fetchExpertVideoStreamTicket(id)
+    lessonVideoPreviews[id] = { open: true, loading: false, error: '', ticket }
+  } catch (err) {
+    lessonVideoPreviews[id] = {
+      open: true,
+      loading: false,
+      error: extractApiError(err, 'Bài học chưa có video nội bộ hoặc không thể cấp vé phát.'),
+      ticket: null,
+    }
+  }
+}
+
+async function toggleLessonQuizPreview(lesson) {
+  const id = lesson?.maBaiHoc
+  const courseId = detail.value?.maDoiTuong
+  if (!id || !courseId) return
+  if (lessonQuizPreviews[id]?.open) {
+    lessonQuizPreviews[id].open = false
+    return
+  }
+  lessonQuizPreviews[id] = { open: true, loading: true, error: '', quiz: null }
+  try {
+    const quiz = await fetchExpertLessonQuiz(courseId, id)
+    lessonQuizPreviews[id] = { open: true, loading: false, error: '', quiz }
+  } catch (err) {
+    lessonQuizPreviews[id] = {
+      open: true,
+      loading: false,
+      error: extractApiError(err, 'Không thể tải bài kiểm tra của bài học.'),
+      quiz: null,
+    }
+  }
+}
+
 function hydrateDraft(draft) {
   if (!draft || typeof draft !== 'object') return
   if (draft.trangThai) form.trangThai = draft.trangThai
@@ -94,6 +151,20 @@ async function loadDetail() {
       hydrateDraft(data.banNhapDanhGia)
     }
     isDirty.value = false
+    if (data?.loaiDoiTuong === 'COURSE' && data?.maDoiTuong) {
+      similarityLoading.value = true
+      similarityError.value = ''
+      fetchExpertCourseSimilarity(data.maDoiTuong)
+        .then((res) => {
+          similarityResult.value = res
+        })
+        .catch((err) => {
+          similarityError.value = extractApiError(err, 'Không thể tải phân tích nội dung tương tự.')
+        })
+        .finally(() => {
+          similarityLoading.value = false
+        })
+    }
   } catch (err) {
     error.value = extractApiError(err, 'Không thể tải chi tiết nhiệm vụ kiểm duyệt. Có thể nhiệm vụ đã hết hiệu lực hoặc bạn không có quyền truy cập.')
   } finally {
@@ -300,12 +371,111 @@ onBeforeUnmount(() => {
                 <div
                   v-for="(lesson, idx) in content.baiHocs"
                   :key="lesson.maBaiHoc || idx"
-                  class="rounded-lg border border-border bg-canvas p-3.5 space-y-1"
+                  class="rounded-lg border border-border bg-canvas p-3.5 space-y-2"
                 >
-                  <p class="text-xs font-bold text-navy">{{ idx + 1 }}. {{ lesson.tieuDe || 'Bài học' }}</p>
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="text-xs font-bold text-navy">{{ idx + 1 }}. {{ lesson.tieuDe || 'Bài học' }}</p>
+                    <div v-if="lesson.maBaiHoc" class="flex flex-wrap items-center gap-1.5">
+                      <button
+                        v-if="String(lesson.duongDanVideo || '').startsWith('private://videos/')"
+                        type="button"
+                        class="inline-flex items-center gap-1 rounded-md border border-teal/30 bg-teal/5 px-2 py-1 text-[11px] font-semibold text-teal hover:bg-teal/10"
+                        @click="toggleLessonVideoPreview(lesson)"
+                      >
+                        <Video :size="12" />
+                        <span>{{ lessonVideoPreviews[lesson.maBaiHoc]?.open ? 'Ẩn video' : 'Xem video' }}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="inline-flex items-center gap-1 rounded-md border border-border bg-surface px-2 py-1 text-[11px] font-semibold text-navy hover:border-teal hover:text-teal"
+                        @click="toggleLessonQuizPreview(lesson)"
+                      >
+                        <ClipboardList :size="12" />
+                        <span>{{ lessonQuizPreviews[lesson.maBaiHoc]?.open ? 'Ẩn bài kiểm tra' : 'Xem bài kiểm tra' }}</span>
+                      </button>
+                    </div>
+                  </div>
                   <p v-if="lesson.noiDung" class="text-xs leading-relaxed text-slate-600 whitespace-pre-line">{{ lesson.noiDung }}</p>
+
+                  <!-- Expert Inline Video Preview -->
+                  <div v-if="lesson.maBaiHoc && lessonVideoPreviews[lesson.maBaiHoc]?.open" class="rounded-lg border border-border bg-surface p-2.5 space-y-2">
+                    <p v-if="lessonVideoPreviews[lesson.maBaiHoc].loading" class="text-[11px] text-muted">Đang tải luồng video bảo vệ...</p>
+                    <p v-else-if="lessonVideoPreviews[lesson.maBaiHoc].error" class="text-[11px] text-danger">{{ lessonVideoPreviews[lesson.maBaiHoc].error }}</p>
+                    <template v-else-if="lessonVideoPreviews[lesson.maBaiHoc].ticket">
+                      <video
+                        :src="lessonVideoPreviews[lesson.maBaiHoc].ticket.streamUrl"
+                        controls
+                        preload="metadata"
+                        controlsList="nodownload"
+                        class="w-full max-h-64 rounded bg-black"
+                      >
+                        <track
+                          v-for="sub in (lessonVideoPreviews[lesson.maBaiHoc].ticket.subtitles || [])"
+                          :key="sub.lang"
+                          kind="subtitles"
+                          :src="sub.url"
+                          :srclang="sub.lang"
+                          :label="sub.label"
+                        />
+                      </video>
+                      <div class="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
+                        <span v-if="lessonVideoPreviews[lesson.maBaiHoc].ticket.durationSec">Thời lượng: <strong>{{ Math.round(lessonVideoPreviews[lesson.maBaiHoc].ticket.durationSec) }}s</strong></span>
+                        <span v-if="lessonVideoPreviews[lesson.maBaiHoc].ticket.attribution?.nguon">• Nguồn: {{ lessonVideoPreviews[lesson.maBaiHoc].ticket.attribution.nguon }}</span>
+                        <span v-if="lessonVideoPreviews[lesson.maBaiHoc].ticket.attribution?.giayPhep">• Giấy phép: {{ lessonVideoPreviews[lesson.maBaiHoc].ticket.attribution.giayPhep }}</span>
+                        <span v-if="(lessonVideoPreviews[lesson.maBaiHoc].ticket.subtitles || []).length">• Phụ đề: {{ lessonVideoPreviews[lesson.maBaiHoc].ticket.subtitles.map((s) => s.label).join(', ') }}</span>
+                      </div>
+                    </template>
+                  </div>
+
+                  <!-- Expert Inline M2 Quiz Inspector -->
+                  <div v-if="lesson.maBaiHoc && lessonQuizPreviews[lesson.maBaiHoc]?.open" class="rounded-lg border border-border bg-surface p-3 space-y-2.5 text-xs">
+                    <p v-if="lessonQuizPreviews[lesson.maBaiHoc].loading" class="text-[11px] text-muted">Đang tải bộ câu hỏi kiểm tra...</p>
+                    <p v-else-if="lessonQuizPreviews[lesson.maBaiHoc].error" class="text-[11px] text-danger">{{ lessonQuizPreviews[lesson.maBaiHoc].error }}</p>
+                    <p v-else-if="!lessonQuizPreviews[lesson.maBaiHoc].quiz" class="text-[11px] text-muted">Bài học này chưa có bài kiểm tra kiến thức M2.</p>
+                    <template v-else>
+                      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 pb-2">
+                        <span class="font-bold text-navy">{{ lessonQuizPreviews[lesson.maBaiHoc].quiz.tieuDe }}</span>
+                        <span class="rounded-full bg-subtle px-2 py-0.5 text-[11px] font-semibold text-navy">
+                          v{{ lessonQuizPreviews[lesson.maBaiHoc].quiz.phienBan }} • {{ lessonQuizPreviews[lesson.maBaiHoc].quiz.trangThai }} • Đạt ≥ {{ lessonQuizPreviews[lesson.maBaiHoc].quiz.diemDatToiThieu }}%
+                        </span>
+                      </div>
+                      <div
+                        v-for="(q, qIdx) in (lessonQuizPreviews[lesson.maBaiHoc].quiz.cauHois || [])"
+                        :key="q.maCauHoi || qIdx"
+                        class="rounded-md border border-border/70 bg-canvas p-2.5 space-y-1.5"
+                      >
+                        <p class="font-semibold text-navy">Câu {{ qIdx + 1 }}: {{ q.noiDung }}</p>
+                        <ul class="space-y-1 pl-1">
+                          <li
+                            v-for="opt in (q.luaChons || [])"
+                            :key="opt.maLuaChon"
+                            :class="opt.laDapAnDung ? 'font-semibold text-teal' : 'text-slate-600'"
+                            class="text-[11px]"
+                          >
+                            {{ opt.laDapAnDung ? '✓' : '•' }} {{ opt.noiDung }}
+                          </li>
+                        </ul>
+                        <p v-if="q.giaiThich" class="text-[11px] italic text-slate-500">Giải thích: {{ q.giaiThich }}</p>
+                      </div>
+                    </template>
+                  </div>
                 </div>
               </div>
+
+              <CourseSimilarityPanel
+                v-if="isCourse && (similarityLoading || similarityResult || similarityError)"
+                :loading="similarityLoading"
+                :result="similarityResult"
+                :error="similarityError"
+                title="Phân tích nội dung tương tự hỗ trợ kiểm duyệt (TF-IDF & Cosine)"
+              />
+
+              <CourseToolsPanel
+                v-if="isCourse && detail?.maDoiTuong"
+                :course-id="detail.maDoiTuong"
+                mode="expert"
+                title="Công cụ hỗ trợ học tập cần kiểm duyệt"
+              />
 
               <div v-if="isCourse && Array.isArray(content.taiLieus) && content.taiLieus.length" class="space-y-2.5">
                 <p class="text-xs font-semibold uppercase text-muted">Tệp tài liệu cần kiểm duyệt</p>
@@ -383,7 +553,7 @@ onBeforeUnmount(() => {
               </label>
 
               <label class="block font-semibold text-navy">
-                Ghi chú gửi Nhà cung cấp <span v-if="form.trangThai !== 'APPROVED'" class="text-danger">*</span>
+                Ghi chú gửi Nhà phát triển khóa học <span v-if="form.trangThai !== 'APPROVED'" class="text-danger">*</span>
                 <textarea v-model="form.ghiChu" rows="3" placeholder="Bắt buộc nêu rõ điểm cần sửa nếu từ chối hoặc yêu cầu chỉnh sửa..." class="mt-1.5 w-full rounded-lg border border-border bg-canvas p-2.5 text-xs text-ink focus:border-teal focus:outline-none" @input="markDirty" />
               </label>
 
