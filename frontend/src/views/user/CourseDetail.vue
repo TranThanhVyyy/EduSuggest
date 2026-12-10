@@ -638,7 +638,7 @@ watch(() => route.params.id, (id) => {
             v-else
             :icon="BookOpen"
             title="Chưa có khóa học tương tự"
-            description="Backend hiện chưa tìm thấy khóa học phù hợp với nội dung này."
+            description="Hiện chưa tìm thấy khóa học tương tự với nội dung này."
           />
         </section>
       </main>

@@ -209,7 +209,7 @@ onMounted(loadData)
         <p class="text-xs font-semibold uppercase tracking-wider text-teal">Kiểm duyệt tự động</p>
         <h1 class="mt-1 text-2xl font-bold tracking-tight text-navy">Quản lý phân công kiểm duyệt</h1>
         <p class="mt-1 text-sm text-muted">
-          Giám sát phân công AUTO/MANUAL, điểm phù hợp chuyên môn, hạn xử lý và tải công việc từng chuyên gia.
+          Giám sát phân công tự động và thủ công, điểm phù hợp chuyên môn, hạn xử lý và tải công việc từng chuyên gia.
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -266,7 +266,7 @@ onMounted(loadData)
         class="rounded-lg border border-border bg-canvas px-3 py-2 text-xs text-ink focus:border-teal focus:outline-none"
       >
         <option value="">Tất cả trạng thái</option>
-        <option v-for="(meta, key) in STATUS_META" :key="key" :value="key">{{ meta.label }} ({{ key }})</option>
+        <option v-for="(meta, key) in STATUS_META" :key="key" :value="key">{{ meta.label }}</option>
       </select>
 
       <select
@@ -275,8 +275,8 @@ onMounted(loadData)
         class="rounded-lg border border-border bg-canvas px-3 py-2 text-xs text-ink focus:border-teal focus:outline-none"
       >
         <option value="">Tất cả loại nội dung</option>
-        <option value="COURSE">Khóa học (COURSE)</option>
-        <option value="MATERIAL">Tài liệu (MATERIAL)</option>
+        <option value="COURSE">Khóa học</option>
+        <option value="MATERIAL">Tài liệu</option>
       </select>
 
       <select
@@ -391,7 +391,7 @@ onMounted(loadData)
     <!-- Pagination -->
     <div class="flex items-center justify-between">
       <p class="text-xs text-muted tabular-nums">
-        Hiển thị {{ filteredRows.length }} bản ghi (offset {{ offset }})
+        Hiển thị {{ filteredRows.length }} bản ghi
       </p>
       <div class="flex items-center gap-2">
         <button
@@ -482,7 +482,7 @@ onMounted(loadData)
 
           <label class="flex items-center gap-2 text-xs text-ink">
             <input v-model="cancelRequeue" type="checkbox" class="size-4 rounded border-border text-teal focus:ring-teal" />
-            <span>Đưa nội dung trở lại hàng đợi phân công tự động (`REASSIGN_CANCELLED`)</span>
+            <span>Đưa nội dung trở lại hàng đợi phân công tự động</span>
           </label>
         </div>
 
@@ -512,7 +512,7 @@ onMounted(loadData)
       <div class="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-2xl" role="dialog" aria-modal="true" aria-label="Phân công thủ công ngoại lệ">
         <h2 class="text-base font-bold text-navy">Phân công thủ công (Ngoại lệ)</h2>
         <p class="mt-1 text-xs leading-relaxed text-muted">
-          Backend tự động kiểm tra đủ điều kiện (ACTIVE, VERIFIED, chuyên môn khớp danh mục, tải &lt; trần, không tạm ngừng, không xung đột lợi ích) và đóng job hàng đợi hiện hữu nguyên tử.
+          Hệ thống tự động kiểm tra đủ điều kiện chuyên gia (đang hoạt động, đã xác minh, phù hợp chuyên môn, chưa quá tải, không tạm ngừng và không xung đột lợi ích).
         </p>
 
         <UiAlert v-if="manualError" class="mt-3" variant="danger" :message="manualError" />
@@ -522,7 +522,7 @@ onMounted(loadData)
             <label class="block font-semibold text-navy">
               Loại đối tượng
               <select v-model="manualTargetType" class="mt-1.5 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-xs text-ink focus:border-teal focus:outline-none">
-                <option value="COURSE">COURSE (Khóa học)</option>
+                <option value="COURSE">Khóa học</option>
                 <option value="MATERIAL">MATERIAL (Tài liệu)</option>
               </select>
             </label>

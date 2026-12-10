@@ -1,20 +1,26 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import {
+  AlertCircle,
   ArrowRight,
+  BookOpen,
   CheckCircle2,
   ChevronRight,
   FilePlus2,
   ImagePlus,
   Layers,
+  Pencil,
   Plus,
   Send,
+  TrendingUp,
+  Users,
 } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import UiStatusBadge from '@/components/ui/UiStatusBadge.vue'
 import { authState } from '@/service/authState'
+import api from '@/service/api'
 import {
   PROVIDER_STATUS,
   PROVIDER_STATUS_LABELS,
@@ -25,6 +31,7 @@ import {
 
 const courses = ref([])
 const categoryNames = ref(new Map())
+const salesSummary = ref(null)
 const loading = ref(true)
 const loadError = ref('')
 
@@ -37,37 +44,28 @@ const providerName = computed(() => {
 
 const pipelineItems = [
   { key: PROVIDER_STATUS.draft, label: 'Bản nháp', dotClass: 'bg-slate-400', barClass: 'bg-slate-400', query: { status: PROVIDER_STATUS.draft } },
-  { key: PROVIDER_STATUS.pending, label: 'Chờ duyệt', dotClass: 'bg-amber', barClass: 'bg-amber', query: { status: PROVIDER_STATUS.pending } },
+  { key: PROVIDER_STATUS.pending, label: 'Chờ thẩm định', dotClass: 'bg-amber', barClass: 'bg-amber', query: { status: PROVIDER_STATUS.pending } },
   { key: PROVIDER_STATUS.approved, label: 'Đã xuất bản', dotClass: 'bg-teal', barClass: 'bg-teal', query: { status: PROVIDER_STATUS.approved } },
-  { key: 'feedback', label: 'Cần chỉnh sửa', dotClass: 'bg-rose-500', barClass: 'bg-rose-500', query: { status: 'feedback' } },
+  { key: PROVIDER_STATUS.changesRequested, label: 'Cần chỉnh sửa', dotClass: 'bg-amber', barClass: 'bg-amber', query: { status: PROVIDER_STATUS.changesRequested } },
+  { key: PROVIDER_STATUS.rejected, label: 'Đã từ chối', dotClass: 'bg-rose-500', barClass: 'bg-rose-500', query: { status: PROVIDER_STATUS.rejected } },
 ]
 
 const publishingSteps = [
   {
-    step: '01',
     icon: ImagePlus,
-    title: 'Khởi tạo khóa học & ảnh bìa',
-    description: 'Thiết lập tên, danh mục, trình độ và tải lên ảnh bìa 16:9 để khóa học nổi bật trên trang khám phá.',
+    title: 'Khởi tạo thông tin & ảnh bìa 16:9',
+    description: 'Hoàn thiện tiêu đề, danh mục, trình độ và ảnh bìa rõ nét.',
   },
   {
-    step: '02',
     icon: Layers,
-    title: 'Xây dựng đề cương bài giảng',
-    description: 'Tổ chức danh sách bài học mạch lạc, bổ sung mô tả mục tiêu và đính kèm học liệu hỗ trợ.',
+    title: 'Xây dựng đề cương bài giảng & học liệu',
+    description: 'Sắp xếp bài học theo lộ trình tiếp thu kèm tài liệu PDF/video.',
   },
   {
-    step: '03',
     icon: Send,
-    title: 'Gửi Chuyên gia thẩm định',
-    description: 'Theo dõi trạng thái phê duyệt, nhận góp ý chuyên môn và xuất bản công khai tới người học.',
+    title: 'Gửi Chuyên gia thẩm định học thuật',
+    description: 'Theo dõi nhận xét chuyên môn, cập nhật và xuất bản tới người học.',
   },
-]
-
-const qualityChecklist = [
-  'Ảnh bìa tỷ lệ 16:9 rõ nét (JPG, PNG hoặc WEBP, tối đa 5MB).',
-  'Tiêu đề khóa học nêu rõ chủ đề và đối tượng mục tiêu.',
-  'Cấu trúc tối thiểu 3 bài học sắp xếp theo trình tự tiếp thu.',
-  'Tài liệu tham khảo đúng định dạng PDF, slide hoặc mã nguồn.',
 ]
 
 const counts = computed(() => {
@@ -77,11 +75,25 @@ const counts = computed(() => {
     [PROVIDER_STATUS.draft]: list.filter((c) => c.status === PROVIDER_STATUS.draft).length,
     [PROVIDER_STATUS.pending]: list.filter((c) => c.status === PROVIDER_STATUS.pending).length,
     [PROVIDER_STATUS.approved]: list.filter((c) => c.status === PROVIDER_STATUS.approved).length,
-    feedback: list.filter((c) =>
-      [PROVIDER_STATUS.rejected, PROVIDER_STATUS.changesRequested].includes(c.status),
-    ).length,
+    [PROVIDER_STATUS.changesRequested]: list.filter((c) => c.status === PROVIDER_STATUS.changesRequested).length,
+    [PROVIDER_STATUS.rejected]: list.filter((c) => c.status === PROVIDER_STATUS.rejected).length,
   }
 })
+
+function computeReadiness(course) {
+  let score = 0
+  if (course.title?.trim()) score += 25
+  if (course.categoryId) score += 25
+  if (course.coverImageUrl) score += 25
+  if (
+    course.status === PROVIDER_STATUS.approved ||
+    (course.lessonCount ?? course.lessons?.length ?? 0) > 0 ||
+    Boolean(course.description?.trim())
+  ) {
+    score += 25
+  }
+  return score
+}
 
 const recentCourses = computed(() => {
   return [...courses.value]
@@ -90,28 +102,55 @@ const recentCourses = computed(() => {
     .map((course) => ({
       ...course,
       categoryName: categoryNames.value.get(String(course.categoryId)) || 'Chưa phân loại',
+      readiness: computeReadiness(course),
       editable: [
         PROVIDER_STATUS.draft,
-        PROVIDER_STATUS.rejected,
         PROVIDER_STATUS.changesRequested,
       ].includes(course.status),
     }))
 })
 
-const coursesMissingCover = computed(() =>
+const coursesNeedingAttention = computed(() =>
   courses.value.filter(
     (c) =>
-      !c.coverImageUrl &&
-      [PROVIDER_STATUS.draft, PROVIDER_STATUS.rejected, PROVIDER_STATUS.changesRequested].includes(c.status),
-  ),
+      c.status === PROVIDER_STATUS.changesRequested ||
+      (!c.coverImageUrl && c.status === PROVIDER_STATUS.draft),
+  ).slice(0, 4),
 )
+
+function formatVnd(amount) {
+  const n = Number(amount || 0)
+  if (!Number.isFinite(n)) return '0 ₫'
+  return `${Math.round(n).toLocaleString('vi-VN')} ₫`
+}
+
+function formatCoursePrice(price) {
+  if (price === null || price === undefined || price === '') return 'Chưa đặt giá'
+  const n = Number(price)
+  if (!Number.isFinite(n) || n <= 0) return 'Miễn phí'
+  return `${Math.round(n).toLocaleString('vi-VN')} ₫`
+}
+
+const salesRevenueValue = computed(() => {
+  const s = salesSummary.value
+  if (!s) return '0 ₫'
+  const live = Number(s.tongDoanhThuThuc ?? s.liveRevenue ?? 0)
+  const sandbox = Number(s.tongDoanhThuThuNghiem ?? s.sandboxRevenue ?? s.tongDoanhThu ?? 0)
+  return formatVnd(live > 0 ? live : sandbox)
+})
+
+const salesOrdersCount = computed(() => {
+  const s = salesSummary.value
+  return Number(s?.soDonHangDaThanhToan ?? s?.soLuotBan ?? s?.totalOrders ?? 0)
+})
 
 async function loadData() {
   loading.value = true
   loadError.value = ''
-  const [coursesRes, categoriesRes] = await Promise.allSettled([
+  const [coursesRes, categoriesRes, salesRes] = await Promise.allSettled([
     loadProviderCourses(),
     loadProviderCategories(),
+    api.get('/provider/sales/overview'),
   ])
   if (coursesRes.status === 'fulfilled') {
     courses.value = coursesRes.value
@@ -121,6 +160,9 @@ async function loadData() {
   if (categoriesRes.status === 'fulfilled') {
     categoryNames.value = new Map(categoriesRes.value.map((c) => [String(c.id), c.name]))
   }
+  if (salesRes.status === 'fulfilled') {
+    salesSummary.value = salesRes.value.data || null
+  }
   loading.value = false
 }
 
@@ -129,6 +171,13 @@ onMounted(loadData)
 function statusShare(key) {
   if (!counts.value.total) return 0
   return Math.round((counts.value[key] / counts.value.total) * 100)
+}
+
+function statusTone(status) {
+  if (status === PROVIDER_STATUS.approved) return 'success'
+  if (status === PROVIDER_STATUS.pending) return 'warning'
+  if ([PROVIDER_STATUS.rejected, PROVIDER_STATUS.changesRequested].includes(status)) return 'danger'
+  return 'neutral'
 }
 
 function formatDate(value) {
@@ -141,21 +190,23 @@ function formatDate(value) {
 </script>
 
 <template>
-  <div class="space-y-8">
-    <!-- Editorial Page Header + Single Create Action Pair -->
-    <section class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+  <div class="space-y-7">
+    <!-- Studio Header -->
+    <header class="flex flex-col gap-4 border-b border-border/80 pb-5 sm:flex-row sm:items-end sm:justify-between">
       <div class="space-y-1">
-        <h1 class="font-display text-2xl font-bold tracking-tight text-navy sm:text-[28px]">
-          {{ providerName ? `Xin chào, ${providerName}` : 'Tổng quan' }}
+        <h1 class="font-display text-2xl font-bold tracking-tight text-navy sm:text-[30px]">
+          {{ providerName ? `Tổng quan nhà phát triển khóa học · ${providerName}` : 'Tổng quan nhà phát triển khóa học' }}
         </h1>
         <p v-if="!loading && !loadError" class="text-sm text-slate-600">
           <template v-if="counts.total > 0">
             Đang quản lý <strong class="font-semibold text-navy">{{ counts.total }} khóa học</strong>
             <span v-if="counts[PROVIDER_STATUS.approved]"> · {{ counts[PROVIDER_STATUS.approved] }} đã xuất bản</span>
-            <span v-if="counts[PROVIDER_STATUS.pending]"> · {{ counts[PROVIDER_STATUS.pending] }} chờ duyệt</span>.
+            <span v-if="counts[PROVIDER_STATUS.pending]"> · {{ counts[PROVIDER_STATUS.pending] }} chờ thẩm định</span>
+            <span v-if="counts[PROVIDER_STATUS.changesRequested]"> · {{ counts[PROVIDER_STATUS.changesRequested] }} cần chỉnh sửa</span>
+            <span v-if="counts[PROVIDER_STATUS.rejected]"> · {{ counts[PROVIDER_STATUS.rejected] }} đã từ chối</span>.
           </template>
           <template v-else>
-            Sẵn sàng biên soạn và xuất bản khóa học đầu tiên của bạn trên EduSuggest-UTE.
+            Bắt đầu biên soạn khóa học đầu tiên với trình dựng đề cương, học liệu và xem trước trực tiếp.
           </template>
         </p>
       </div>
@@ -166,265 +217,249 @@ function formatDate(value) {
           class="ui-button ui-button--outline ui-button--sm inline-flex items-center gap-1.5"
         >
           <FilePlus2 :size="15" class="text-teal" aria-hidden="true" />
-          <span>Tạo tài liệu</span>
+          <span>Thêm học liệu</span>
         </RouterLink>
         <RouterLink
           :to="{ name: 'provider-course-create' }"
           class="ui-button ui-button--primary ui-button--sm inline-flex items-center gap-1.5"
         >
           <Plus :size="15" aria-hidden="true" />
-          <span>Tạo khóa học</span>
+          <span>Tạo khóa học mới</span>
         </RouterLink>
       </div>
-    </section>
+    </header>
 
-    <UiAlert
-      v-if="loadError"
-      variant="danger"
-      title="Không thể tải dữ liệu khóa học"
-      :message="loadError"
-    />
+    <UiAlert v-if="loadError" variant="danger" title="Không thể tải dữ liệu khóa học" :message="loadError" />
 
-    <!-- Structured Publishing Pipeline Ledger -->
+    <!-- Publishing Pipeline Ledger (Balanced 5-Column Strip) -->
     <section
-      aria-label="Trạng thái xuất bản khóa học"
-      class="overflow-hidden rounded-2xl border border-border bg-surface"
+      aria-label="Tiến độ xuất bản khóa học"
+      class="overflow-hidden rounded-2xl border border-border bg-surface shadow-[0_1px_2px_rgba(17,34,51,0.04)]"
     >
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 px-5 py-3">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 bg-background/50 px-5 py-3.5">
         <div class="flex items-center gap-2.5">
-          <span class="text-xs font-semibold text-navy">Tiến độ xuất bản</span>
-          <span class="text-xs text-slate-400" aria-hidden="true">·</span>
-          <span class="text-xs text-slate-500 tabular-nums">
+          <span class="text-xs font-bold uppercase tracking-[0.06em] text-navy">Vòng đời xuất bản</span>
+          <span class="text-xs text-slate-300" aria-hidden="true">·</span>
+          <span class="text-xs font-medium text-slate-500 tabular-nums">
             {{ loading ? 'Đang tải…' : `${counts.total} khóa học` }}
           </span>
         </div>
 
-        <div
-          class="flex h-1.5 w-36 overflow-hidden rounded-full bg-subtle"
-          role="presentation"
-          aria-hidden="true"
-        >
-          <span
-            v-for="item in pipelineItems"
-            :key="`bar-${item.key}`"
-            class="h-full transition-[width] duration-300"
-            :class="item.barClass"
-            :style="{ width: `${statusShare(item.key)}%` }"
-          ></span>
+        <div class="flex items-center gap-3">
+          <span v-if="!loading && counts.total" class="hidden text-[11px] font-medium text-slate-500 sm:inline tabular-nums">
+            Tỷ lệ xuất bản: <strong class="text-teal-dark">{{ statusShare(PROVIDER_STATUS.approved) }}%</strong>
+          </span>
+          <div class="flex h-2 w-36 overflow-hidden rounded-full bg-subtle sm:w-44" role="presentation" aria-hidden="true">
+            <span
+              v-for="item in pipelineItems"
+              :key="`bar-${item.key}`"
+              class="h-full transition-[width] duration-300"
+              :class="item.barClass"
+              :style="{ width: `${statusShare(item.key)}%` }"
+            ></span>
+          </div>
         </div>
       </div>
 
-      <div class="grid grid-cols-2 divide-y divide-border/70 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+      <div class="grid grid-cols-2 gap-px bg-border/60 sm:grid-cols-3 lg:grid-cols-5">
         <RouterLink
           v-for="item in pipelineItems"
           :key="item.key"
           :to="{ name: 'provider-courses', query: item.query }"
-          class="group flex flex-col justify-between px-5 py-4 transition-colors duration-150 hover:bg-background/80 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-teal"
+          class="group relative flex flex-col justify-between bg-surface px-5 py-4 transition-colors duration-150 hover:bg-subtle/50"
         >
-          <div class="flex items-center justify-between gap-2">
-            <span class="flex items-center gap-2 text-xs font-medium text-slate-500 group-hover:text-navy">
-              <span class="size-1.5 shrink-0 rounded-full" :class="item.dotClass" aria-hidden="true"></span>
-              <span class="truncate">{{ item.label }}</span>
-            </span>
-            <ChevronRight
-              :size="14"
-              class="shrink-0 text-slate-400 opacity-0 transition-[opacity,transform] duration-150 group-hover:translate-x-0.5 group-hover:opacity-100"
-              aria-hidden="true"
-            />
-          </div>
+          <span class="inline-flex items-center gap-2 text-xs font-medium text-slate-600 group-hover:text-navy">
+            <span class="size-2 shrink-0 rounded-full" :class="item.dotClass" aria-hidden="true"></span>
+            <span class="truncate">{{ item.label }}</span>
+          </span>
 
           <div class="mt-3 flex items-baseline justify-between gap-2">
-            <span class="font-display text-[28px] font-semibold leading-none tracking-tight text-navy tabular-nums">
-              {{ loading ? '…' : counts[item.key] }}
+            <span
+              class="font-display text-2xl font-bold tracking-tight tabular-nums"
+              :class="counts[item.key] > 0 ? 'text-navy' : 'text-slate-400'"
+            >
+              {{ counts[item.key] }}
             </span>
-            <span class="text-[11px] font-medium text-slate-400 tabular-nums">
-              {{ counts.total ? `${statusShare(item.key)}%` : '—' }}
+            <span
+              class="rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums"
+              :class="counts[item.key] > 0 ? 'bg-subtle text-navy' : 'text-slate-400'"
+            >
+              {{ statusShare(item.key) }}%
             </span>
+          </div>
+
+          <div class="mt-3 h-1 w-full overflow-hidden rounded-full bg-subtle/80" aria-hidden="true">
+            <span
+              class="block h-full rounded-full transition-[width] duration-300"
+              :class="item.barClass"
+              :style="{ width: `${statusShare(item.key)}%` }"
+            ></span>
           </div>
         </RouterLink>
       </div>
     </section>
 
-    <!-- Loading Skeleton -->
-    <section v-if="loading" class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-      <UiSkeleton v-for="i in 3" :key="i" variant="rect" height="240px" rounded="1rem" />
-    </section>
-
-    <!-- State A: Visual Course Studio Grid (when provider has courses) -->
-    <template v-else-if="recentCourses.length">
-      <!-- Subtle Inline Cover Reminder -->
-      <div
-        v-if="coursesMissingCover.length"
-        class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal/25 bg-teal/[0.04] px-4 py-3 text-sm"
-      >
-        <div class="flex items-center gap-2.5 text-slate-700">
-          <ImagePlus :size="16" class="shrink-0 text-teal" aria-hidden="true" />
-          <span>
-            Có <strong class="font-semibold text-navy">{{ coursesMissingCover.length }} khóa học</strong> chưa cập nhật ảnh bìa. Thêm ảnh 16:9 giúp khóa học nổi bật hơn khi hiển thị công khai.
-          </span>
-        </div>
-        <RouterLink
-          :to="{ name: 'provider-course-edit', params: { id: coursesMissingCover[0].id } }"
-          class="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-teal hover:underline"
-        >
-          <span>Thêm ảnh bìa</span>
-          <ArrowRight :size="13" aria-hidden="true" />
-        </RouterLink>
-      </div>
-
-      <section class="space-y-4">
-        <div class="flex items-center justify-between gap-3">
-          <h2 class="text-base font-bold text-navy">Khóa học gần đây</h2>
+    <!-- Asymmetric 12-Col Studio Workspace -->
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <!-- Left 8 cols: Course Studio List with Readiness Meter -->
+      <section class="rounded-2xl border border-border bg-surface overflow-hidden lg:col-span-8">
+        <div class="flex items-center justify-between border-b border-border/70 px-6 py-4">
+          <div>
+            <h2 class="text-[15px] font-bold text-navy">Khóa học gần đây</h2>
+            <p class="mt-0.5 text-xs text-slate-500">Theo dõi trạng thái kiểm duyệt, mức độ hoàn thiện và mở nhanh trình biên soạn.</p>
+          </div>
           <RouterLink
             :to="{ name: 'provider-courses' }"
-            class="inline-flex items-center gap-1 text-xs font-semibold text-teal hover:underline sm:text-sm"
+            class="inline-flex items-center gap-1 text-xs font-semibold text-teal hover:text-teal-dark"
           >
-            <span>Xem tất cả</span>
-            <ArrowRight :size="14" aria-hidden="true" />
+            <span>Tất cả khóa học</span>
+            <ChevronRight :size="14" aria-hidden="true" />
           </RouterLink>
         </div>
 
-        <div class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          <article
+        <div v-if="loading" class="p-6 space-y-3">
+          <UiSkeleton v-for="i in 4" :key="i" variant="rect" height="68px" rounded="12px" />
+        </div>
+
+        <div v-else-if="recentCourses.length" class="divide-y divide-border/70">
+          <div
             v-for="course in recentCourses"
             :key="course.id"
-            class="es-card-interactive group flex flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-xs"
+            class="flex flex-col gap-4 px-6 py-4 transition-colors hover:bg-subtle/40 sm:flex-row sm:items-center sm:justify-between"
           >
-            <!-- 16:9 Cover Media -->
-            <RouterLink
-              :to="{ name: 'provider-course-detail', params: { id: course.id } }"
-              class="relative block aspect-[16/9] w-full overflow-hidden border-b border-border/70 bg-subtle"
-            >
-              <img
-                v-if="course.coverImageUrl"
-                :src="course.coverImageUrl"
-                :alt="`Ảnh bìa ${course.title}`"
-                class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-              >
-              <div
-                v-else
-                class="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-subtle to-slate-100 text-slate-400"
-              >
-                <ImagePlus :size="22" aria-hidden="true" />
-                <span class="text-[11px] font-medium">Chưa có ảnh bìa</span>
-              </div>
-
-              <div class="absolute left-3 top-3">
-                <UiStatusBadge
-                  :status="course.status"
-                  :label="PROVIDER_STATUS_LABELS[course.status] || course.status"
+            <div class="flex min-w-0 items-center gap-3.5">
+              <div class="h-14 w-24 shrink-0 overflow-hidden rounded-lg border border-border bg-canvas flex items-center justify-center">
+                <img
+                  v-if="course.coverImageUrl"
+                  :src="course.coverImageUrl"
+                  :alt="course.title"
+                  class="size-full object-cover"
                 />
+                <BookOpen v-else :size="18" class="text-slate-400" aria-hidden="true" />
               </div>
-            </RouterLink>
 
-            <!-- Card Content -->
-            <div class="flex flex-1 flex-col p-4">
-              <p class="truncate text-xs font-medium text-teal-dark">
-                {{ course.categoryName }}
-              </p>
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <RouterLink
+                    :to="{ name: 'provider-course-detail', params: { id: course.id } }"
+                    class="truncate text-[14px] font-semibold text-navy hover:text-teal"
+                  >
+                    {{ course.title }}
+                  </RouterLink>
+                  <UiStatusBadge :tone="statusTone(course.status)" :label="PROVIDER_STATUS_LABELS[course.status] || 'Chưa xác định'" />
+                </div>
 
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                  <span>{{ course.categoryName }}</span>
+                  <span>·</span>
+                  <span class="font-semibold text-navy tabular-nums">{{ formatCoursePrice(course.price) }}</span>
+                  <span>·</span>
+                  <span class="inline-flex items-center gap-1 font-medium text-teal-dark tabular-nums">
+                    <Users :size="12" aria-hidden="true" />
+                    <span>{{ (course.buyerCount ?? 0).toLocaleString('vi-VN') }} học viên đã mua</span>
+                  </span>
+                  <span>·</span>
+                  <span class="tabular-nums">{{ course.lessonCount ?? 0 }} bài học</span>
+                  <span>·</span>
+                  <span>Cập nhật {{ formatDate(course.updatedAt) }}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+              <RouterLink
+                v-if="course.editable"
+                :to="{ name: 'provider-course-edit', params: { id: course.id } }"
+                class="ui-button ui-button--outline ui-button--sm inline-flex items-center gap-1.5"
+              >
+                <Pencil :size="13" aria-hidden="true" />
+                <span>Biên soạn</span>
+              </RouterLink>
               <RouterLink
                 :to="{ name: 'provider-course-detail', params: { id: course.id } }"
-                class="mt-1 line-clamp-2 text-[15px] font-bold leading-snug text-navy transition-colors duration-150 hover:text-teal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
+                class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-subtle hover:text-navy"
               >
-                {{ course.title || 'Khóa học chưa đặt tên' }}
+                <span>Chi tiết</span>
+                <ArrowRight :size="13" aria-hidden="true" />
               </RouterLink>
-
-              <p class="mt-2 text-xs text-slate-500">
-                {{ course.lessons.length }} bài học · Cập nhật {{ formatDate(course.updatedAt) }}
-              </p>
-
-              <div class="mt-auto flex items-center justify-between gap-2 border-t border-border/60 pt-3.5">
-                <RouterLink
-                  :to="{ name: 'provider-course-detail', params: { id: course.id } }"
-                  class="text-xs font-semibold text-slate-600 transition-colors duration-150 hover:text-navy"
-                >
-                  Chi tiết khóa học
-                </RouterLink>
-                <RouterLink
-                  v-if="course.editable"
-                  :to="{ name: 'provider-course-edit', params: { id: course.id } }"
-                  class="inline-flex items-center gap-1 rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-navy transition-colors duration-150 hover:border-teal/50 hover:text-teal"
-                >
-                  <span>Chỉnh sửa</span>
-                </RouterLink>
-              </div>
             </div>
-          </article>
-        </div>
-      </section>
-    </template>
-
-    <!-- State B: Refined 2-Column Creator Onboarding Studio (when 0 courses) -->
-    <section v-else class="grid gap-6 lg:grid-cols-12 items-start">
-      <!-- Left: 3-Step Publishing Journey -->
-      <article class="rounded-2xl border border-border bg-surface p-6 shadow-xs sm:p-8 lg:col-span-7">
-        <div class="space-y-1.5">
-          <p class="text-xs font-semibold uppercase tracking-[0.1em] text-teal-dark">
-            Bắt đầu xuất bản
-          </p>
-          <h2 class="font-display text-xl font-bold text-navy">
-            Quy trình đưa khóa học lên EduSuggest-UTE
-          </h2>
-          <p class="text-sm text-slate-600">
-            Hoàn thiện 3 bước dưới đây để khóa học của bạn sẵn sàng thẩm định và tiếp cận người học.
-          </p>
+          </div>
         </div>
 
-        <ol class="mt-6 space-y-5">
-          <li
-            v-for="item in publishingSteps"
-            :key="item.step"
-            class="flex items-start gap-4"
-          >
-            <span class="flex size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-subtle/80 text-navy">
-              <component :is="item.icon" :size="18" class="text-teal-dark" aria-hidden="true" />
-            </span>
-            <div class="min-w-0">
-              <p class="text-sm font-bold text-navy">
-                <span class="mr-1.5 font-mono text-xs font-semibold text-slate-400">{{ item.step }}</span>
-                {{ item.title }}
-              </p>
-              <p class="mt-0.5 text-xs leading-relaxed text-slate-600">
-                {{ item.description }}
-              </p>
-            </div>
-          </li>
-        </ol>
-      </article>
-
-      <!-- Right: Editorial Quality Checklist -->
-      <aside class="rounded-2xl border border-border bg-subtle/60 p-6 sm:p-7 lg:col-span-5 space-y-5">
-        <div class="space-y-1">
-          <p class="text-xs font-semibold uppercase tracking-[0.1em] text-slate-500">
-            Tiêu chuẩn kiểm duyệt
+        <div v-else class="px-6 py-12 text-center space-y-3">
+          <p class="text-sm font-semibold text-navy">Bạn chưa có khóa học nào</p>
+          <p class="mx-auto max-w-md text-xs text-slate-500">
+            Tạo khóa học đầu tiên, thêm đề cương bài học và gửi Chuyên gia thẩm định để xuất bản tới học viên EduSuggest-UTE.
           </p>
-          <h3 class="text-base font-bold text-navy">
-            Gợi ý để được duyệt nhanh hơn
-          </h3>
-        </div>
-
-        <ul class="space-y-3">
-          <li
-            v-for="tip in qualityChecklist"
-            :key="tip"
-            class="flex items-start gap-2.5 text-xs leading-relaxed text-slate-700"
-          >
-            <CheckCircle2 :size="15" class="mt-0.5 shrink-0 text-teal" aria-hidden="true" />
-            <span>{{ tip }}</span>
-          </li>
-        </ul>
-
-        <div class="border-t border-border/80 pt-4">
-          <RouterLink
-            :to="{ name: 'provider-reviews' }"
-            class="inline-flex items-center gap-1.5 text-xs font-semibold text-navy transition-colors duration-150 hover:text-teal"
-          >
-            <span>Xem khu vực theo dõi kiểm duyệt</span>
-            <ArrowRight :size="13" aria-hidden="true" />
+          <RouterLink :to="{ name: 'provider-course-create' }" class="ui-button ui-button--primary ui-button--sm inline-flex items-center gap-1.5">
+            <Plus :size="14" aria-hidden="true" />
+            <span>Tạo khóa học đầu tiên</span>
           </RouterLink>
         </div>
-      </aside>
-    </section>
+      </section>
+
+      <!-- Right 4 cols: Sales Snapshot + Actionable Attention + 3-Step Guide -->
+      <div class="space-y-6 lg:col-span-4">
+        <!-- Sales Snapshot -->
+        <section class="rounded-2xl border border-border bg-surface p-5 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="inline-flex items-center gap-1.5 text-sm font-bold text-navy">
+              <TrendingUp :size="15" class="text-teal" aria-hidden="true" />
+              Doanh số khóa học
+            </span>
+            <RouterLink :to="{ name: 'provider-sales' }" class="text-xs font-semibold text-teal hover:text-teal-dark">
+              Chi tiết
+            </RouterLink>
+          </div>
+          <p class="text-2xl font-bold tracking-tight text-navy tabular-nums">{{ salesRevenueValue }}</p>
+          <p class="text-xs text-slate-500 tabular-nums">
+            {{ salesOrdersCount.toLocaleString('vi-VN') }} đơn hàng thành công được ghi nhận trên hệ thống.
+          </p>
+        </section>
+
+        <!-- Needs Attention -->
+        <section
+          v-if="coursesNeedingAttention.length"
+          class="rounded-2xl border border-amber-200 bg-amber-50/50 p-5 space-y-3"
+        >
+          <h2 class="flex items-center gap-1.5 text-sm font-bold text-navy">
+            <AlertCircle :size="15" class="text-amber-dark" aria-hidden="true" />
+            <span>Cần hoàn thiện trước khi gửi duyệt</span>
+          </h2>
+          <div class="divide-y divide-amber-200/70">
+            <RouterLink
+              v-for="c in coursesNeedingAttention"
+              :key="`att-${c.id}`"
+              :to="{ name: 'provider-course-edit', params: { id: c.id } }"
+              class="flex items-center justify-between gap-2 py-2.5 text-xs hover:text-teal"
+            >
+              <div class="min-w-0">
+                <p class="truncate font-semibold text-navy">{{ c.title }}</p>
+                <p class="text-slate-600">
+                  {{ c.status === PROVIDER_STATUS.changesRequested ? 'Có nhận xét cần chỉnh sửa' : 'Chưa có ảnh bìa 16:9' }}
+                </p>
+              </div>
+              <ChevronRight :size="14" class="shrink-0 text-amber-dark" aria-hidden="true" />
+            </RouterLink>
+          </div>
+        </section>
+
+        <!-- 3-Step Studio Workflow -->
+        <section class="rounded-2xl border border-border bg-surface p-5 space-y-3.5">
+          <h2 class="text-sm font-bold text-navy">Quy trình xuất bản chuẩn</h2>
+          <ol class="space-y-3">
+            <li v-for="(s, idx) in publishingSteps" :key="s.title" class="flex items-start gap-3">
+              <span class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-subtle text-[11px] font-bold text-navy tabular-nums">
+                {{ idx + 1 }}
+              </span>
+              <div class="min-w-0">
+                <p class="text-xs font-semibold text-navy">{{ s.title }}</p>
+                <p class="mt-0.5 text-[11.5px] leading-relaxed text-slate-500">{{ s.description }}</p>
+              </div>
+            </li>
+          </ol>
+        </section>
+      </div>
+    </div>
   </div>
 </template>

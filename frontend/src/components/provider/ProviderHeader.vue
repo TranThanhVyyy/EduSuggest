@@ -57,7 +57,7 @@ async function logout() {
   try {
     await logoutAccount()
   } catch {
-    logoutError.value = 'Không thể xác nhận đăng xuất trên Backend; phiên cục bộ đã được xóa.'
+    logoutError.value = 'Không thể xác nhận đăng xuất từ máy chủ; phiên trên trình duyệt đã được xóa.'
   }
   await router.replace({ name: 'login' })
 }
@@ -71,7 +71,7 @@ async function logout() {
         <button
           type="button"
           class="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-navy transition-colors duration-150 hover:bg-subtle lg:hidden"
-          aria-label="Mở điều hướng Provider"
+          aria-label="Mở điều hướng Nhà phát triển khóa học"
           @click="emit('toggle-navigation')"
         >
           <Menu :size="18" aria-hidden="true" />
@@ -132,7 +132,7 @@ async function logout() {
           <button
             type="button"
             class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
-            aria-label="Menu tài khoản Provider"
+            aria-label="Menu tài khoản Nhà phát triển khóa học"
             :aria-expanded="accountOpen"
             @click="accountOpen = !accountOpen; notificationsOpen = false"
           >

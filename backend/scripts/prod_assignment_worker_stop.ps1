@@ -1,6 +1,7 @@
-﻿# EduSuggest Production Assignment Worker - Graceful Stop Script
+# EduSuggest Production Assignment Worker - Graceful Stop Script (ASCII-safe $PSScriptRoot)
 param([int]$WaitSeconds = 15)
-$ControlDir = "D:\đồ án\EduSuggest\backend\logs\prod-assignment-worker"
+$BackendDir = Split-Path -Parent $PSScriptRoot
+$ControlDir = Join-Path $BackendDir "logs\prod-assignment-worker"
 if (-not (Test-Path $ControlDir)) {
     Write-Host "No control directory found at $ControlDir."
     exit 0
@@ -17,4 +18,4 @@ foreach ($pf in $pidFiles) {
     Write-Host "Graceful stop signal written for PID $($meta.pid) ($($meta.worker_id)) targeting $($meta.database)."
 }
 Start-Sleep -Seconds $WaitSeconds
-& "D:\đồ án\EduSuggest\backend\scripts\prod_assignment_worker_status.ps1"
+& (Join-Path $PSScriptRoot "prod_assignment_worker_status.ps1")

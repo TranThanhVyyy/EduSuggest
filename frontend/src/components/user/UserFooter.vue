@@ -40,7 +40,7 @@ const dashboardRouteName = computed(() => getRoleLandingRouteName())
             <li><RouterLink :to="{ name: 'register' }" class="transition-colors hover:text-teal">Đăng ký tài khoản</RouterLink></li>
           </template>
           <template v-else>
-            <li><RouterLink :to="{ name: dashboardRouteName }" class="transition-colors hover:text-teal">Dashboard của tôi</RouterLink></li>
+            <li><RouterLink :to="{ name: dashboardRouteName }" class="transition-colors hover:text-teal">Khóa học của tôi</RouterLink></li>
             <li><RouterLink :to="{ name: 'learning-progress' }" class="transition-colors hover:text-teal">Tiến độ học tập</RouterLink></li>
             <li><RouterLink :to="{ name: 'user-profile' }" class="transition-colors hover:text-teal">Hồ sơ cá nhân</RouterLink></li>
           </template>

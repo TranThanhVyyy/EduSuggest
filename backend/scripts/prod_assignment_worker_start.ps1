@@ -1,4 +1,4 @@
-﻿# EduSuggest Production Assignment Worker - Start Script (No plaintext secrets)
+# EduSuggest Production Assignment Worker - Start Script (No plaintext secrets, ASCII-safe $PSScriptRoot)
 param(
     [string]$WorkerId = "prod-assignment-worker-01",
     [double]$PollInterval = 5.0,
@@ -6,7 +6,7 @@ param(
     [switch]$DisableAccountability
 )
 $ErrorActionPreference = "Stop"
-$BackendDir = "D:\đồ án\EduSuggest\backend"
+$BackendDir = Split-Path -Parent $PSScriptRoot
 $ControlDir = Join-Path $BackendDir "logs\prod-assignment-worker"
 $LogFile = Join-Path $ControlDir "$WorkerId.jsonl"
 New-Item -ItemType Directory -Force -Path $ControlDir | Out-Null

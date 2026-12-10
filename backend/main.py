@@ -21,16 +21,12 @@ from api.commerce_admin import router as commerce_admin_router
 from api.course_import import router as course_import_router
 from api.course_similarity import router as course_similarity_router
 from api.learning_tools import router as learning_tools_router
+from api.payment_methods import router as payment_methods_router
 from api.quizzes import router as quizzes_router
 from api.recommendations import router as recommendations_router
 from api.revenue_sharing import router as revenue_sharing_router
 from api.users import router as users_router
 from api.workflows import router as workflows_router
-
-try:
-    from api.payment_methods import router as payment_methods_router
-except ImportError:
-    payment_methods_router = None
 from config.config import get_settings
 from config.context import request_id
 from config.storage import course_media_directory
@@ -117,13 +113,12 @@ app.include_router(availability_notifications_router, prefix=settings.api_prefix
 app.include_router(recommendations_router, prefix=settings.api_prefix)
 app.include_router(commerce_router, prefix=settings.api_prefix)
 app.include_router(commerce_admin_router, prefix=settings.api_prefix)
+app.include_router(payment_methods_router, prefix=settings.api_prefix)
 app.include_router(quizzes_router, prefix=settings.api_prefix)
 app.include_router(learning_tools_router, prefix=settings.api_prefix)
 app.include_router(course_import_router, prefix=settings.api_prefix)
 app.include_router(course_similarity_router, prefix=settings.api_prefix)
 app.include_router(revenue_sharing_router, prefix=settings.api_prefix)
-if payment_methods_router is not None:
-    app.include_router(payment_methods_router, prefix=settings.api_prefix)
 
 _course_media_dir = course_media_directory()
 _course_media_dir.mkdir(parents=True, exist_ok=True)

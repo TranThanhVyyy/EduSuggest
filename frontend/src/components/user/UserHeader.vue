@@ -4,6 +4,7 @@ import {
   Bell,
   BookOpen,
   ChevronDown,
+  CreditCard,
   GraduationCap,
   Heart,
   History,
@@ -361,7 +362,7 @@ async function endSession() {
       </nav>
 
       <!-- Right: Auth CTAs (Guest) or Activity & Account Controls (Authenticated) -->
-      <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
+      <div class="flex shrink-0 items-center gap-1 sm:gap-2">
         <template v-if="!isAuthenticated">
           <RouterLink
             :to="{ name: 'login' }"
@@ -391,7 +392,7 @@ async function endSession() {
           <template v-if="showMarketplaceActions">
             <RouterLink
               :to="{ name: 'wishlist' }"
-              class="relative flex size-9 items-center justify-center rounded-lg text-muted transition-[background-color,color,transform] duration-150 hover:bg-subtle hover:text-navy active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/40"
+              class="relative hidden size-8 items-center justify-center rounded-lg text-muted transition-[background-color,color,transform] duration-150 hover:bg-subtle hover:text-navy active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/40 min-[420px]:flex sm:size-9"
               :aria-label="`Danh sách yêu thích (${commerceState.wishlistCount} khóa học)`"
               title="Danh sách yêu thích"
             >
@@ -406,7 +407,7 @@ async function endSession() {
 
             <RouterLink
               :to="{ name: 'cart' }"
-              class="relative flex size-9 items-center justify-center rounded-lg text-muted transition-[background-color,color,transform] duration-150 hover:bg-subtle hover:text-navy active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/40"
+              class="relative flex size-8 items-center justify-center rounded-lg text-muted transition-[background-color,color,transform] duration-150 hover:bg-subtle hover:text-navy active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/40 sm:size-9"
               :aria-label="`Giỏ hàng (${commerceState.cartCount} khóa học)`"
               title="Giỏ hàng"
             >
@@ -425,7 +426,7 @@ async function endSession() {
             <button
               ref="notificationsButtonRef"
               type="button"
-              class="relative flex size-9 items-center justify-center rounded-lg text-muted transition-[background-color,color,transform] duration-150 hover:bg-subtle hover:text-navy active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/40"
+              class="relative flex size-8 items-center justify-center rounded-lg text-muted transition-[background-color,color,transform] duration-150 hover:bg-subtle hover:text-navy active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/40 sm:size-9"
               aria-label="Hoạt động học tập gần đây"
               :aria-expanded="notificationsOpen"
               @click="toggleNotifications"
@@ -563,6 +564,15 @@ async function endSession() {
                   >
                     <ReceiptText :size="15" aria-hidden="true" />
                     <span>Lịch sử mua hàng</span>
+                  </RouterLink>
+                  <RouterLink
+                    v-if="commerceState.marketplaceEnabled"
+                    :to="{ name: 'saved-payment-methods' }"
+                    class="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-navy transition-colors duration-150 hover:bg-subtle"
+                    @click="accountOpen = false"
+                  >
+                    <CreditCard :size="15" aria-hidden="true" />
+                    <span>Phương thức thanh toán</span>
                   </RouterLink>
                   <RouterLink
                     :to="{ name: 'provider-application' }"

@@ -50,3 +50,12 @@ class RemovePaymentMethodResponse(BaseModel):
     trangThai: str
     redirectUrl: str | None = None
     thongDiep: str
+
+
+class PaymentMethodVnpayReturnResponse(BaseModel):
+    signatureValid: bool
+    command: str | None = None
+    outcome: str  # LINKED | REMOVED | CANCELLED | FAILED
+    vnpResponseCode: str | None = None
+    thongDiep: str
+    method: SavedPaymentMethodResponse | None = None

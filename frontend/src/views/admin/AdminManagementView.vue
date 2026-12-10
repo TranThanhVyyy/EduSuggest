@@ -5,6 +5,8 @@ import {
   Check,
   Copy,
   Edit3,
+  Eye,
+  EyeOff,
   KeyRound,
   Lock,
   Plus,
@@ -14,7 +16,6 @@ import {
   ShieldCheck,
   Trash2,
   Unlock,
-  UserCheck,
   UserPlus,
   X,
 } from 'lucide-vue-next'
@@ -24,6 +25,7 @@ import UiStatusBadge from '@/components/ui/UiStatusBadge.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import UiEmptyState from '@/components/ui/UiEmptyState.vue'
+import UiCourseCover from '@/components/ui/UiCourseCover.vue'
 import api from '@/service/api'
 
 const route = useRoute()
@@ -39,11 +41,11 @@ const titles = {
 }
 
 const subtitles = {
-  users: 'Quản lý danh sách tài khoản học viên (USER), cấp vai trò chuyên gia, khóa hoặc xóa tài khoản.',
-  reviewers: 'Quản lý tài khoản chuyên gia kiểm duyệt do quản trị viên cấp, hỗ trợ cấp lại mật khẩu, khóa hoặc xóa.',
+  users: 'Quản lý danh sách tài khoản học viên, khóa hoặc xóa tài khoản.',
+  reviewers: 'Quản lý tài khoản chuyên gia kiểm duyệt do quản trị viên tạo, hỗ trợ xác minh hồ sơ, cấp lại mật khẩu, khóa hoặc xóa.',
   providers: 'Quản lý tài khoản nhà phát triển khóa học đào tạo, hỗ trợ khóa hoặc xóa tài khoản.',
   categories: 'Tạo mới, chỉnh sửa và chuẩn hóa nhóm ngành đào tạo trên hệ thống.',
-  courses: 'Tra cứu toàn bộ khóa học và trạng thái kiểm duyệt, hiển thị.',
+  courses: 'Tra cứu toàn bộ khóa học, thông tin tóm tắt, trạng thái kiểm duyệt, phân công chuyên gia và bật/tắt hiển thị công khai.',
   materials: 'Quản lý tài liệu học tập và trạng thái hiển thị công khai.',
 }
 
@@ -85,18 +87,24 @@ const resetModal = reactive({
   error: '',
 })
 
-// Create Expert Account Modal
+// Create Expert Account Modal (3 fields only: hoTen, tenTaiKhoan, matKhauTamThoi)
 const createExpertModal = reactive({
   open: false,
   tenTaiKhoan: '',
   hoTen: '',
-  email: '',
-  soDienThoai: '',
   matKhauTamThoi: '',
   createdResult: null,
   copied: false,
   submitting: false,
   error: '',
+})
+
+// Course Visibility Confirmation Modal
+const courseVisModal = reactive({
+  open: false,
+  course: null,
+  nextVisibility: 'HIDDEN',
+  submitting: false,
 })
 
 // Verify Expert Profile Modal
@@ -112,6 +120,7 @@ const verifyModal = reactive({
 // Search & Filter state
 const searchQuery = ref('')
 const selectedFilter = ref('')
+const visibilityFilter = ref('')
 
 // Server-side pagination state (used for materials)
 const currentPage = ref(1)
@@ -129,8 +138,9 @@ const columns = computed(() => {
   }
   if (resource.value === 'courses') {
     return [
-      { key: 'tieuDe', label: 'Tên khóa học' },
-      { key: 'trangThaiDuyet', label: 'Kiểm duyệt' },
+      { key: 'tieuDe', label: 'Khóa học' },
+      { key: 'thongTin', label: 'Quy mô & Học phí' },
+      { key: 'trangThaiDuyet', label: 'Kiểm duyệt & Phân công' },
       { key: 'trangThaiHienThi', label: 'Hiển thị' },
     ]
   }
@@ -167,6 +177,7 @@ async function loadRows({ resetFilters = false } = {}) {
     successMessage.value = ''
     searchQuery.value = ''
     selectedFilter.value = ''
+    visibilityFilter.value = ''
     currentPage.value = 1
   }
 
@@ -237,6 +248,9 @@ const filteredRows = computed(() => {
         return false
       }
     }
+    if (resource.value === 'courses' && visibilityFilter.value && row.trangThaiHienThi !== visibilityFilter.value) {
+      return false
+    }
     return true
   })
 })
@@ -299,11 +313,7 @@ async function confirmUserAction() {
   successMessage.value = ''
 
   try {
-    if (userModal.type === 'grant-expert') {
-      const { data } = await api.post(`/admin/users/${user.maNguoiDung}/expert-role`, {})
-      rows.value = rows.value.filter((row) => row.maNguoiDung !== data.maNguoiDung)
-      successMessage.value = `Đã cấp vai trò Chuyên gia cho ${data.hoTen || data.email}. Tài khoản đã chuyển sang mục Chuyên gia.`
-    } else if (userModal.type === 'lock' || userModal.type === 'unlock') {
+    if (userModal.type === 'lock' || userModal.type === 'unlock') {
       const nextStatus = userModal.type === 'lock' ? 'LOCKED' : 'ACTIVE'
       const { data } = await api.patch(`/admin/users/${user.maNguoiDung}/status`, {
         trangThai: nextStatus,
@@ -375,8 +385,6 @@ function openCreateExpertModal() {
     open: true,
     tenTaiKhoan: '',
     hoTen: '',
-    email: '',
-    soDienThoai: '',
     matKhauTamThoi: '',
     createdResult: null,
     copied: false,
@@ -393,8 +401,6 @@ async function submitCreateExpert() {
     const payload = {
       tenTaiKhoan: createExpertModal.tenTaiKhoan.trim(),
       hoTen: createExpertModal.hoTen.trim(),
-      email: createExpertModal.email.trim(),
-      soDienThoai: createExpertModal.soDienThoai.trim() || null,
     }
     if (createExpertModal.matKhauTamThoi.trim()) {
       payload.matKhauTamThoi = createExpertModal.matKhauTamThoi.trim()
@@ -407,6 +413,44 @@ async function submitCreateExpert() {
     createExpertModal.error = unwrapResponseError(error, 'Không thể tạo tài khoản chuyên gia.')
   } finally {
     createExpertModal.submitting = false
+  }
+}
+
+function formatPrice(value) {
+  if (value === null || value === undefined || Number(value) <= 0) return 'Miễn phí'
+  return `${new Intl.NumberFormat('vi-VN').format(Number(value))} đ`
+}
+
+function askCourseVisibility(course) {
+  if (course.trangThaiDuyet !== 'APPROVED') return
+  courseVisModal.course = course
+  courseVisModal.nextVisibility = course.trangThaiHienThi === 'VISIBLE' ? 'HIDDEN' : 'VISIBLE'
+  courseVisModal.submitting = false
+  courseVisModal.open = true
+}
+
+async function confirmCourseVisibility() {
+  if (!courseVisModal.course || courseVisModal.submitting) return
+  courseVisModal.submitting = true
+  errorMessage.value = ''
+  successMessage.value = ''
+  const target = courseVisModal.course
+  const next = courseVisModal.nextVisibility
+  try {
+    const { data } = await api.patch(`/admin/courses/${target.maKhoaHoc}/visibility`, {
+      trangThaiHienThi: next,
+    })
+    target.trangThaiHienThi = data.trangThaiHienThi
+    successMessage.value =
+      next === 'HIDDEN'
+        ? `Đã ẩn khóa học “${target.tieuDe}” khỏi danh mục công khai và hệ thống gợi ý.`
+        : `Đã hiển thị công khai lại khóa học “${target.tieuDe}”.`
+    courseVisModal.open = false
+  } catch (error) {
+    errorMessage.value = unwrapResponseError(error, 'Không thể cập nhật trạng thái hiển thị khóa học.')
+    courseVisModal.open = false
+  } finally {
+    courseVisModal.submitting = false
   }
 }
 
@@ -489,6 +533,7 @@ function handleEscape(event) {
     if (resetModal.open) resetModal.open = false
     if (createExpertModal.open) createExpertModal.open = false
     if (verifyModal.open) verifyModal.open = false
+    if (courseVisModal.open) courseVisModal.open = false
   }
 }
 
@@ -607,6 +652,31 @@ onBeforeUnmount(() => {
         </select>
 
         <select
+          v-else-if="resource === 'courses'"
+          v-model="selectedFilter"
+          aria-label="Lọc trạng thái kiểm duyệt khóa học"
+          class="ui-input h-9 w-44 text-xs"
+        >
+          <option value="">Tất cả kiểm duyệt</option>
+          <option value="APPROVED">Đã phê duyệt</option>
+          <option value="PENDING">Chờ kiểm duyệt</option>
+          <option value="NEEDS_REVISION">Cần chỉnh sửa</option>
+          <option value="REJECTED">Bị từ chối</option>
+          <option value="DRAFT">Bản nháp</option>
+        </select>
+
+        <select
+          v-if="resource === 'courses'"
+          v-model="visibilityFilter"
+          aria-label="Lọc trạng thái hiển thị khóa học"
+          class="ui-input h-9 w-40 text-xs"
+        >
+          <option value="">Tất cả hiển thị</option>
+          <option value="VISIBLE">Đang công khai</option>
+          <option value="HIDDEN">Đã ẩn</option>
+        </select>
+
+        <select
           v-else-if="resource === 'materials'"
           v-model="selectedFilter"
           class="ui-input h-9 w-44 text-xs"
@@ -623,10 +693,10 @@ onBeforeUnmount(() => {
       <div class="flex items-center gap-2 text-xs text-slate-500">
         <span class="tabular-nums">{{ filteredRows.length }} / {{ isServerPaginated ? totalItems : rows.length }} bản ghi</span>
         <button
-          v-if="searchQuery || selectedFilter"
+          v-if="searchQuery || selectedFilter || visibilityFilter"
           type="button"
           class="ml-1 inline-flex items-center gap-1 font-semibold text-teal hover:underline"
-          @click="searchQuery = ''; selectedFilter = ''; currentPage = 1"
+          @click="searchQuery = ''; selectedFilter = ''; visibilityFilter = ''; currentPage = 1"
         >
           <X :size="12" aria-hidden="true" />
           <span>Xóa lọc</span>
@@ -646,7 +716,7 @@ onBeforeUnmount(() => {
         :description="resource === 'providers'
           ? 'Chưa có tài khoản nhà phát triển khóa học nào được phê duyệt.'
           : resource === 'reviewers'
-            ? 'Chưa có tài khoản chuyên gia nào. Bạn có thể cấp quyền Chuyên gia từ mục Tài khoản.'
+            ? 'Chưa có tài khoản chuyên gia nào. Nhấn “Tạo tài khoản chuyên gia” để tạo mới.'
             : 'Hệ thống chưa ghi nhận bản ghi nào trong mục này.'
         "
         :action-label="canEditCategories ? 'Tạo danh mục đầu tiên' : ''"
@@ -668,7 +738,7 @@ onBeforeUnmount(() => {
                 {{ column.label }}
               </th>
               <th
-                v-if="canEditCategories || isUserResource || resource === 'materials'"
+                v-if="canEditCategories || isUserResource || resource === 'courses' || resource === 'materials'"
                 class="whitespace-nowrap px-5 py-3 text-center"
               >
                 Thao tác
@@ -687,7 +757,58 @@ onBeforeUnmount(() => {
                 :key="column.key"
                 class="px-5 py-3.5 text-sm text-navy"
               >
-                <template v-if="['trangThaiDuyet', 'trangThaiHienThi'].includes(column.key)">
+                <template v-if="resource === 'courses' && column.key === 'tieuDe'">
+                  <div class="flex max-w-md items-start gap-3">
+                    <UiCourseCover
+                      :source="row.hinhAnh"
+                      :alt="`Ảnh bìa ${row.tieuDe || 'khóa học'}`"
+                      class="h-11 w-16 rounded-lg"
+                    />
+                    <div class="min-w-0">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="font-mono text-[11px] text-slate-400">#{{ row.maKhoaHoc }}</span>
+                        <span v-if="row.tenDanhMuc" class="rounded bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-teal-dark">
+                          {{ row.tenDanhMuc }}
+                        </span>
+                      </div>
+                      <p class="mt-0.5 font-semibold text-navy line-clamp-2">{{ row.tieuDe || `Khóa học #${row.maKhoaHoc}` }}</p>
+                      <p v-if="row.tenNhaCungCap" class="mt-0.5 text-xs text-slate-500">
+                        {{ row.tenNhaCungCap }}
+                      </p>
+                    </div>
+                  </div>
+                </template>
+
+                <template v-else-if="resource === 'courses' && column.key === 'thongTin'">
+                  <div class="whitespace-nowrap text-xs text-slate-600">
+                    <p class="font-semibold text-navy tabular-nums">{{ formatPrice(row.gia) }}</p>
+                    <p class="mt-0.5">
+                      {{ row.soLuongBaiHoc ?? 0 }} bài học
+                      <span v-if="row.thoiLuong"> · {{ row.thoiLuong }} phút</span>
+                    </p>
+                    <p v-if="row.trinhDo" class="text-[11px] text-slate-400">{{ row.trinhDo }}</p>
+                  </div>
+                </template>
+
+                <template v-else-if="resource === 'courses' && column.key === 'trangThaiDuyet'">
+                  <div class="max-w-xs space-y-1">
+                    <UiStatusBadge :status="row.trangThaiDuyet" />
+                    <p v-if="row.chuyenGiaPhanCong" class="text-[11px] text-slate-600">
+                      Chuyên gia: <strong class="text-navy">{{ row.chuyenGiaPhanCong }}</strong>
+                    </p>
+                    <p v-else-if="row.lyDoChuaPhanCong" class="text-[11px] leading-snug text-amber-dark">
+                      {{ row.lyDoChuaPhanCong }}
+                    </p>
+                  </div>
+                </template>
+
+                <template v-else-if="resource === 'courses' && column.key === 'trangThaiHienThi'">
+                  <UiStatusBadge :tone="row.trangThaiHienThi === 'VISIBLE' ? 'success' : 'neutral'">
+                    {{ row.trangThaiHienThi === 'VISIBLE' ? 'Đang công khai' : 'Đã ẩn' }}
+                  </UiStatusBadge>
+                </template>
+
+                <template v-else-if="['trangThaiDuyet', 'trangThaiHienThi'].includes(column.key)">
                   <UiStatusBadge :status="row[column.key]" />
                 </template>
 
@@ -785,18 +906,6 @@ onBeforeUnmount(() => {
               <!-- User / Expert / Provider Actions -->
               <td v-else-if="isUserResource" class="whitespace-nowrap px-5 py-3.5 text-center">
                 <div class="inline-flex flex-nowrap items-center justify-center gap-1.5">
-                  <!-- Only on USER table: Grant EXPERT -->
-                  <button
-                    v-if="resource === 'users'"
-                    type="button"
-                    class="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-surface px-2.5 text-xs font-semibold text-navy transition-colors hover:border-teal/50 hover:text-teal disabled:opacity-50"
-                    :disabled="busyUserId !== null"
-                    @click="askUserAction('grant-expert', row)"
-                  >
-                    <UserCheck :size="13" class="text-teal" aria-hidden="true" />
-                    <span>Cấp chuyên gia</span>
-                  </button>
-
                   <!-- Only on EXPERT table: Verify Profile & Reset Password -->
                   <button
                     v-if="resource === 'reviewers'"
@@ -844,6 +953,32 @@ onBeforeUnmount(() => {
                   >
                     <Trash2 :size="13" aria-hidden="true" />
                     <span>Xóa</span>
+                  </button>
+                </div>
+              </td>
+
+              <!-- Course Actions -->
+              <td v-else-if="resource === 'courses'" class="whitespace-nowrap px-5 py-3.5 text-center">
+                <div class="inline-flex items-center justify-center gap-1.5">
+                  <RouterLink
+                    :to="{ name: 'admin-course-detail', params: { id: row.maKhoaHoc } }"
+                    class="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-xs font-semibold text-navy hover:bg-subtle"
+                  >
+                    <Eye :size="13" aria-hidden="true" />
+                    <span>Chi tiết</span>
+                  </RouterLink>
+                  <button
+                    v-if="row.trangThaiDuyet === 'APPROVED'"
+                    type="button"
+                    class="inline-flex h-8 items-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition-colors"
+                    :class="row.trangThaiHienThi === 'VISIBLE'
+                      ? 'border-amber/40 bg-amber/5 text-amber-dark hover:bg-amber/10'
+                      : 'border-teal/40 bg-teal/5 text-teal-dark hover:bg-teal/10'"
+                    @click="askCourseVisibility(row)"
+                  >
+                    <EyeOff v-if="row.trangThaiHienThi === 'VISIBLE'" :size="13" aria-hidden="true" />
+                    <Eye v-else :size="13" aria-hidden="true" />
+                    <span>{{ row.trangThaiHienThi === 'VISIBLE' ? 'Ẩn' : 'Hiển thị' }}</span>
                   </button>
                 </div>
               </td>
@@ -960,8 +1095,7 @@ onBeforeUnmount(() => {
           <h2 class="font-display text-lg font-bold text-navy">
             <template v-if="userModal.type === 'lock'">Xác nhận khóa tài khoản</template>
             <template v-else-if="userModal.type === 'unlock'">Xác nhận mở khóa tài khoản</template>
-            <template v-else-if="userModal.type === 'delete'">Xác nhận xóa tài khoản</template>
-            <template v-else>Cấp quyền Chuyên gia kiểm duyệt</template>
+            <template v-else>Xác nhận xóa tài khoản</template>
           </h2>
 
           <p class="text-sm leading-relaxed text-slate-600">
@@ -971,11 +1105,8 @@ onBeforeUnmount(() => {
             <template v-else-if="userModal.type === 'unlock'">
               Mở khóa lại tài khoản <strong class="text-navy">{{ userModal.user?.hoTen || userModal.user?.tenTaiKhoan }}</strong> để người dùng có thể đăng nhập bình thường.
             </template>
-            <template v-else-if="userModal.type === 'delete'">
-              Xóa vĩnh viễn tài khoản <strong class="text-navy">{{ userModal.user?.hoTen || userModal.user?.tenTaiKhoan }}</strong>. Lưu ý: nếu tài khoản đã có dữ liệu khóa học, học tập hoặc kiểm duyệt, hệ thống sẽ từ chối xóa để bảo toàn dữ liệu.
-            </template>
             <template v-else>
-              Nâng cấp tài khoản <strong class="text-navy">{{ userModal.user?.hoTen || userModal.user?.tenTaiKhoan }}</strong> lên vai trò <strong>Chuyên gia (EXPERT)</strong> để có quyền kiểm duyệt khóa học và tài liệu.
+              Xóa vĩnh viễn tài khoản <strong class="text-navy">{{ userModal.user?.hoTen || userModal.user?.tenTaiKhoan }}</strong>. Lưu ý: nếu tài khoản đã có dữ liệu khóa học, học tập hoặc kiểm duyệt, hệ thống sẽ từ chối xóa để bảo toàn dữ liệu.
             </template>
           </p>
 
@@ -1150,25 +1281,16 @@ onBeforeUnmount(() => {
           </div>
 
           <form v-else class="space-y-3.5" @submit.prevent="submitCreateExpert">
-            <div class="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label class="mb-1 block text-xs font-semibold text-navy">Tên đăng nhập <span class="text-danger">*</span></label>
-                <input v-model="createExpertModal.tenTaiKhoan" type="text" class="ui-input" placeholder="vd: expert.nguyena" required minlength="3" maxlength="50">
-              </div>
-              <div>
-                <label class="mb-1 block text-xs font-semibold text-navy">Họ và tên <span class="text-danger">*</span></label>
-                <input v-model="createExpertModal.hoTen" type="text" class="ui-input" placeholder="Nguyễn Văn A" required>
-              </div>
+            <p class="rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600">
+              Quản trị viên chỉ cần tạo tài khoản đăng nhập ban đầu. Chuyên gia sẽ tự đổi mật khẩu ở lần đăng nhập đầu tiên và tự cập nhật email, số điện thoại cùng chuyên môn để gửi xác minh.
+            </p>
+            <div>
+              <label class="mb-1 block text-xs font-semibold text-navy">Họ và tên <span class="text-danger">*</span></label>
+              <input v-model="createExpertModal.hoTen" type="text" class="ui-input" placeholder="VD: Nguyễn Văn A" required>
             </div>
-            <div class="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label class="mb-1 block text-xs font-semibold text-navy">Email <span class="text-danger">*</span></label>
-                <input v-model="createExpertModal.email" type="email" class="ui-input" placeholder="expert@edusuggest.vn" required>
-              </div>
-              <div>
-                <label class="mb-1 block text-xs font-semibold text-navy">Số điện thoại</label>
-                <input v-model="createExpertModal.soDienThoai" type="text" class="ui-input" placeholder="09xxxxxxxx">
-              </div>
+            <div>
+              <label class="mb-1 block text-xs font-semibold text-navy">Tên đăng nhập <span class="text-danger">*</span></label>
+              <input v-model="createExpertModal.tenTaiKhoan" type="text" class="ui-input" placeholder="VD: expert.nguyena" required minlength="3" maxlength="50">
             </div>
             <div>
               <label class="mb-1 block text-xs font-semibold text-navy">Mật khẩu tạm thời (tùy chọn)</label>
@@ -1268,6 +1390,37 @@ onBeforeUnmount(() => {
               </UiButton>
             </footer>
           </form>
+        </section>
+      </div>
+    </Transition>
+
+    <!-- Course Visibility Confirmation Modal -->
+    <Transition name="es-fade">
+      <div
+        v-if="courseVisModal.open && courseVisModal.course"
+        class="fixed inset-0 z-50 flex items-center justify-center bg-navy/45 p-4 backdrop-blur-[2px]"
+        @click.self="courseVisModal.open = false"
+      >
+        <section class="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-2xl space-y-4" role="dialog" aria-modal="true">
+          <h2 class="font-display text-lg font-bold text-navy">
+            {{ courseVisModal.nextVisibility === 'HIDDEN' ? 'Xác nhận ẩn khóa học' : 'Xác nhận hiển thị công khai' }}
+          </h2>
+          <p class="text-sm leading-relaxed text-slate-600">
+            <template v-if="courseVisModal.nextVisibility === 'HIDDEN'">
+              Khóa học <strong class="text-navy">{{ courseVisModal.course.tieuDe }}</strong> sẽ bị ẩn khỏi danh mục công khai, tìm kiếm và hệ thống gợi ý. Học viên đã đăng ký vẫn giữ nguyên quyền học và dữ liệu đơn hàng được bảo toàn.
+            </template>
+            <template v-else>
+              Khóa học đã được phê duyệt <strong class="text-navy">{{ courseVisModal.course.tieuDe }}</strong> sẽ được hiển thị công khai trở lại cho người học.
+            </template>
+          </p>
+          <footer class="flex justify-end gap-2 border-t border-border/70 pt-4">
+            <button type="button" class="ui-button ui-button--outline ui-button--sm" :disabled="courseVisModal.submitting" @click="courseVisModal.open = false">
+              Hủy
+            </button>
+            <UiButton size="sm" :loading="courseVisModal.submitting" @click="confirmCourseVisibility">
+              {{ courseVisModal.nextVisibility === 'HIDDEN' ? 'Xác nhận ẩn' : 'Hiển thị công khai' }}
+            </UiButton>
+          </footer>
         </section>
       </div>
     </Transition>

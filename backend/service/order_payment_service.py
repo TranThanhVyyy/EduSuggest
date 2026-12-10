@@ -39,7 +39,7 @@ from schemas.commerce import (
     VNPayIpnResponse,
     VNPayReturnVerifyResponse,
 )
-from service import commerce_service, financial_event_service, notification_service
+from service import commerce_service, financial_event_service, notification_service, payment_method_service
 from service.commerce_service import (
     CommerceBadRequestError,
     CommerceConflictError,
@@ -54,17 +54,36 @@ from service.payment_providers import (
     CallbackVerificationResult,
     PaymentProviderError,
     PaymentSignatureError,
+    build_vnpay_pay_and_create_url,
+    build_vnpay_token_pay_url,
     compute_mock_callback_signature,
+    gateway_to_payment_env,
     get_payment_provider,
     is_vnpay_sandbox_configured,
+    resolve_payment_mode,
+    verify_vnpay_token_callback,
 )
 
 
-_MOCK_PAYMENT_ALLOWED_TEST_DBS = frozenset({"EduSuggest_phase4_test"})
+_MOCK_PAYMENT_ALLOWED_TEST_DBS = frozenset(
+    {"EduSuggest_phase4_test", "edusuggest_regression_test", "edusuggest_migration_rehearsal"}
+)
+
+
+def _current_target_payment_env() -> str:
+    settings = get_settings()
+    mode = resolve_payment_mode()
+    if mode == "LIVE":
+        return "LIVE"
+    if mode == "SANDBOX" or is_vnpay_sandbox_configured():
+        return "SANDBOX"
+    if settings.mock_payment_enabled and (settings.app_env or "").strip().lower() != "production":
+        return "MOCK"
+    return "SANDBOX"
 
 
 def get_commerce_capabilities() -> CommerceCapabilitiesResponse:
-    """Zero-DB-query runtime capability check so Production EduSuggest (24 tables) stays 100% safe."""
+    """Zero-DB-query runtime capability check so Production stays fail-closed by default."""
     settings = get_settings()
     enrollment_gate = bool(settings.commerce_enrollment_gate_enabled)
     mock_enabled = (
@@ -76,20 +95,36 @@ def get_commerce_capabilities() -> CommerceCapabilitiesResponse:
         enrollmentGateEnabled=enrollment_gate,
         mockPaymentEnabled=mock_enabled,
         vnpaySandboxEnabled=is_vnpay_sandbox_configured(),
+        paymentMode=resolve_payment_mode(),
         orderTtlMinutes=int(settings.order_payment_ttl_minutes),
     )
 
 
 def _assert_vnpay_sandbox_allowed(db: Session) -> None:
-    """Hard safety guard: VNPay Sandbox is OFF by default and NEVER runs against Production EduSuggest."""
+    """Hard safety guard: VNPay Sandbox is OFF by default.
+
+    Allowed on allowlisted test/staging DBs when configured, and on Production
+    'EduSuggest' ONLY when explicitly authorized via PAYMENT_MODE=SANDBOX +
+    ALLOW_PRODUCTION_VNPAY_SANDBOX=True + VNPAY_SANDBOX_ENABLED=True.
+    """
     if not is_vnpay_sandbox_configured():
         raise CommerceForbiddenError(
             "VNPay Sandbox chưa được bật hoặc chưa được cấu hình trên môi trường này."
         )
     current_db = str(db.execute(text("SELECT current_database()")).scalar_one() or "")
-    if current_db == "EduSuggest" or current_db not in _MOCK_PAYMENT_ALLOWED_TEST_DBS:
+    if current_db == "EduSuggest":
+        settings = get_settings()
+        if not (
+            resolve_payment_mode() == "SANDBOX"
+            and bool(getattr(settings, "allow_production_vnpay_sandbox", False))
+        ):
+            raise CommerceForbiddenError(
+                "VNPay Sandbox trên Production yêu cầu cấu hình tường minh PAYMENT_MODE=SANDBOX và ALLOW_PRODUCTION_VNPAY_SANDBOX=True."
+            )
+        return
+    if current_db not in _MOCK_PAYMENT_ALLOWED_TEST_DBS:
         raise CommerceForbiddenError(
-            "VNPay Sandbox chỉ được phép hoạt động trên cơ sở dữ liệu kiểm thử được cho phép."
+            "VNPay Sandbox chỉ được phép hoạt động trên cơ sở dữ liệu được cho phép."
         )
 
 
@@ -256,7 +291,7 @@ def preview_order(
         course = commerce_repository.get_course_with_relations(db, cid)
         enrollment = enrollments.get(cid)
         purchasable, reason, price, is_repurchase = _evaluate_purchasability(
-            course, enrollment
+            course, enrollment, target_payment_env=_current_target_payment_env()
         )
         if not purchasable or price is None or course is None:
             if enrollment is not None and enrollment.trangThaiQuyenHoc == "ACTIVE":
@@ -347,7 +382,9 @@ def create_order(
     for cid in target_ids:
         course = course_by_id.get(cid)
         enrollment = enrollments.get(cid)
-        purchasable, reason, price, _ = _evaluate_purchasability(course, enrollment)
+        purchasable, reason, price, _ = _evaluate_purchasability(
+            course, enrollment, target_payment_env=_current_target_payment_env()
+        )
         if not purchasable or price is None or course is None:
             if enrollment is not None and enrollment.trangThaiQuyenHoc == "ACTIVE":
                 raise CommerceConflictError(reason or "Bạn đã sở hữu khóa học này.")
@@ -383,6 +420,7 @@ def create_order(
         tongTien=total,
         donViTienTe="VND",
         trangThai="PENDING",
+        moiTruongThanhToan=_current_target_payment_env(),
         khoaChongTrung=scoped_idem_key,
         hanThanhToan=ttl,
         ngayTao=now,
@@ -540,6 +578,31 @@ def cancel_my_order(
 # ---------------------------------------------------------------------------
 # 4. Payment Initiation (Mock Sandbox — Idempotent + Pre-Payment Re-Validation)
 # ---------------------------------------------------------------------------
+def _resolve_safe_frontend_origin(request_origin: str | None) -> str:
+    """Match localhost vs 127.0.0.1 on the configured frontend port so browser sessionStorage survives VNPAY redirect."""
+    from urllib.parse import urlparse
+
+    settings = get_settings()
+    configured = (settings.frontend_url or "http://127.0.0.1:5173").strip().rstrip("/")
+    if not request_origin:
+        return configured
+    try:
+        cfg = urlparse(configured)
+        req = urlparse(request_origin.strip().rstrip("/"))
+        local_hosts = {"127.0.0.1", "localhost"}
+        if (
+            req.scheme in {"http", "https"}
+            and req.scheme == cfg.scheme
+            and req.port == cfg.port
+            and (req.hostname or "").lower() in local_hosts
+            and (cfg.hostname or "").lower() in local_hosts
+        ):
+            return f"{req.scheme}://{req.netloc}"
+    except Exception:
+        pass
+    return configured
+
+
 def initiate_payment(
     db: Session,
     user: NguoiDung,
@@ -548,6 +611,7 @@ def initiate_payment(
     *,
     idempotency_key: str,
     client_ip: str = "127.0.0.1",
+    request_origin: str | None = None,
 ) -> PaymentInitiateResponse:
     _assert_active_learner(user)
     clean_key = (idempotency_key or "").strip()
@@ -641,24 +705,97 @@ def initiate_payment(
         order.trangThai = "PENDING"
         order.ngayCapNhat = now
 
+    pay_env = gateway_to_payment_env(provider.gateway_code)
+    if order.moiTruongThanhToan != pay_env:
+        if not (order.thanhToans or []):
+            order.moiTruongThanhToan = pay_env
+            order.ngayCapNhat = now
+        else:
+            raise CommerceConflictError(
+                f"Đơn hàng thuộc môi trường {order.moiTruongThanhToan}, không thể khởi tạo giao dịch ở môi trường {pay_env}."
+            )
+
+    if payload.tongTienXacNhan is not None and Decimal(payload.tongTienXacNhan) != Decimal(order.tongTien):
+        raise CommerceConflictError(
+            "Tổng tiền đơn hàng đã thay đổi sau khi bạn xác nhận. Vui lòng kiểm tra và xác nhận lại."
+        )
+
+    # GĐ6.5H.1 Tokenization / Saved Payment Method validation (Quick Checkout or Pay & Create)
+    saved_method = None
+    decrypted_raw_token: str | None = None
+    token_flow: str = "STANDARD_PAY"
+    if payload.maPhuongThuc is not None:
+        payment_method_service.assert_tokenization_enabled()
+        if provider.gateway_code != "VNPAY_SANDBOX":
+            raise CommerceBadRequestError("Phương thức thanh toán đã lưu chỉ hỗ trợ qua VNPay.")
+        if not payload.xacNhanThanhToan:
+            raise CommerceBadRequestError(
+                "Bắt buộc xác nhận chủ động cho đơn hàng và số tiền trước khi thanh toán bằng phương thức đã lưu."
+            )
+        tmn_code = (get_settings().vnpay_tmn_code or "").strip()
+        saved_method, decrypted_raw_token = payment_method_service.get_active_owned_method_for_payment(
+            db,
+            user_id=user.maNguoiDung,
+            method_id=payload.maPhuongThuc,
+            expected_env=pay_env,
+            expected_merchant=tmn_code,
+        )
+        token_flow = "TOKEN_PAY"
+    elif payload.savePaymentMethod:
+        payment_method_service.assert_tokenization_enabled()
+        if provider.gateway_code != "VNPAY_SANDBOX":
+            raise CommerceBadRequestError("Chỉ hỗ trợ lưu phương thức thanh toán qua VNPay.")
+        token_flow = "PAY_AND_CREATE"
+
     txn_ref = _generate_internal_txn_ref(order.maDonHang, now)
     payment = ThanhToan(
         maDonHang=order.maDonHang,
         maNguoiDung=user.maNguoiDung,
         congThanhToan=provider.gateway_code,
+        moiTruongThanhToan=pay_env,
+        maPhuongThuc=(saved_method.maPhuongThucThanhToan if saved_method is not None else None),
         maGiaoDichNoiBo=txn_ref,
         soTien=Decimal(order.tongTien),
         donViTienTe=order.donViTienTe,
         trangThai="PENDING",
         khoaChongTrung=scoped_pay_key,
         daXacMinhChuKy=False,
-        duLieuPhanHoiAnToan={"isSimulated": provider.is_simulated, "stage": "INITIATED"},
+        duLieuPhanHoiAnToan={
+            "isSimulated": provider.is_simulated,
+            "stage": "INITIATED",
+            "tokenFlow": token_flow,
+            "consentSaveMethod": bool(payload.savePaymentMethod),
+            "consentPolicyVersion": payload.phienBanChinhSach,
+        },
         ngayTao=now,
         ngayCapNhat=now,
     )
     try:
         db.add(payment)
         db.flush()
+        if payload.xacNhanThanhToan or payload.maPhuongThuc is not None or payload.savePaymentMethod:
+            financial_event_service.record_payment_event(
+                db,
+                order_id=order.maDonHang,
+                payment_id=payment.maThanhToan,
+                event_type="PAYMENT_CONSENT_CONFIRMED",
+                source=provider.gateway_code,
+                safe_data={
+                    "userId": int(user.maNguoiDung),
+                    "orderId": int(order.maDonHang),
+                    "paymentMethodId": int(saved_method.maPhuongThucThanhToan) if saved_method else None,
+                    "amount": str(order.tongTien),
+                    "currency": order.donViTienTe,
+                    "paymentEnv": pay_env,
+                    "tokenFlow": token_flow,
+                    "consentSaveMethod": bool(payload.savePaymentMethod),
+                    "policyVersion": payload.phienBanChinhSach,
+                    "idempotencyKey": clean_key,
+                    "confirmedAt": now.isoformat(),
+                },
+                idempotency_key=f"consent:{payment.maGiaoDichNoiBo}",
+                now=now,
+            )
         financial_event_service.record_payment_event(
             db,
             order_id=order.maDonHang,
@@ -670,6 +807,7 @@ def initiate_payment(
                 "soTien": str(payment.soTien),
                 "congThanhToan": provider.gateway_code,
                 "isSimulated": provider.is_simulated,
+                "tokenFlow": token_flow,
             },
             idempotency_key=f"init:{payment.maGiaoDichNoiBo}",
             now=now,
@@ -684,16 +822,50 @@ def initiate_payment(
         else:
             raise
 
-    session = provider.create_session(
-        order_id=order.maDonHang,
-        order_number=order.maSoDonHang,
-        internal_txn_ref=payment.maGiaoDichNoiBo,
-        amount=Decimal(payment.soTien),
-        currency=payment.donViTienTe,
-        client_ip=client_ip,
-        created_at_utc=payment.ngayTao,
-        expires_at_utc=order.hanThanhToan,
-    )
+    settings = get_settings()
+    frontend_base = _resolve_safe_frontend_origin(request_origin)
+    vnp_ret = f"{frontend_base}/payment/vnpay/return"
+    vnp_cancel = f"{frontend_base}/payment/vnpay/return?orderId={order.maDonHang}&cancelled=1"
+    if token_flow == "TOKEN_PAY" and decrypted_raw_token:
+        payment_url = build_vnpay_token_pay_url(
+            user_id=user.maNguoiDung,
+            payment_env=pay_env,
+            order_number=order.maSoDonHang,
+            txn_ref=payment.maGiaoDichNoiBo,
+            amount=Decimal(payment.soTien),
+            raw_token=decrypted_raw_token,
+            return_url=vnp_ret,
+            cancel_url=vnp_cancel,
+            client_ip=client_ip,
+            created_at_utc=payment.ngayTao,
+        )
+    elif token_flow == "PAY_AND_CREATE":
+        payment_url = build_vnpay_pay_and_create_url(
+            user_id=user.maNguoiDung,
+            payment_env=pay_env,
+            order_number=order.maSoDonHang,
+            txn_ref=payment.maGiaoDichNoiBo,
+            amount=Decimal(payment.soTien),
+            return_url=vnp_ret,
+            cancel_url=vnp_cancel,
+            client_ip=client_ip,
+            created_at_utc=payment.ngayTao,
+        )
+    else:
+        session_kwargs = {
+            "order_id": order.maDonHang,
+            "order_number": order.maSoDonHang,
+            "internal_txn_ref": payment.maGiaoDichNoiBo,
+            "amount": Decimal(payment.soTien),
+            "currency": payment.donViTienTe,
+            "client_ip": client_ip,
+            "created_at_utc": payment.ngayTao,
+            "expires_at_utc": order.hanThanhToan,
+        }
+        if not provider.is_simulated:
+            session_kwargs["return_url_override"] = vnp_ret
+        session = provider.create_session(**session_kwargs)
+        payment_url = session.payment_url
     gateway_note = (
         "Giao dịch thanh toán mô phỏng (Sandbox) — không phát sinh tiền thật."
         if provider.is_simulated
@@ -709,7 +881,7 @@ def initiate_payment(
         soTien=Decimal(payment.soTien),
         donViTienTe=payment.donViTienTe,
         trangThai=payment.trangThai,
-        paymentUrl=session.payment_url,
+        paymentUrl=payment_url,
         hanThanhToan=order.hanThanhToan,
         ghiChu=gateway_note,
     )
@@ -734,6 +906,9 @@ def _apply_verified_callback(
         raise CommerceNotFoundError("Không tìm thấy mã giao dịch thanh toán.")
     if payment_ref.congThanhToan != expected_gateway:
         raise CommerceBadRequestError("Cổng thanh toán không khớp với giao dịch đã khởi tạo.")
+    expected_env = gateway_to_payment_env(expected_gateway)
+    if payment_ref.moiTruongThanhToan != expected_env:
+        raise CommerceBadRequestError("Môi trường thanh toán không khớp với giao dịch gốc.")
     if verified.order_id is not None and int(payment_ref.maDonHang) != int(verified.order_id):
         raise CommerceBadRequestError("Mã đơn hàng trong callback không khớp với mã giao dịch.")
 
@@ -1005,13 +1180,21 @@ def _apply_verified_callback(
         if _post_payment_hook is not None:
             _post_payment_hook()
 
+        grant_source = "PURCHASE" if payment.moiTruongThanhToan == "LIVE" else "SANDBOX_PURCHASE"
         for cid in course_ids:
             enr = existing_enrollments[cid]
-            if enr is not None and enr.trangThaiQuyenHoc == "REVOKED":
-                # Reactivate REVOKED enrollment while strictly preserving tienDo and LichSuHocTap
+            if enr is not None and (
+                enr.trangThaiQuyenHoc == "REVOKED"
+                or (
+                    payment.moiTruongThanhToan == "LIVE"
+                    and enr.nguonCapQuyen == "SANDBOX_PURCHASE"
+                )
+            ):
+                # Reactivate REVOKED or upgrade SANDBOX_PURCHASE -> LIVE PURCHASE while strictly preserving tienDo and LichSuHocTap
                 enr.trangThaiQuyenHoc = "ACTIVE"
                 enr.maDonHang = order.maDonHang
-                enr.nguonCapQuyen = "PURCHASE"
+                enr.nguonCapQuyen = grant_source
+                enr.moiTruongThanhToan = payment.moiTruongThanhToan
                 enr.ngayThuHoi = None
                 enr.lyDoThuHoi = None
             else:
@@ -1022,7 +1205,8 @@ def _apply_verified_callback(
                         ngayDangKy=now,
                         tienDo=Decimal("0"),
                         maDonHang=order.maDonHang,
-                        nguonCapQuyen="PURCHASE",
+                        nguonCapQuyen=grant_source,
+                        moiTruongThanhToan=payment.moiTruongThanhToan,
                         trangThaiQuyenHoc="ACTIVE",
                     )
                 )
@@ -1128,17 +1312,150 @@ def process_mock_payment_callback(
 # ---------------------------------------------------------------------------
 # 5b. GĐ4.5 VNPay Sandbox IPN (Authoritative) & Return URL (Read-Only)
 # ---------------------------------------------------------------------------
+def _parse_user_id_from_app_user_id(app_user_id: str) -> int | None:
+    parts = (app_user_id or "").strip().split("_U")
+    if len(parts) != 2 or not parts[1].isdigit():
+        return None
+    return int(parts[1])
+
+
 def process_vnpay_ipn(
     db: Session,
     query_params: dict[str, str],
     *,
     _post_payment_hook=None,
 ) -> VNPayIpnResponse:
-    """Official VNPay v2.1.0 IPN handler returning standard RspCode/Message JSON."""
+    """Official VNPay v2.1.0 IPN handler supporting BOTH standard pay (CamelCase) and Tokenization (snake_case)."""
     try:
         _assert_vnpay_sandbox_allowed(db)
     except CommerceForbiddenError:
         return VNPayIpnResponse(RspCode="99", Message="VNPay sandbox disabled")
+
+    # GĐ6.5H.1 Tokenization snake_case IPN branch (token_create, pay_and_create, token_pay, token_remove)
+    if "vnp_command" in query_params or "vnp_tmn_code" in query_params:
+        try:
+            tk = verify_vnpay_token_callback(query_params)
+        except PaymentSignatureError:
+            return VNPayIpnResponse(RspCode="97", Message="Invalid signature")
+        except PaymentProviderError:
+            return VNPayIpnResponse(RspCode="99", Message="Invalid request parameters")
+
+        cmd = str(tk["command"])
+        resp_code = str(tk["response_code"])
+        txn_status = str(tk["transaction_status"])
+        uid = _parse_user_id_from_app_user_id(str(tk["app_user_id"]))
+        pay_env = "SANDBOX"
+
+        if cmd == "token_create":
+            if resp_code == "00" and tk["raw_token"] and uid:
+                try:
+                    payment_method_service.save_verified_token_for_user(
+                        db,
+                        user_id=uid,
+                        gateway_code="VNPAY_SANDBOX",
+                        payment_env=pay_env,
+                        merchant_code=str(tk["tmn_code"]),
+                        raw_token=str(tk["raw_token"]),
+                        masked_card=tk["card_number"],  # type: ignore[arg-type]
+                        bank_code=tk["bank_code"],  # type: ignore[arg-type]
+                        card_type=tk["card_type"],  # type: ignore[arg-type]
+                    )
+                    db.commit()
+                except Exception:
+                    db.rollback()
+                    return VNPayIpnResponse(RspCode="99", Message="Token save error")
+            return VNPayIpnResponse(RspCode="00", Message="Confirm Success")
+
+        if cmd == "token_remove":
+            if resp_code == "00" and uid:
+                from models import PhuongThucThanhToan
+                from sqlalchemy import select as sa_select
+
+                revoking = list(
+                    db.scalars(
+                        sa_select(PhuongThucThanhToan)
+                        .where(
+                            PhuongThucThanhToan.maNguoiDung == uid,
+                            PhuongThucThanhToan.moiTruongThanhToan == pay_env,
+                            PhuongThucThanhToan.trangThai == "REVOKING",
+                        )
+                        .with_for_update()
+                    ).all()
+                )
+                now = _utc_now()
+                for row in revoking:
+                    row.trangThai = "REVOKED"
+                    row.laMacDinh = False
+                    row.ngayThuHoi = now
+                    row.ngayCapNhat = now
+                db.commit()
+            return VNPayIpnResponse(RspCode="00", Message="Confirm Success")
+
+        if cmd in {"pay_and_create", "token_pay"}:
+            try:
+                amount_x100 = Decimal(str(tk["amount_x100"] or "0"))
+                if amount_x100 <= 0 or (amount_x100 % Decimal("100")) != 0:
+                    return VNPayIpnResponse(RspCode="04", Message="Invalid amount")
+                amount_vnd = (amount_x100 / Decimal("100")).quantize(Decimal("1"))
+            except Exception:
+                return VNPayIpnResponse(RspCode="04", Message="Invalid amount")
+
+            is_paid = resp_code == "00" and (txn_status in {"", "00"})
+            outcome = "PAID" if is_paid else ("CANCELLED" if resp_code == "24" else "FAILED")
+            verified_cb = CallbackVerificationResult(
+                gateway="VNPAY_SANDBOX",
+                is_simulated=False,
+                internal_txn_ref=str(tk["txn_ref"]),
+                gateway_txn_id=tk["transaction_no"],  # type: ignore[arg-type]
+                order_id=None,
+                amount=amount_vnd,
+                currency="VND",
+                outcome=outcome,
+                response_code=resp_code or "99",
+                signature_valid=True,
+                safe_payload=dict(tk["safe_payload"]),  # type: ignore[arg-type]
+            )
+            try:
+                res = _apply_verified_callback(
+                    db, verified_cb, expected_gateway="VNPAY_SANDBOX", _post_payment_hook=_post_payment_hook
+                )
+            except CommerceNotFoundError:
+                return VNPayIpnResponse(RspCode="01", Message="Order not found")
+            except CommerceBadRequestError as exc:
+                msg = str(exc).lower()
+                if "số tiền" in msg or "tiền tệ" in msg or "amount" in msg:
+                    return VNPayIpnResponse(RspCode="04", Message="Invalid amount")
+                return VNPayIpnResponse(RspCode="99", Message="Invalid transaction")
+            except Exception:
+                return VNPayIpnResponse(RspCode="99", Message="Unknown error")
+
+            # If pay_and_create succeeded AND user consented to save card, save token in isolated try/except
+            # so a token-save error NEVER rolls back the PAID order or ACTIVE enrollment!
+            if cmd == "pay_and_create" and outcome == "PAID" and tk["raw_token"] and uid:
+                pay_row = commerce_repository.get_payment_by_internal_ref(db, str(tk["txn_ref"]), for_update=False)
+                meta = (pay_row.duLieuPhanHoiAnToan if pay_row and isinstance(pay_row.duLieuPhanHoiAnToan, dict) else {})
+                if pay_row is not None and int(pay_row.maNguoiDung) == uid and meta.get("consentSaveMethod") is True:
+                    try:
+                        saved = payment_method_service.save_verified_token_for_user(
+                            db,
+                            user_id=uid,
+                            gateway_code="VNPAY_SANDBOX",
+                            payment_env=pay_env,
+                            merchant_code=str(tk["tmn_code"]),
+                            raw_token=str(tk["raw_token"]),
+                            masked_card=tk["card_number"],  # type: ignore[arg-type]
+                            bank_code=tk["bank_code"],  # type: ignore[arg-type]
+                            card_type=tk["card_type"],  # type: ignore[arg-type]
+                            consent_policy_version=str(meta.get("consentPolicyVersion") or "v1.0-sandbox"),
+                        )
+                        pay_row.maPhuongThuc = saved.maPhuongThucThanhToan
+                        db.commit()
+                    except Exception:
+                        db.rollback()
+
+            if res.idempotentReplay:
+                return VNPayIpnResponse(RspCode="02", Message="Order already confirmed")
+            return VNPayIpnResponse(RspCode="00", Message="Confirm Success")
 
     provider = get_payment_provider("VNPAY_SANDBOX")
     try:
@@ -1178,12 +1495,25 @@ def verify_vnpay_return_readonly(
     _assert_active_learner(user)
     _assert_vnpay_sandbox_allowed(db)
     provider = get_payment_provider("VNPAY_SANDBOX")
+    is_token_return = bool(
+        query_params.get("vnp_command")
+        or (query_params.get("vnp_txn_ref") and not query_params.get("vnp_TxnRef"))
+    )
     try:
-        verified = provider.verify_callback(query_params)
+        if is_token_return:
+            token_cb = verify_vnpay_token_callback(query_params)
+            verified_txn_ref = str(token_cb.get("txn_ref") or "").strip()
+            verified_resp_code = str(token_cb.get("response_code") or "").strip()
+            if not verified_txn_ref:
+                raise PaymentProviderError("Thiếu vnp_txn_ref trong URL trả về từ VNPAY.")
+        else:
+            verified = provider.verify_callback(query_params)
+            verified_txn_ref = verified.internal_txn_ref
+            verified_resp_code = verified.response_code
     except PaymentSignatureError:
         return VNPayReturnVerifyResponse(
             signatureValid=False,
-            thongDiep="Chữ ký trên URL trả về từ VNPay không hợp lệ (có dấu hiệu bị thay đổi).",
+            thongDiep="Chữ ký trên URL trả về từ VNPAY không hợp lệ (có dấu hiệu bị thay đổi).",
         )
     except PaymentProviderError as exc:
         return VNPayReturnVerifyResponse(
@@ -1192,13 +1522,13 @@ def verify_vnpay_return_readonly(
         )
 
     payment = commerce_repository.get_payment_by_internal_ref(
-        db, verified.internal_txn_ref, for_update=False
+        db, verified_txn_ref, for_update=False
     )
     if payment is None or int(payment.maNguoiDung) != int(user.maNguoiDung):
         return VNPayReturnVerifyResponse(
             signatureValid=True,
-            maGiaoDichNoiBo=verified.internal_txn_ref,
-            vnpResponseCode=verified.response_code,
+            maGiaoDichNoiBo=verified_txn_ref,
+            vnpResponseCode=verified_resp_code,
             thongDiep="Không tìm thấy giao dịch thuộc tài khoản của bạn.",
         )
 
@@ -1207,10 +1537,10 @@ def verify_vnpay_return_readonly(
         signatureValid=True,
         maDonHang=payment.maDonHang,
         maGiaoDichNoiBo=payment.maGiaoDichNoiBo,
-        vnpResponseCode=verified.response_code,
+        vnpResponseCode=verified_resp_code,
         trangThaiDonHangHienTai=order.trangThai if order else None,
         thongDiep=(
-            "Đã xác minh chữ ký URL trả về. Trạng thái chính thức luôn được lấy từ hệ thống Backend (IPN)."
+            "Đã xác minh chữ ký URL trả về. Trạng thái chính thức luôn được lấy từ hệ thống."
         ),
     )
 

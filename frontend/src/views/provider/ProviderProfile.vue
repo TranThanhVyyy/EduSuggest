@@ -60,20 +60,19 @@ onBeforeUnmount(() => generatedObjectUrls.forEach((url) => URL.revokeObjectURL(u
 <template>
   <div class="mx-auto max-w-4xl space-y-5">
     <section>
-      <p class="text-sm text-muted">Tài khoản</p>
-      <h2 class="mt-1 text-2xl font-bold tracking-tight text-navy">Hồ sơ cá nhân</h2>
-      <p class="mt-2 text-sm text-muted">Chuyên môn và giới thiệu được đồng bộ với hồ sơ Provider trên Backend.</p>
+      <h2 class="text-2xl font-bold tracking-tight text-navy">Hồ sơ Nhà phát triển khóa học</h2>
+      <p class="mt-1.5 text-sm text-muted">Cập nhật chuyên môn và phần giới thiệu hiển thị trên khóa học của bạn.</p>
     </section>
 
-    <p v-if="isLoading" class="rounded-xl border border-slate-200 bg-white p-4 text-sm text-muted" role="status">Đang tải hồ sơ Provider…</p>
+    <p v-if="isLoading" class="rounded-xl border border-slate-200 bg-white p-4 text-sm text-muted" role="status">Đang tải hồ sơ…</p>
     <form v-else class="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6" @submit.prevent="save">
       <div class="flex flex-wrap items-center gap-4 border-b border-slate-100 pb-5">
-        <img v-if="form.avatarUrl" :src="form.avatarUrl" alt="Ảnh đại diện Provider" class="size-16 rounded-full object-cover">
-        <span v-else class="flex size-16 items-center justify-center rounded-full bg-primary/10 text-lg font-bold text-primary">{{ form.fullName.split(' ').slice(-1)[0]?.[0] || 'P' }}</span>
-        <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-navy hover:bg-background"><Upload :size="14" aria-hidden="true" /> Chọn avatar
+        <img v-if="form.avatarUrl" :src="form.avatarUrl" alt="Ảnh đại diện Nhà phát triển khóa học" class="size-16 rounded-full object-cover">
+        <span v-else class="flex size-16 items-center justify-center rounded-full bg-primary/10 text-lg font-bold text-primary">{{ form.fullName.split(' ').slice(-1)[0]?.[0] || 'N' }}</span>
+        <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-navy hover:bg-background"><Upload :size="14" aria-hidden="true" /> Xem trước ảnh đại diện
           <input type="file" accept="image/*" class="sr-only" @change="setAvatar">
         </label>
-        <span class="text-xs text-muted">Avatar chỉ xem trong phiên; Backend chưa có API lưu ảnh.</span>
+        <span class="text-xs text-muted">Ảnh đại diện hiện chỉ hỗ trợ xem trước trên phiên làm việc.</span>
       </div>
       <div class="mt-5 grid gap-4 sm:grid-cols-2">
         <label class="text-sm font-semibold text-navy">Họ tên
@@ -89,7 +88,6 @@ onBeforeUnmount(() => generatedObjectUrls.forEach((url) => URL.revokeObjectURL(u
           <textarea v-model="form.introduction" rows="4" class="mt-1.5 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-normal outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"></textarea>
         </label>
       </div>
-      <p class="mt-4 rounded-xl border border-slate-200 bg-background p-3 text-xs leading-5 text-muted">API hiện chỉ lưu chuyên môn và tiểu sử. Tên, email, tổ chức, kinh nghiệm và avatar không được gửi hoặc lưu cục bộ như dữ liệu nghiệp vụ.</p>
       <p v-if="errorMessage" class="mt-4 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm text-primary" role="alert">{{ errorMessage }}</p>
       <button type="submit" :disabled="isSaving" class="mt-5 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"><Save :size="15" aria-hidden="true" /> {{ isSaving ? 'Đang lưu…' : 'Lưu hồ sơ' }}</button>
     </form>

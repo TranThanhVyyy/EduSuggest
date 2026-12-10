@@ -1,0 +1,54 @@
+{
+  "generated_at": "2026-11-27T02:22:00+07:00",
+  "phase": "GĐ6.5",
+  "production_unchanged": true,
+  "production_environment": {
+    "frontend_url": "http://127.0.0.1:5173",
+    "backend_url": "http://127.0.0.1:8000",
+    "database": "EduSuggest",
+    "alembic_revision": "e5f6a7b8c9d0",
+    "tables": 35,
+    "feature_flags": {
+      "APP_ENV": "production",
+      "COMMERCE_ENROLLMENT_GATE_ENABLED": true,
+      "MOCK_PAYMENT_ENABLED": false,
+      "VNPAY_SANDBOX_ENABLED": false,
+      "FINANCIAL_INTEGRITY_WORKFLOW_ENABLED": false,
+      "PAYMENT_RECONCILIATION_WORKER_ENABLED": false,
+      "PAYMENT_AUTO_GATEWAY_QUERY_ENABLED": false,
+      "PAYMENT_AUTO_RESTORE_ENABLED": false,
+      "AUTO_ASSIGNMENT_WORKFLOW_ENABLED": true,
+      "AUTO_ASSIGNMENT_WORKER_ENABLED": true,
+      "ACCOUNTABILITY_ENABLED": true
+    },
+    "active_workers": [
+      {
+        "worker_id": "prod-assignment-worker-01",
+        "pid": 32604,
+        "database": "EduSuggest",
+        "status": "RUNNING"
+      }
+    ]
+  },
+  "staging_marketplace_environment": {
+    "frontend_url": "http://127.0.0.1:5176",
+    "backend_url": "http://127.0.0.1:8003",
+    "database": "EduSuggest_phase4_test",
+    "feature_flags": {
+      "APP_ENV": "development",
+      "COMMERCE_ENROLLMENT_GATE_ENABLED": true,
+      "MOCK_PAYMENT_ENABLED": true,
+      "VNPAY_SANDBOX_ENABLED": false,
+      "FINANCIAL_INTEGRITY_WORKFLOW_ENABLED": true,
+      "PAYMENT_RECONCILIATION_WORKER_ENABLED": false
+    }
+  },
+  "vnpay_sandbox_readiness": {
+    "protocol_v210_compliance": "PASS",
+    "vnpay_tmn_code_configured": false,
+    "vnpay_hash_secret_configured": false,
+    "vnpay_return_url_explicit": false,
+    "vnpay_ipn_url_public_https_configured": false,
+    "live_vnpay_sandbox_status": "BLOCKED"
+  }
+}

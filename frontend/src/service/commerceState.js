@@ -19,6 +19,7 @@ export const commerceState = reactive({
   enrollmentGateEnabled: false,
   mockPaymentEnabled: false,
   vnpaySandboxEnabled: false,
+  paymentMode: 'DISABLED',
   orderTtlMinutes: 15,
 
   loadedForUserId: null,
@@ -36,6 +37,88 @@ export const commerceState = reactive({
 
 let toastTimer = null
 let capabilitiesPromise = null
+
+const CHECKOUT_RETURN_CTX_KEY = 'edusuggest.checkoutReturnContext'
+const CHECKOUT_RETURN_TTL_MS = 2 * 60 * 60 * 1000 // 2 hours
+
+export function saveCheckoutReturnContext({ orderId, source, courseId = null, selectedCourseIds = null }) {
+  const userId = authState.user?.maNguoiDung ?? null
+  if (!userId) return
+  const normalizedSource = ['CART', 'BUY_NOW', 'ORDER_RETRY'].includes(String(source || '').toUpperCase())
+    ? String(source).toUpperCase()
+    : 'CART'
+  const payload = {
+    userId: Number(userId),
+    orderId: orderId ? Number(orderId) : null,
+    source: normalizedSource,
+    courseId: courseId && Number(courseId) > 0 ? Number(courseId) : null,
+    selectedCourseIds: Array.isArray(selectedCourseIds)
+      ? selectedCourseIds.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)
+      : null,
+    savedAt: Date.now(),
+  }
+  try {
+    sessionStorage.setItem(CHECKOUT_RETURN_CTX_KEY, JSON.stringify(payload))
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function getCheckoutReturnContext(expectedOrderId = null) {
+  const userId = authState.user?.maNguoiDung ?? null
+  if (!userId) return null
+  try {
+    const raw = sessionStorage.getItem(CHECKOUT_RETURN_CTX_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || Number(parsed.userId) !== Number(userId)) return null
+    if (!parsed.savedAt || Date.now() - Number(parsed.savedAt) > CHECKOUT_RETURN_TTL_MS) {
+      sessionStorage.removeItem(CHECKOUT_RETURN_CTX_KEY)
+      return null
+    }
+    if (expectedOrderId && parsed.orderId && Number(parsed.orderId) !== Number(expectedOrderId)) {
+      return null
+    }
+    return parsed
+  } catch {
+    return null
+  }
+}
+
+export function clearCheckoutReturnContext() {
+  try {
+    sessionStorage.removeItem(CHECKOUT_RETURN_CTX_KEY)
+  } catch {
+    // Ignore
+  }
+}
+
+export function resolveSafeCheckoutReturnRoute(order = null) {
+  const ctx = getCheckoutReturnContext(order?.maDonHang || null)
+  const src = ctx?.source || String(order?.nguonTao || '').toUpperCase()
+  if (src === 'ORDER_RETRY' && order?.maDonHang) {
+    return {
+      label: 'Quay lại đơn hàng',
+      to: { name: 'order-detail', params: { id: order.maDonHang } },
+      source: 'ORDER_RETRY',
+    }
+  }
+  if (src === 'BUY_NOW') {
+    const cid = ctx?.courseId || order?.items?.[0]?.maKhoaHoc || null
+    if (cid) {
+      return {
+        label: 'Quay lại khóa học',
+        to: { name: 'course-detail', params: { id: cid } },
+        source: 'BUY_NOW',
+      }
+    }
+  }
+  return {
+    label: 'Quay lại giỏ hàng',
+    to: { name: 'cart' },
+    source: 'CART',
+  }
+}
 
 export function showCommerceToast(message, variant = 'info') {
   if (toastTimer) {
@@ -80,6 +163,7 @@ export async function loadCommerceCapabilities(force = false) {
         commerceState.enrollmentGateEnabled = Boolean(caps?.enrollmentGateEnabled)
         commerceState.mockPaymentEnabled = Boolean(caps?.mockPaymentEnabled)
         commerceState.vnpaySandboxEnabled = Boolean(caps?.vnpaySandboxEnabled)
+        commerceState.paymentMode = String(caps?.paymentMode || 'DISABLED').toUpperCase()
         commerceState.orderTtlMinutes = Number(caps?.orderTtlMinutes) || 15
         commerceState.capabilitiesLoaded = true
         return commerceState

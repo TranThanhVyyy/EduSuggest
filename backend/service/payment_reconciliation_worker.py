@@ -359,11 +359,13 @@ class PaymentReconciliationWorker:
                             payment.ngayThanhToan = payment.ngayThanhToan or ts
                             order.trangThai = "PAID"
                             order.ngayThanhToan = order.ngayThanhToan or ts
+                            grant_src = "PURCHASE" if payment.moiTruongThanhToan == "LIVE" else "SANDBOX_PURCHASE"
                             for cid, enr in zip(course_ids, existing_enr, strict=True):
                                 if enr is not None and enr.trangThaiQuyenHoc == "REVOKED":
                                     enr.trangThaiQuyenHoc = "ACTIVE"
                                     enr.maDonHang = order.maDonHang
-                                    enr.nguonCapQuyen = "PURCHASE"
+                                    enr.nguonCapQuyen = grant_src
+                                    enr.moiTruongThanhToan = payment.moiTruongThanhToan
                                 else:
                                     db.add(
                                         DangKyKhoaHoc(
@@ -372,7 +374,8 @@ class PaymentReconciliationWorker:
                                             ngayDangKy=ts,
                                             tienDo=Decimal("0"),
                                             maDonHang=order.maDonHang,
-                                            nguonCapQuyen="PURCHASE",
+                                            nguonCapQuyen=grant_src,
+                                            moiTruongThanhToan=payment.moiTruongThanhToan,
                                             trangThaiQuyenHoc="ACTIVE",
                                         )
                                     )

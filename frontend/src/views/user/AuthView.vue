@@ -178,7 +178,7 @@ async function submit() {
         <div class="auth-form-heading">
           <p class="auth-eyebrow">Không gian học tập của bạn</p>
           <h2 id="auth-title">Chào mừng trở lại</h2>
-         
+        
         </div>
 
         <form class="auth-form" novalidate @submit.prevent="submit">

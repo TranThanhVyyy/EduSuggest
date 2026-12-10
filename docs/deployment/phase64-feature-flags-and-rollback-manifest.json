@@ -1,0 +1,47 @@
+{
+  "generated_at": "2026-11-27T02:10:00+07:00",
+  "phase": "GĐ6.4D",
+  "production_activation_status": "PRODUCTION WORKER RUNNING – READY FOR VALID SUBMISSIONS",
+  "production_worker_identity": {
+    "worker_id": "prod-assignment-worker-01",
+    "pid": 32604,
+    "database": "EduSuggest",
+    "alembic_revision": "e5f6a7b8c9d0",
+    "poll_interval_seconds": 5.0,
+    "lease_seconds": 60,
+    "log_file": "D:\\đồ án\\EduSuggest\\backend\\logs\\prod-assignment-worker\\prod-assignment-worker-01.jsonl",
+    "control_dir": "D:\\đồ án\\EduSuggest\\backend\\logs\\prod-assignment-worker"
+  },
+  "production_feature_flags_before": {
+    "AUTO_ASSIGNMENT_WORKFLOW_ENABLED": false,
+    "AUTO_ASSIGNMENT_WORKER_ENABLED": false,
+    "ACCOUNTABILITY_ENABLED": false,
+    "COMMERCE_ENROLLMENT_GATE_ENABLED": true,
+    "MOCK_PAYMENT_ENABLED": false,
+    "VNPAY_SANDBOX_ENABLED": false,
+    "FINANCIAL_INTEGRITY_WORKFLOW_ENABLED": false,
+    "PAYMENT_RECONCILIATION_WORKER_ENABLED": false
+  },
+  "production_feature_flags_after": {
+    "AUTO_ASSIGNMENT_WORKFLOW_ENABLED": true,
+    "AUTO_ASSIGNMENT_WORKER_ENABLED": true,
+    "ACCOUNTABILITY_ENABLED": true,
+    "COMMERCE_ENROLLMENT_GATE_ENABLED": true,
+    "MOCK_PAYMENT_ENABLED": false,
+    "VNPAY_SANDBOX_ENABLED": false,
+    "FINANCIAL_INTEGRITY_WORKFLOW_ENABLED": false,
+    "PAYMENT_RECONCILIATION_WORKER_ENABLED": false
+  },
+  "backup_manifest": "D:\\đồ án\\EduSuggest\\media\\phase64d-activation\\phase64d_backup_and_dryrun_manifest.json",
+  "ops_scripts": {
+    "start": "D:\\đồ án\\EduSuggest\\backend\\scripts\\prod_assignment_worker_start.ps1",
+    "status": "D:\\đồ án\\EduSuggest\\backend\\scripts\\prod_assignment_worker_status.ps1",
+    "stop": "D:\\đồ án\\EduSuggest\\backend\\scripts\\prod_assignment_worker_stop.ps1"
+  },
+  "emergency_rollback_procedure": [
+    "1. Restart Production Backend 8000 with AUTO_ASSIGNMENT_WORKFLOW_ENABLED=False to stop enqueueing new jobs.",
+    "2. Run backend/scripts/prod_assignment_worker_stop.ps1 to gracefully stop PID 32604 after current lease finishes.",
+    "3. Set AUTO_ASSIGNMENT_WORKER_ENABLED=False and ACCOUNTABILITY_ENABLED=False.",
+    "4. Preserve all committed PhanCongKiemDuyet, DanhGiaChuyenGia, and NhatKyKyLuatChuyenGia records (never reset DB or bulk-revoke)."
+  ]
+}

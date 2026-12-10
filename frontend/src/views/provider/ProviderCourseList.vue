@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { BookOpen, Eye, FileEdit, MoreHorizontal, Plus, Send, Trash2 } from 'lucide-vue-next'
+import { BookOpen, Eye, FileEdit, MoreHorizontal, Plus, Send, Trash2, Users } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import AdminModal from '@/components/admin/AdminModal.vue'
 import EmptyState from '@/components/reviewer/EmptyState.vue'
@@ -118,13 +118,20 @@ watch([query, statusFilter], () => { currentPage.value = 1 })
 watch(totalPages, (pages) => { if (currentPage.value > pages) currentPage.value = pages })
 
 function isEditable(course) {
-  return [PROVIDER_STATUS.draft, PROVIDER_STATUS.rejected, PROVIDER_STATUS.changesRequested].includes(course.status)
+  return [PROVIDER_STATUS.draft, PROVIDER_STATUS.changesRequested].includes(course.status)
 }
 
 function formatDate(value) {
   if (!value) return '—'
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium' }).format(date)
+}
+
+function formatPrice(value) {
+  if (value === null || value === undefined || value === '') return 'Chưa đặt giá'
+  const n = Number(value)
+  if (!Number.isFinite(n) || n <= 0) return 'Miễn phí'
+  return `${Math.round(n).toLocaleString('vi-VN')} ₫`
 }
 
 function statusClass(status) {
@@ -151,7 +158,7 @@ async function performAction() {
       await refreshCourses()
       toastMessage.value = 'Đã xóa bản nháp khóa học.'
     } else {
-      const wasResubmission = [PROVIDER_STATUS.rejected, PROVIDER_STATUS.changesRequested].includes(course.status)
+      const wasResubmission = course.status === PROVIDER_STATUS.changesRequested
       await submitProviderCourseRecord(course.id)
       await refreshCourses()
       loadError.value = ''
@@ -212,21 +219,23 @@ const modalDescription = computed(() => {
       <p v-if="isLoading" class="p-5 text-sm text-muted" role="status">Đang tải khóa học…</p>
       <p v-else-if="loadError" class="m-4 rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm text-primary" role="alert">{{ loadError }} <button type="button" class="ml-2 font-semibold underline" @click="refreshCourses">Thử lại</button></p>
       <div v-else-if="visibleCourses.length" class="overflow-x-auto lg:overflow-visible">
-        <table class="w-full min-w-[920px] text-left text-sm">
+        <table class="w-full min-w-[980px] text-left text-sm">
           <colgroup>
-            <col class="w-[32%]">
-            <col class="w-[19%]">
+            <col class="w-[29%]">
+            <col class="w-[15%]">
+            <col class="w-[12%]">
+            <col class="w-[10%]">
             <col class="w-[9%]">
             <col class="w-[11%]">
-            <col class="w-[12%]">
-            <col class="w-[17%]">
+            <col class="w-[14%]">
           </colgroup>
           <thead class="bg-background text-[11px] uppercase tracking-[0.06em] text-slate-500">
             <tr>
               <th scope="col" class="whitespace-nowrap px-5 py-3 font-semibold">Khóa học</th>
               <th scope="col" class="whitespace-nowrap px-3.5 py-3 font-semibold">Danh mục</th>
+              <th scope="col" class="whitespace-nowrap px-3.5 py-3 font-semibold">Học phí</th>
+              <th scope="col" class="whitespace-nowrap px-3.5 py-3 font-semibold">Đã mua</th>
               <th scope="col" class="whitespace-nowrap px-3.5 py-3 font-semibold">Bài học</th>
-              <th scope="col" class="whitespace-nowrap px-3.5 py-3 font-semibold">Cập nhật</th>
               <th scope="col" class="whitespace-nowrap px-3.5 py-3 font-semibold">Trạng thái</th>
               <th scope="col" class="whitespace-nowrap px-5 py-3 text-center font-semibold">Thao tác</th>
             </tr>
@@ -254,18 +263,24 @@ const modalDescription = computed(() => {
                     >
                       {{ course.title || 'Khóa học chưa đặt tên' }}
                     </RouterLink>
-                    <span class="mt-0.5 block text-xs text-slate-500 tabular-nums">#{{ course.id }}</span>
+                    <span class="mt-0.5 block text-xs text-slate-500 tabular-nums">#{{ course.id }} · Cập nhật {{ formatDate(course.updatedAt) }}</span>
                   </div>
                 </div>
               </th>
               <td class="px-3.5 py-4 text-xs leading-relaxed text-slate-600">
                 {{ course.category || 'Chưa phân loại' }}
               </td>
-              <td class="whitespace-nowrap px-3.5 py-4 text-xs font-medium text-slate-600 tabular-nums">
-                {{ course.lessons.length }} bài học
+              <td class="whitespace-nowrap px-3.5 py-4 text-xs font-semibold text-navy tabular-nums">
+                {{ formatPrice(course.price) }}
               </td>
-              <td class="whitespace-nowrap px-3.5 py-4 text-xs text-slate-500 tabular-nums">
-                {{ formatDate(course.updatedAt) }}
+              <td class="whitespace-nowrap px-3.5 py-4 text-xs font-medium text-teal-dark tabular-nums">
+                <span class="inline-flex items-center gap-1">
+                  <Users :size="13" aria-hidden="true" />
+                  <span>{{ (course.buyerCount ?? 0).toLocaleString('vi-VN') }} người</span>
+                </span>
+              </td>
+              <td class="whitespace-nowrap px-3.5 py-4 text-xs font-medium text-slate-600 tabular-nums">
+                {{ course.lessonCount ?? course.lessons.length }} bài học
               </td>
               <td class="whitespace-nowrap px-3.5 py-4">
                 <div class="flex flex-col items-start gap-1">
@@ -273,7 +288,7 @@ const modalDescription = computed(() => {
                     class="inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold"
                     :class="statusClass(course.status)"
                   >
-                    {{ PROVIDER_STATUS_LABELS[course.status] || course.status }}
+                    {{ PROVIDER_STATUS_LABELS[course.status] || 'Chưa xác định' }}
                   </span>
                   <span class="inline-flex items-center gap-1.5 pl-1 text-[11px] text-slate-500">
                     <span
@@ -378,8 +393,8 @@ const modalDescription = computed(() => {
       @close="modalOpen = false"
       @confirm="performAction"
     >
-      <p v-if="pendingAction?.type === 'delete'">Chỉ bản nháp đang ẩn, chưa gửi duyệt và chưa có bài học, đăng ký, lịch sử học hoặc nhận xét mới được xóa. Backend sẽ từ chối nếu khóa học có dữ liệu liên quan.</p>
-      <p v-else>Khóa học chỉ được chuyển sang trạng thái chờ kiểm duyệt. Provider không thể tự phê duyệt hoặc công khai nội dung.</p>
+      <p v-if="pendingAction?.type === 'delete'">Chỉ bản nháp đang ẩn, chưa gửi duyệt và chưa có bài học, đăng ký, lịch sử học hoặc nhận xét mới có thể xóa.</p>
+      <p v-else>Khóa học sẽ được chuyển sang trạng thái chờ kiểm duyệt. Nhà phát triển khóa học không thể tự phê duyệt hoặc công khai nội dung.</p>
     </AdminModal>
     <ToastMessage :message="toastMessage" @close="toastMessage = ''" />
   </div>

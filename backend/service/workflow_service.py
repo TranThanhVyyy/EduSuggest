@@ -2079,7 +2079,7 @@ def update_user_lesson_progress(
     client_timestamp_ms: int | None = None,
     da_ket_thuc_video: bool = False,
 ) -> dict:
-    course = get_user_course(db, course_id)
+    course = get_user_course(db, course_id, for_update=True)
     enrollment = _require_active_enrollment(db, user_id, course_id, for_update=True)
     lesson = workflow_repository.get_owned_lesson(db, course, lesson_id)
     if lesson is None:
@@ -2171,7 +2171,7 @@ def update_user_lesson_progress(
 
 
 def complete_user_lesson(db: Session, user_id: int, course_id: int, lesson_id: int) -> tuple[KhoaHoc, set[int]]:
-    course = get_user_course(db, course_id)
+    course = get_user_course(db, course_id, for_update=True)
     enrollment = _require_active_enrollment(db, user_id, course_id, for_update=True)
     lesson = workflow_repository.get_owned_lesson(db, course, lesson_id)
     if lesson is None:

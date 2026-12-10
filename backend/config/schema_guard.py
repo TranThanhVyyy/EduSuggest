@@ -15,8 +15,13 @@ REQUIRED_ORM_COLUMNS: tuple[tuple[str, str], ...] = (
     ("DangKyKhoaHoc", "trangThaiQuyenHoc"),
     ("DangKyKhoaHoc", "ngayThuHoi"),
     ("DangKyKhoaHoc", "lyDoThuHoi"),
+    ("DangKyKhoaHoc", "moiTruongThanhToan"),
+    ("DonHang", "moiTruongThanhToan"),
     ("ThanhToan", "daThuTien"),
     ("ThanhToan", "soTienDaThuThucTe"),
+    ("ThanhToan", "moiTruongThanhToan"),
+    ("ThanhToan", "maPhuongThuc"),
+    ("HoanTienNgoaiLe", "moiTruongThanhToan"),
     ("BaiHoc", "loaiNoiDung"),
     ("BaiHoc", "thoiLuongVideoGiay"),
     ("BaiHoc", "yeuCauKiemTra"),
@@ -32,6 +37,7 @@ REQUIRED_MARKETPLACE_TABLES: tuple[str, ...] = (
     "DonHang",
     "ChiTietDonHang",
     "ThanhToan",
+    "PhuongThucThanhToan",
 )
 
 REQUIRED_FINANCIAL_TABLES: tuple[str, ...] = (
@@ -71,7 +77,7 @@ def verify_database_schema_compatibility(
                 SELECT table_name, column_name
                 FROM information_schema.columns
                 WHERE table_schema = 'public'
-                  AND table_name IN ('DangKyKhoaHoc', 'ThanhToan', 'BaiHoc', 'LichSuHocTap')
+                  AND table_name IN ('DangKyKhoaHoc', 'DonHang', 'ThanhToan', 'HoanTienNgoaiLe', 'BaiHoc', 'LichSuHocTap')
                 """
             )
         ).fetchall()

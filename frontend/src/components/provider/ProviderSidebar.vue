@@ -195,7 +195,7 @@ function isActive(item) {
           </button>
         </div>
 
-        <nav class="mt-4 flex-1 space-y-5 overflow-y-auto px-3.5 pb-4" aria-label="Điều hướng Provider di động">
+        <nav class="mt-4 flex-1 space-y-5 overflow-y-auto px-3.5 pb-4" aria-label="Điều hướng Nhà phát triển khóa học di động">
           <section v-for="group in navGroups" :key="`mobile-${group.label}`">
             <p class="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">
               {{ group.label }}

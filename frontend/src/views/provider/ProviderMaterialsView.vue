@@ -97,7 +97,7 @@ function getCategoryName(categoryId) {
 }
 
 function isEditableMaterial(mat) {
-  return ['Draft', 'DRAFT', 'TuChoi', 'YeuCauChinhSua'].includes(mat.reviewStatus)
+  return ['Draft', 'DRAFT', 'YeuCauChinhSua'].includes(mat.reviewStatus)
 }
 
 function closeActionMenu() {

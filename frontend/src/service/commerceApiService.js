@@ -10,6 +10,15 @@ export function formatVnd(amount) {
   return `${new Intl.NumberFormat('vi-VN').format(num)} ₫`
 }
 
+export function formatCurrencyVnd(amount) {
+  if (amount === null || amount === undefined || amount === '') {
+    return '0 ₫'
+  }
+  const num = Number(amount)
+  if (Number.isNaN(num)) return '0 ₫'
+  return `${new Intl.NumberFormat('vi-VN').format(num)} ₫`
+}
+
 export function generateIdempotencyKey(prefix = 'es') {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}-${crypto.randomUUID()}`
@@ -130,10 +139,10 @@ export async function cancelOrder(orderId, lyDo = '') {
   return data
 }
 
-export async function initiatePayment(orderId, congThanhToan, idempotencyKey) {
+export async function initiatePayment(orderId, congThanhToan, idempotencyKey, extra = {}) {
   const { data } = await api.post(
     `/orders/${orderId}/payments`,
-    { congThanhToan },
+    { congThanhToan, ...extra },
     { headers: { 'Idempotency-Key': idempotencyKey } },
   )
   return data

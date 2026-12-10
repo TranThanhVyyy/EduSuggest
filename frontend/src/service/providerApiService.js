@@ -77,6 +77,8 @@ export function mapProviderCourse(course) {
     durationMinutes: course.thoiLuong,
     level: course.trinhDo || '',
     price: course.gia,
+    lessonCount: course.soLuongBaiHoc ?? lessons.length,
+    buyerCount: Number(course.soNguoiMua ?? 0),
     status: statusToUi[reviewStatus] || 'Draft',
     trangThaiDuyet: reviewStatus,
     visibility: course.trangThaiHienThi,

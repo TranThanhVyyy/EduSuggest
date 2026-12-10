@@ -16,7 +16,6 @@ import {
   PanelLeftOpen,
   Settings2,
   ShieldAlert,
-  Sparkles,
   Tags,
   UserCog,
   UserRound,
@@ -91,7 +90,6 @@ const menuGroups = [
     links: [
       { label: 'Cấu hình phân công', routeName: 'admin-assignment-config', icon: Settings2 },
       { label: 'Thông báo', routeName: 'admin-notifications', icon: Bell },
-      { label: 'Hệ thống gợi ý', routeName: 'admin-recommendations', icon: Sparkles },
       { label: 'Hồ sơ cá nhân', routeName: 'admin-profile', icon: UserRound },
     ],
   },

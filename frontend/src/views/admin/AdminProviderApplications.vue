@@ -101,7 +101,7 @@ onMounted(loadApplications)
     <p v-if="errorMessage" class="rounded-xl border border-primary/20 bg-primary/5 p-3 text-sm text-primary" role="alert">{{ errorMessage }}</p>
     <p v-if="toastMessage" class="rounded-xl border border-accent/20 bg-accent/5 p-3 text-sm text-navy" role="status">{{ toastMessage }}</p>
 
-    <div v-if="loading && !applications.length" class="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-muted">Đang tải hồ sơ từ Backend...</div>
+    <div v-if="loading && !applications.length" class="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-muted">Đang tải danh sách hồ sơ...</div>
     <EmptyState v-else-if="!applications.length" title="Không có hồ sơ" description="Không tìm thấy hồ sơ với trạng thái đã chọn." />
     <section v-else class="space-y-4">
       <article v-for="application in applications" :key="application.maDon" class="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">

@@ -178,7 +178,7 @@ onMounted(loadData)
         </label>
         <label class="flex items-start gap-3 rounded-lg border border-border/80 bg-canvas p-3 text-xs">
           <input v-model="form.tuDongKhoa" type="checkbox" class="mt-0.5 size-4 rounded border-border text-teal focus:ring-teal" />
-          <span><strong class="text-navy">Tự động khóa tài khoản khi đạt ngưỡng</strong><br /><span class="text-muted">Tự động chuyển tài khoản EXPERT sang LOCKED khi đạt số vi phạm xác nhận trong cửa sổ trượt.</span></span>
+          <span><strong class="text-navy">Tự động khóa tài khoản khi đạt ngưỡng</strong><br /><span class="text-muted">Tự động khóa tài khoản chuyên gia khi số vi phạm đã xác nhận đạt ngưỡng trong khoảng thời gian theo dõi.</span></span>
         </label>
         <label class="flex items-start gap-3 rounded-lg border border-border/80 bg-canvas p-3 text-xs">
           <input v-model="form.uuTienTuyetDoiChuyenMonChinh" type="checkbox" class="mt-0.5 size-4 rounded border-border text-teal focus:ring-teal" />

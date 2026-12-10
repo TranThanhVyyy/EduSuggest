@@ -215,6 +215,102 @@ def set_default_payment_method(
     return _to_safe_response(target)
 
 
+def _promote_next_default_if_needed(db: Session, *, user_id: int, payment_env: str, now: datetime) -> None:
+    """If user has no default ACTIVE method left, promote the newest ACTIVE method atomically."""
+    active_rows = list(
+        db.scalars(
+            select(PhuongThucThanhToan)
+            .where(
+                PhuongThucThanhToan.maNguoiDung == user_id,
+                PhuongThucThanhToan.moiTruongThanhToan == payment_env,
+                PhuongThucThanhToan.trangThai == "ACTIVE",
+            )
+            .order_by(PhuongThucThanhToan.ngayTao.desc())
+            .with_for_update()
+        ).all()
+    )
+    if active_rows and not any(bool(r.laMacDinh) for r in active_rows):
+        active_rows[0].laMacDinh = True
+        active_rows[0].ngayCapNhat = now
+
+
+def _execute_vnpay_token_remove_server_side(
+    remove_url: str,
+    *,
+    return_url_prefix: str,
+    expected_app_uid: str,
+) -> tuple[str, str | None, str]:
+    """Call VNPAY remove-token.html directly over TLS from Backend.
+    Returns (outcome, redirect_url, message) where outcome in {'REVOKED', 'REDIRECT', 'FAILED'}.
+    """
+    import urllib.error
+    import urllib.request
+    from urllib.parse import parse_qs, urljoin, urlparse
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+
+    opener = urllib.request.build_opener(_NoRedirect)
+    req = urllib.request.Request(remove_url, headers={"User-Agent": "EduSuggest-Backend/1.0"})
+    try:
+        with opener.open(req, timeout=15) as resp:
+            status_code = getattr(resp, "status", 200)
+            body = resp.read(2048).decode("utf-8", errors="replace").strip()
+            location = resp.headers.get("Location") or ""
+    except urllib.error.HTTPError as he:
+        status_code = he.code
+        location = he.headers.get("Location") or ""
+        try:
+            body = he.read(2048).decode("utf-8", errors="replace").strip()
+        except Exception:
+            body = ""
+    except Exception:
+        return (
+            "FAILED",
+            None,
+            "Không thể kết nối cổng VNPAY để xác nhận gỡ liên kết. Thẻ đã được khóa sử dụng để đảm bảo an toàn, vui lòng thử lại sau.",
+        )
+
+    # Case 1: Redirect response from VNPAY
+    if status_code in {301, 302, 303, 307, 308} and location:
+        abs_loc = urljoin(remove_url, location)
+        if abs_loc.startswith(return_url_prefix):
+            parsed_q = {k: v[0] for k, v in parse_qs(urlparse(abs_loc).query, keep_blank_values=True).items() if v}
+            try:
+                tk = verify_vnpay_token_callback(parsed_q)
+                cb_uid = str(tk.get("app_user_id") or "").strip()
+                if cb_uid and cb_uid != expected_app_uid:
+                    return ("FAILED", None, "Phản hồi từ cổng VNPAY không khớp với tài khoản hiện tại.")
+                code = str(tk.get("response_code") or "").strip()
+                if code in {"00", "84"}:
+                    return ("REVOKED", None, "Đã gỡ liên kết thẻ.")
+                return (
+                    "FAILED",
+                    None,
+                    "Cổng VNPAY chưa xác nhận gỡ liên kết thẻ. Thẻ đã được khóa sử dụng an toàn, vui lòng thử lại sau.",
+                )
+            except (PaymentSignatureError, PaymentProviderError):
+                return ("FAILED", None, "Không thể xác thực phản hồi từ cổng VNPAY. Vui lòng thử lại sau.")
+        # Interactive VNPAY confirmation page (only allow sandbox.vnpaytest.vn / sandbox.vnpayment.vn)
+        if abs_loc.startswith(("https://sandbox.vnpaytest.vn/", "https://sandbox.vnpayment.vn/")):
+            return ("REDIRECT", abs_loc, "Đang chuyển sang cổng VNPAY để xác nhận gỡ liên kết thẻ.")
+        return ("FAILED", None, "Phản hồi điều hướng từ VNPAY không hợp lệ. Vui lòng thử lại sau.")
+
+    # Case 2: Direct HTTP 200 query-string response from VNPAY (e.g. vnp_response_code=00 or 84)
+    if status_code == 200 and body:
+        parsed_body = {k: v[0] for k, v in parse_qs(body, keep_blank_values=True).items() if v}
+        code = str(parsed_body.get("vnp_response_code") or parsed_body.get("vnp_ResponseCode") or "").strip()
+        if code in {"00", "84"}:
+            return ("REVOKED", None, "Đã gỡ liên kết thẻ.")
+
+    return (
+        "FAILED",
+        None,
+        "Không thể xác nhận gỡ liên kết thẻ lúc này. Thẻ đã được khóa sử dụng để đảm bảo an toàn, vui lòng thử lại sau.",
+    )
+
+
 def initiate_remove_payment_method(
     db: Session,
     user: NguoiDung,
@@ -223,8 +319,9 @@ def initiate_remove_payment_method(
     client_ip: str = "127.0.0.1",
     request_origin: str | None = None,
 ) -> RemovePaymentMethodResponse:
-    """Atomically lock method -> transition ACTIVE/REVOKING -> REVOKING (immediately blocks token_pay)
-    and return VNPay token_remove URL. NEVER deletes order/payment history!
+    """Atomically lock method -> transition ACTIVE/REVOKING -> REVOKING (immediately blocks token_pay),
+    call VNPAY token_remove server-side over TLS, and finalize REVOKED on authoritative VNPAY confirmation (00 or 84).
+    NEVER deletes order/payment/enrollment history!
     """
     _assert_active_learner(user)
     env_name, _gw, tmn = _active_token_env_and_merchant()
@@ -244,7 +341,7 @@ def initiate_remove_payment_method(
             maPhuongThucThanhToan=row.maPhuongThucThanhToan,
             trangThai="REVOKED",
             redirectUrl=None,
-            thongDiep="Phương thức thanh toán này đã được hủy liên kết trước đó.",
+            thongDiep="Đã gỡ liên kết thẻ.",
         )
 
     now = _utc_now()
@@ -264,25 +361,57 @@ def initiate_remove_payment_method(
         raise CommerceConflictError(str(exc)) from exc
 
     if row.maMerchant != tmn:
-        raise CommerceConflictError("Merchant của token không khớp cấu hình hiện tại.")
+        raise CommerceConflictError("Merchant của phương thức thanh toán không khớp cấu hình hiện tại.")
 
     frontend_base = _resolve_safe_frontend_origin(request_origin)
     txn_ref = f"TKRM-{now.strftime('%Y%m%d%H%M%S')}-PM{row.maPhuongThucThanhToan}-{uuid.uuid4().hex[:6].upper()}"
+    return_url_prefix = f"{frontend_base}/payment/vnpay/token-return"
     url = build_vnpay_token_remove_url(
         user_id=user.maNguoiDung,
         payment_env=env_name,
         txn_ref=txn_ref,
         raw_token=raw_token,
-        return_url=f"{frontend_base}/payment/vnpay/token-return?removeTxn={txn_ref}&pmId={row.maPhuongThucThanhToan}",
+        return_url=f"{return_url_prefix}?removeTxn={txn_ref}&pmId={row.maPhuongThucThanhToan}",
         cancel_url=f"{frontend_base}/account/payment-methods?removeCancelled=1&pmId={row.maPhuongThucThanhToan}",
         client_ip=client_ip,
     )
-    return RemovePaymentMethodResponse(
-        maPhuongThucThanhToan=row.maPhuongThucThanhToan,
-        trangThai="REVOKING",
-        redirectUrl=url,
-        thongDiep="Phương thức đã ngừng sử dụng ngay lập tức. Đang chuyển sang VNPAY để xác nhận gỡ liên kết.",
+
+    outcome, next_redirect, msg = _execute_vnpay_token_remove_server_side(
+        url,
+        return_url_prefix=return_url_prefix,
+        expected_app_uid=build_vnpay_app_user_id(user.maNguoiDung, env_name),
     )
+
+    if outcome == "REVOKED":
+        done_at = _utc_now()
+        locked = db.scalars(
+            select(PhuongThucThanhToan)
+            .where(PhuongThucThanhToan.maPhuongThucThanhToan == method_id)
+            .with_for_update()
+        ).first()
+        if locked is not None:
+            locked.trangThai = "REVOKED"
+            locked.laMacDinh = False
+            locked.ngayThuHoi = done_at
+            locked.ngayCapNhat = done_at
+        _promote_next_default_if_needed(db, user_id=user.maNguoiDung, payment_env=env_name, now=done_at)
+        db.commit()
+        return RemovePaymentMethodResponse(
+            maPhuongThucThanhToan=method_id,
+            trangThai="REVOKED",
+            redirectUrl=None,
+            thongDiep=msg,
+        )
+
+    if outcome == "REDIRECT" and next_redirect:
+        return RemovePaymentMethodResponse(
+            maPhuongThucThanhToan=method_id,
+            trangThai="REVOKING",
+            redirectUrl=next_redirect,
+            thongDiep=msg,
+        )
+
+    raise CommerceConflictError(msg)
 
 
 def verify_vnpay_token_return(
@@ -355,7 +484,7 @@ def verify_vnpay_token_return(
                 command=cmd,
                 outcome="LINKED",
                 vnpResponseCode=resp_code,
-                thongDiep="Đã liên kết phương thức thanh toán qua VNPAY thành công.",
+                thongDiep="Đã liên kết phương thức thanh toán.",
                 method=_to_safe_response(saved),
             )
         return PaymentMethodVnpayReturnResponse(

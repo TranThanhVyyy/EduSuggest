@@ -1,5 +1,6 @@
-﻿# EduSuggest Production Assignment Worker - Status Check Script
-$ControlDir = "D:\đồ án\EduSuggest\backend\logs\prod-assignment-worker"
+# EduSuggest Production Assignment Worker - Status Check Script (ASCII-safe $PSScriptRoot)
+$BackendDir = Split-Path -Parent $PSScriptRoot
+$ControlDir = Join-Path $BackendDir "logs\prod-assignment-worker"
 Write-Host "=== PID Control Files ==="
 if (Test-Path $ControlDir) {
     Get-ChildItem $ControlDir -Filter "worker-*.pid" | ForEach-Object {
