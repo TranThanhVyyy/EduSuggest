@@ -71,6 +71,29 @@ export async function retryAdminQueueJob(jobId) {
   return data
 }
 
+export async function fetchAdminQueueHealth() {
+  const { data } = await api.get('/admin/assignments/queue/health')
+  return data
+}
+
+export async function recoverAdminCourseQueue(courseId) {
+  const { data } = await api.post(`/admin/assignments/queue/recover-course/${courseId}`)
+  return data
+}
+
+export async function requestAdminCourseResubmit(courseId, reason = '') {
+  const params = reason?.trim() ? { reason: reason.trim() } : {}
+  const { data } = await api.post(`/admin/assignments/queue/request-resubmit/${courseId}`, null, { params })
+  return data
+}
+
+export async function fetchAdminTargetCandidates(targetType, targetId) {
+  const { data } = await api.get('/admin/assignments/candidates', {
+    params: { target_type: targetType, target_id: targetId },
+  })
+  return data
+}
+
 export async function fetchAdminWorkload() {
   const { data } = await api.get('/admin/assignments/workload')
   return data
@@ -153,6 +176,38 @@ export async function rejectAvailabilityRequest(requestId, ghiChuXuLy) {
 export async function revokeAvailabilityRequest(requestId, lyDoHuy) {
   const { data } = await api.post(`/admin/availability/${requestId}/revoke`, { lyDoHuy })
   return data
+}
+
+export const ELIGIBILITY_REASON_LABELS = {
+  ROLE_NOT_EXPERT: 'Không có vai trò chuyên gia',
+  ACCOUNT_NOT_ACTIVE: 'Tài khoản đang bị khóa hoặc ngừng hoạt động',
+  PASSWORD_CHANGE_REQUIRED: 'Chưa đổi mật khẩu lần đầu',
+  EXPERT_PROFILE_NOT_FOUND: 'Chưa có hồ sơ chuyên gia',
+  PROFILE_NOT_VERIFIED: 'Hồ sơ chưa được xác minh',
+  NO_ACTIVE_SPECIALTY: 'Chưa có chuyên môn hoạt động',
+  SPECIALTY_NOT_MATCHED: 'Không khớp chuyên môn',
+  WORKLOAD_LIMIT_REACHED: 'Đã đủ tải nhiệm vụ',
+  AVAILABILITY_PAUSED: 'Đang tạm ngừng nhận nhiệm vụ',
+  DECLINED_IN_CURRENT_ROUND: 'Đã từ chối nhiệm vụ này',
+  EXPIRED_IN_CURRENT_ROUND: 'Đã quá hạn tiếp nhận nhiệm vụ này',
+  CONFLICT_OF_INTEREST: 'Có xung đột lợi ích với tác giả',
+  TARGET_CATEGORY_MISSING: 'Nội dung chưa có danh mục',
+  TARGET_NOT_PENDING: 'Nội dung không ở trạng thái chờ duyệt',
+  TARGET_ROUND_INVALID: 'Trạng thái kiểm duyệt không hợp lệ',
+  TARGET_NOT_FOUND: 'Không tìm thấy nội dung',
+  TARGET_NOT_STANDALONE_MATERIAL: 'Chỉ tài liệu độc lập mới cần kiểm duyệt',
+  ACTIVE_ASSIGNMENT_EXISTS: 'Nội dung đã có chuyên gia phụ trách',
+  NO_ELIGIBLE_EXPERT: 'Chưa có chuyên gia phù hợp',
+}
+
+export function formatEligibilityReason(code) {
+  const key = String(code || '').trim().toUpperCase()
+  return ELIGIBILITY_REASON_LABELS[key] || String(code || '')
+}
+
+export function formatEligibilityReasons(reasons) {
+  if (!Array.isArray(reasons) || reasons.length === 0) return 'Không đủ điều kiện'
+  return reasons.map((r) => formatEligibilityReason(r)).join(', ')
 }
 
 // =====================================================================

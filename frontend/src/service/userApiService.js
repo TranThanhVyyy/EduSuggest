@@ -33,6 +33,11 @@ function mapCourse(course) {
     reviewStatus: course.trangThaiDuyet,
     visibility: course.trangThaiHienThi,
     lessonCount: course.soLuongBaiHoc != null ? Number(course.soLuongBaiHoc) : Math.max(lessons.length, publicSyllabus.length),
+    rating: course.diemDanhGiaTrungBinh != null ? Number(course.diemDanhGiaTrungBinh) : null,
+    reviewCount: Number(course.soLuotDanhGia || 0),
+    approvedAt: course.ngayDuyet || null,
+    createdAt: course.ngayTao || null,
+    updatedAt: course.ngayCapNhat || null,
     publicSyllabus,
     lessons,
   }
@@ -49,6 +54,8 @@ function mapRecommendedCourse(course) {
     level: course.trinhDo || '',
     duration: course.thoiLuong == null ? '' : `${course.thoiLuong}`,
     price: course.gia == null ? null : Number(course.gia),
+    rating: course.diemDanhGiaTrungBinh != null ? Number(course.diemDanhGiaTrungBinh) : null,
+    reviewCount: Number(course.soLuotDanhGia || 0),
     score: course.score,
     reasonCodes: course.reasonCodes || [],
   }
@@ -67,8 +74,43 @@ function mapRecommendedMaterial(material) {
   }
 }
 
+export async function fetchUserDashboard() {
+  const { data } = await api.get('/user/dashboard')
+  return {
+    ...data,
+    tiepTucHocTap: data.tiepTucHocTap
+      ? {
+          ...data.tiepTucHocTap,
+          coverImageUrl: resolveMediaUrl(data.tiepTucHocTap.hinhAnh),
+        }
+      : null,
+    tienDoKhoaHoc: {
+      dangHoc: (data.tienDoKhoaHoc?.dangHoc || []).map((c) => ({
+        ...c,
+        coverImageUrl: resolveMediaUrl(c.hinhAnh),
+      })),
+      daHoanThanh: (data.tienDoKhoaHoc?.daHoanThanh || []).map((c) => ({
+        ...c,
+        coverImageUrl: resolveMediaUrl(c.hinhAnh),
+      })),
+      chuaBatDau: (data.tienDoKhoaHoc?.chuaBatDau || []).map((c) => ({
+        ...c,
+        coverImageUrl: resolveMediaUrl(c.hinhAnh),
+      })),
+    },
+    goiYKhoaHoc: {
+      strategy: data.goiYKhoaHoc?.strategy || 'none',
+      personalized: Boolean(data.goiYKhoaHoc?.personalized),
+      items: (data.goiYKhoaHoc?.items || []).map((course) => ({
+        ...mapRecommendedCourse(course),
+        category: course.tenDanhMuc || '',
+      })),
+    },
+  }
+}
+
 export async function fetchUserCourses({ query, categoryId } = {}) {
-  const params = { limit: 100 }
+  const params = { limit: 500 }
   if (query?.trim()) params.query = query.trim()
   if (categoryId) params.category_id = Number(categoryId)
   const { data } = await api.get('/courses', { params })
@@ -213,6 +255,10 @@ export async function fetchLearningCourse(courseId) {
       contentType: lesson.loaiNoiDung || ((lesson.coVideoNoiBo || lesson.duongDanVideo) ? 'VIDEO' : 'TEXT'),
       videoDurationSeconds: lesson.thoiLuongVideoGiay ?? null,
       requiresQuiz: Boolean(lesson.yeuCauKiemTra),
+      quizReady: Boolean(lesson.coDeKiemTraSanSang),
+      quizPassed: Boolean(lesson.daDatKiemTra),
+      quizAttemptCount: Number(lesson.soLanLamKiemTra || 0),
+      quizStatus: lesson.trangThaiKiemTra || (lesson.yeuCauKiemTra ? 'UNAVAILABLE' : 'NONE'),
       completed: Boolean(lesson.daHoanThanh),
       lastWatchSeconds: lesson.viTriXemCuoiGiay ?? null,
       furthestWatchSeconds: lesson.viTriXaNhatGiay ?? null,

@@ -125,7 +125,7 @@ async function confirmAction({ action, note }) {
           <header class="flex flex-wrap items-start justify-between gap-3 border-b border-border/70 pb-5">
             <div class="min-w-0 flex-1 space-y-1.5">
               <p class="text-xs font-semibold uppercase tracking-[0.08em] text-teal-dark">
-                {{ isCourse ? 'Khóa học' : 'Tài liệu' }} #{{ item.id }}
+                {{ isCourse ? 'Khóa học' : 'Tài liệu' }}
               </p>
               <h1 class="font-display text-2xl font-bold tracking-tight text-navy">
                 {{ item.title }}

@@ -17,6 +17,7 @@ import UiEmptyState from '@/components/ui/UiEmptyState.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import UiStatusBadge from '@/components/ui/UiStatusBadge.vue'
 import { formatDateTimeVi } from '@/service/adminPhase3ApiService'
+import { scrollPageToTop } from '@/utils/scroll'
 import {
   DECLINE_REASON_OPTIONS,
   acceptMyAssignment,
@@ -24,6 +25,7 @@ import {
   extractApiError,
   fetchMyAssignments,
   formatRemainingTime,
+  startMyAssignment,
 } from '@/service/expertPhase3ApiService'
 
 const props = defineProps({
@@ -56,7 +58,7 @@ const declineError = ref('')
 
 const STATUS_META = {
   ASSIGNED: { label: 'Chờ tiếp nhận', tone: 'warning' },
-  ACCEPTED: { label: 'Đã tiếp nhận', tone: 'info' },
+  ACCEPTED: { label: 'Đang kiểm duyệt', tone: 'teal' },
   IN_PROGRESS: { label: 'Đang kiểm duyệt', tone: 'teal' },
   COMPLETED: { label: 'Hoàn thành', tone: 'success' },
   DECLINED: { label: 'Đã từ chối', tone: 'danger' },
@@ -64,14 +66,68 @@ const STATUS_META = {
   CANCELLED: { label: 'Đã thu hồi', tone: 'neutral' },
 }
 
+const ASSIGNMENT_PRIORITY = {
+  ASSIGNED: 0,
+  IN_PROGRESS: 1,
+  ACCEPTED: 2,
+  COMPLETED: 3,
+  DECLINED: 4,
+  EXPIRED: 5,
+  CANCELLED: 6,
+}
+
+function toTimestamp(value, fallback = Number.MAX_SAFE_INTEGER) {
+  if (!value) return fallback
+  const ms = new Date(value).getTime()
+  return Number.isFinite(ms) ? ms : fallback
+}
+
+const STATUS_TABS = computed(() => {
+  const all = items.value
+  const assignedCount = all.filter((i) => i.trangThai === 'ASSIGNED').length
+  const activeCount = all.filter((i) => ['IN_PROGRESS', 'ACCEPTED'].includes(i.trangThai)).length
+  const completedCount = all.filter((i) => i.trangThai === 'COMPLETED').length
+  const closedCount = all.filter((i) => ['DECLINED', 'EXPIRED', 'CANCELLED'].includes(i.trangThai)).length
+
+  const tabs = [
+    { key: '', label: 'Tất cả', count: all.length, tone: 'navy' },
+    { key: 'ASSIGNED', label: 'Chờ tiếp nhận', count: assignedCount, tone: 'amber' },
+    { key: 'ACTIVE', label: 'Đang kiểm duyệt', count: activeCount, tone: 'teal' },
+    { key: 'COMPLETED', label: 'Hoàn thành', count: completedCount, tone: 'emerald' },
+  ]
+  if (closedCount > 0 || statusFilter.value === 'CLOSED') {
+    tabs.push({ key: 'CLOSED', label: 'Từ chối / Đã đóng', count: closedCount, tone: 'slate' })
+  }
+  return tabs
+})
+
 const filteredItems = computed(() => {
   const q = searchQuery.value.trim().toLocaleLowerCase('vi')
-  if (!q) return items.value
-  return items.value.filter((item) => {
+  const st = statusFilter.value
+  const base = items.value.filter((item) => {
+    if (st === 'ASSIGNED' && item.trangThai !== 'ASSIGNED') return false
+    if (st === 'ACTIVE' && !['IN_PROGRESS', 'ACCEPTED'].includes(item.trangThai)) return false
+    if (st === 'COMPLETED' && item.trangThai !== 'COMPLETED') return false
+    if (st === 'CLOSED' && !['DECLINED', 'EXPIRED', 'CANCELLED'].includes(item.trangThai)) return false
+    if (st && !['ASSIGNED', 'ACTIVE', 'COMPLETED', 'CLOSED'].includes(st) && item.trangThai !== st) return false
+    if (!q) return true
     const hay = [String(item.maPhanCong), item.tieuDeDoiTuong || '', item.loaiDoiTuong || '', item.lyDoPhanCong || '']
       .join(' ')
       .toLocaleLowerCase('vi')
     return hay.includes(q)
+  })
+  return base.slice().sort((a, b) => {
+    const pa = ASSIGNMENT_PRIORITY[a.trangThai] ?? 9
+    const pb = ASSIGNMENT_PRIORITY[b.trangThai] ?? 9
+    if (pa !== pb) return pa - pb
+    if (a.trangThai === 'ASSIGNED') {
+      const diff = toTimestamp(b.ngayPhanCong, 0) - toTimestamp(a.ngayPhanCong, 0)
+      return diff !== 0 ? diff : Number(b.maPhanCong || 0) - Number(a.maPhanCong || 0)
+    }
+    if (a.trangThai === 'IN_PROGRESS' || a.trangThai === 'ACCEPTED') {
+      return toTimestamp(a.hanKiemDuyet) - toTimestamp(b.hanKiemDuyet)
+    }
+    return toTimestamp(b.ngayPhanCong, 0) - toTimestamp(a.ngayPhanCong, 0)
   })
 })
 
@@ -84,9 +140,8 @@ async function loadData() {
   error.value = ''
   try {
     const res = await fetchMyAssignments({
-      status: statusFilter.value,
       targetType: targetTypeFilter.value,
-      limit,
+      limit: 50,
       offset: offset.value,
     })
     items.value = Array.isArray(res) ? res : []
@@ -104,8 +159,9 @@ async function handleAccept(item) {
   feedback.value = ''
   try {
     await acceptMyAssignment(item.maPhanCong)
-    feedback.value = `Đã tiếp nhận nhiệm vụ #${item.maPhanCong}. Bạn có thể bắt đầu kiểm duyệt ngay.`
-    await loadData()
+    await startMyAssignment(item.maPhanCong).catch(() => {})
+    window.dispatchEvent(new CustomEvent('edusuggest:assignments-changed'))
+    router.push({ name: 'reviewer-assignment-detail', params: { assignmentId: item.maPhanCong } })
   } catch (err) {
     error.value = extractApiError(err, 'Không thể tiếp nhận nhiệm vụ.')
   } finally {
@@ -135,7 +191,7 @@ async function submitDecline() {
       lyDoTuChoi: declineReason.value.trim(),
     })
     declineOpen.value = false
-    feedback.value = `Đã từ chối nhiệm vụ #${declineTarget.value.maPhanCong}. Hệ thống sẽ tự động phân công lại.`
+    feedback.value = 'Đã từ chối nhiệm vụ. Hệ thống sẽ tự động phân công lại cho chuyên gia phù hợp khác.'
     await loadData()
   } catch (err) {
     declineError.value = extractApiError(err, 'Không thể từ chối nhiệm vụ.')
@@ -159,7 +215,7 @@ onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)
 })
 
-watch([statusFilter, targetTypeFilter], () => {
+watch(targetTypeFilter, () => {
   offset.value = 0
   loadData()
 })
@@ -189,37 +245,65 @@ watch([statusFilter, targetTypeFilter], () => {
     <UiAlert v-if="error" variant="danger" :message="error" dismissible @dismiss="error = ''" />
     <UiAlert v-if="feedback" variant="success" :message="feedback" dismissible @dismiss="feedback = ''" />
 
-    <!-- Filters -->
-    <div class="grid grid-cols-1 gap-3 rounded-xl border border-border bg-surface p-4 sm:grid-cols-3">
-      <label class="relative block">
-        <span class="sr-only">Tìm kiếm nhiệm vụ</span>
-        <Search :size="15" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
-        <input
-          v-model="searchQuery"
-          type="search"
-          placeholder="Tìm theo tiêu đề, mã phân công..."
-          class="w-full rounded-lg border border-border bg-canvas py-2 pl-9 pr-3 text-xs text-ink focus:border-teal focus:outline-none"
-        />
-      </label>
+    <!-- Status Quick Tabs + Search & Type Filter -->
+    <div class="space-y-3 rounded-xl border border-border bg-surface p-4">
+      <div class="flex flex-wrap items-center gap-2" role="tablist" aria-label="Phân loại trạng thái nhiệm vụ">
+        <button
+          v-for="tab in STATUS_TABS"
+          :key="tab.key || 'all'"
+          type="button"
+          role="tab"
+          :aria-selected="statusFilter === tab.key"
+          class="inline-flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-all duration-150"
+          :class="
+            statusFilter === tab.key
+              ? (tab.tone === 'amber'
+                ? 'border-amber-500 bg-amber-50 text-amber-800 shadow-xs'
+                : tab.tone === 'teal'
+                  ? 'border-teal bg-teal/10 text-teal-dark shadow-xs'
+                  : tab.tone === 'emerald'
+                    ? 'border-emerald-500 bg-emerald-50 text-emerald-800 shadow-xs'
+                    : 'border-navy bg-navy text-white shadow-xs')
+              : 'border-border bg-canvas text-slate-600 hover:border-slate-300 hover:text-navy'
+          "
+          @click="statusFilter = tab.key"
+        >
+          <span>{{ tab.label }}</span>
+          <span
+            class="inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums"
+            :class="
+              statusFilter === tab.key
+                ? (tab.tone === 'navy' ? 'bg-white/20 text-white' : 'bg-white/80 text-current')
+                : (tab.tone === 'amber' && tab.count > 0 ? 'bg-amber-100 text-amber-800' : 'bg-slate-200/70 text-slate-700')
+            "
+          >
+            {{ tab.count }}
+          </span>
+        </button>
+      </div>
 
-      <select
-        v-model="statusFilter"
-        aria-label="Lọc trạng thái nhiệm vụ"
-        class="rounded-lg border border-border bg-canvas px-3 py-2 text-xs text-ink focus:border-teal focus:outline-none"
-      >
-        <option value="">Tất cả trạng thái</option>
-        <option v-for="(meta, key) in STATUS_META" :key="key" :value="key">{{ meta.label }} ({{ key }})</option>
-      </select>
+      <div class="grid grid-cols-1 gap-3 border-t border-border/60 pt-3 sm:grid-cols-3">
+        <label class="relative block sm:col-span-2">
+          <span class="sr-only">Tìm kiếm nhiệm vụ</span>
+          <Search :size="15" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+          <input
+            v-model="searchQuery"
+            type="search"
+            placeholder="Tìm theo tiêu đề khóa học hoặc tài liệu..."
+            class="w-full rounded-lg border border-border bg-canvas py-2 pl-9 pr-3 text-xs text-ink focus:border-teal focus:outline-none"
+          />
+        </label>
 
-      <select
-        v-model="targetTypeFilter"
-        aria-label="Lọc loại nội dung"
-        class="rounded-lg border border-border bg-canvas px-3 py-2 text-xs text-ink focus:border-teal focus:outline-none"
-      >
-        <option value="">Tất cả loại nội dung</option>
-        <option value="COURSE">Khóa học (COURSE)</option>
-        <option value="MATERIAL">Tài liệu độc lập (MATERIAL)</option>
-      </select>
+        <select
+          v-model="targetTypeFilter"
+          aria-label="Lọc loại nội dung"
+          class="rounded-lg border border-border bg-canvas px-3 py-2 text-xs text-ink focus:border-teal focus:outline-none"
+        >
+          <option value="">Tất cả loại nội dung</option>
+          <option value="COURSE">Khóa học</option>
+          <option value="MATERIAL">Tài liệu độc lập</option>
+        </select>
+      </div>
     </div>
 
     <UiSkeleton v-if="loading" variant="table" :lines="6" />
@@ -239,41 +323,47 @@ watch([statusFilter, targetTypeFilter], () => {
         <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
           <div class="min-w-0 flex-1 space-y-1.5">
             <div class="flex flex-wrap items-center gap-2">
-              <span class="rounded bg-subtle px-1.5 py-0.5 font-mono text-[11px] font-semibold text-navy">
-                {{ item.loaiDoiTuong === 'COURSE' ? 'Khóa học' : 'Tài liệu' }} #{{ item.maDoiTuong }}
+              <span class="rounded bg-subtle px-2 py-0.5 text-[11px] font-semibold text-navy">
+                {{ item.loaiDoiTuong === 'COURSE' ? 'Khóa học' : 'Tài liệu độc lập' }}
               </span>
-              <span class="font-mono text-[11px] text-muted">Mã #{{ item.maPhanCong }} · Vòng {{ item.soVongKiemDuyet }}</span>
               <UiStatusBadge
                 :tone="STATUS_META[item.trangThai]?.tone || 'neutral'"
                 :label="STATUS_META[item.trangThai]?.label || item.trangThai"
               />
-              <span v-if="item.diemPhuHop !== null && item.diemPhuHop !== undefined" class="font-mono text-[11px] font-semibold text-teal">
-                {{ Number(item.diemPhuHop).toFixed(2) }} điểm
-              </span>
             </div>
 
             <h2 class="text-base font-bold text-navy">
-              {{ item.tieuDeDoiTuong || `Nội dung #${item.maDoiTuong}` }}
+              {{ item.tieuDeDoiTuong || (item.loaiDoiTuong === 'COURSE' ? 'Khóa học cần kiểm duyệt' : 'Tài liệu cần kiểm duyệt') }}
             </h2>
 
-            <p v-if="item.lyDoPhanCong" class="text-xs text-slate-600">{{ item.lyDoPhanCong }}</p>
+            <p v-if="item.lyDoPhanCong" class="text-xs text-slate-600">
+              {{ String(item.lyDoPhanCong).replace(/,?\s*có\s+\d+\s+năm\s+kinh\s+nghiệm\s+và\s+nhận\s+tổng\s+điểm\s+[\d.]+\/100\.?/i, '.').replace(/\s+và\s+nhận\s+tổng\s+điểm\s+[\d.]+\/100\.?/i, '.') }}
+            </p>
 
             <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted tabular-nums">
-              <span>Giao lúc: {{ formatDateTimeVi(item.ngayPhanCong) }}</span>
-              <span class="inline-flex items-center gap-1 font-medium text-navy">
-                <Clock :size="12" class="text-amber" aria-hidden="true" />
-                Hạn tiếp nhận: {{ formatDateTimeVi(item.hanTiepNhan) }}
-                <strong v-if="item.trangThai === 'ASSIGNED'" class="text-amber-dark">
-                  ({{ formatRemainingTime(item.hanTiepNhan, nowTick) }})
-                </strong>
-              </span>
-              <span v-if="item.hanKiemDuyet">
-                Hạn duyệt: {{ formatDateTimeVi(item.hanKiemDuyet) }}
-              </span>
-              <span v-if="item.isOverdueReview" class="inline-flex items-center gap-1 font-semibold text-danger">
-                <AlertTriangle :size="12" aria-hidden="true" />
-                Quá hạn kiểm duyệt
-              </span>
+              <span>Đã giao lúc: {{ formatDateTimeVi(item.ngayPhanCong) }}</span>
+              <template v-if="item.trangThai === 'COMPLETED'">
+                <span class="inline-flex items-center gap-1 font-medium text-emerald-700">
+                  <CheckCircle2 :size="12" aria-hidden="true" />
+                  Hoàn thành lúc: {{ formatDateTimeVi(item.ngayHoanThanh) }}
+                </span>
+              </template>
+              <template v-else>
+                <span class="inline-flex items-center gap-1 font-medium text-navy">
+                  <Clock :size="12" class="text-amber" aria-hidden="true" />
+                  Hạn tiếp nhận: {{ formatDateTimeVi(item.hanTiepNhan) }}
+                  <strong v-if="item.trangThai === 'ASSIGNED'" class="text-amber-dark">
+                    ({{ formatRemainingTime(item.hanTiepNhan, nowTick) }})
+                  </strong>
+                </span>
+                <span v-if="item.hanKiemDuyet">
+                  Hạn duyệt: {{ formatDateTimeVi(item.hanKiemDuyet) }}
+                </span>
+                <span v-if="item.isOverdueReview" class="inline-flex items-center gap-1 font-semibold text-danger">
+                  <AlertTriangle :size="12" aria-hidden="true" />
+                  Quá hạn kiểm duyệt
+                </span>
+              </template>
             </div>
           </div>
 
@@ -314,13 +404,13 @@ watch([statusFilter, targetTypeFilter], () => {
     </div>
 
     <div class="flex items-center justify-between">
-      <p class="text-xs text-muted tabular-nums">Hiển thị {{ filteredItems.length }} nhiệm vụ (offset {{ offset }})</p>
+      <p class="text-xs text-muted tabular-nums">Hiển thị {{ filteredItems.length }} nhiệm vụ</p>
       <div class="flex items-center gap-2">
         <button
           type="button"
           class="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-navy disabled:opacity-40"
           :disabled="offset === 0"
-          @click="offset = Math.max(0, offset - limit); loadData()"
+          @click="offset = Math.max(0, offset - limit); loadData(); scrollPageToTop()"
         >
           <ChevronLeft :size="14" aria-hidden="true" />
           <span>Trước</span>
@@ -329,7 +419,7 @@ watch([statusFilter, targetTypeFilter], () => {
           type="button"
           class="inline-flex items-center gap-1 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-navy disabled:opacity-40"
           :disabled="items.length < limit"
-          @click="offset += limit; loadData()"
+          @click="offset += limit; loadData(); scrollPageToTop()"
         >
           <span>Sau</span>
           <ChevronRight :size="14" aria-hidden="true" />
@@ -340,7 +430,7 @@ watch([statusFilter, targetTypeFilter], () => {
     <!-- Decline Modal with Policy Warning -->
     <div v-if="declineOpen && declineTarget" class="fixed inset-0 z-50 flex items-center justify-center bg-navy/40 p-4 backdrop-blur-[2px]">
       <div class="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 shadow-2xl" role="dialog" aria-modal="true" aria-label="Từ chối nhiệm vụ kiểm duyệt">
-        <h2 class="text-base font-bold text-navy">Từ chối nhiệm vụ #{{ declineTarget.maPhanCong }}</h2>
+        <h2 class="text-base font-bold text-navy">Từ chối nhiệm vụ kiểm duyệt</h2>
 
         <UiAlert
           class="mt-3"
@@ -349,7 +439,7 @@ watch([statusFilter, targetTypeFilter], () => {
           :message="
             selectedDeclineOption?.autoViolation
               ? 'Lý do bận cá nhân / quá tải được tính là 1 vi phạm CONFIRMED trong cửa sổ 168 giờ (đạt 4 vi phạm sẽ tự động khóa tài khoản).'
-              : 'Lý do này sẽ được ghi nhận ở trạng thái PENDING_REVIEW để Quản trị viên xác minh hoặc miễn trừ; hệ thống không tự động miễn trừ.'
+              : 'Lý do này sẽ được ghi nhận ở trạng thái chờ xem xét để Quản trị viên xác minh hoặc miễn trừ; hệ thống không tự động miễn trừ.'
           "
         />
 

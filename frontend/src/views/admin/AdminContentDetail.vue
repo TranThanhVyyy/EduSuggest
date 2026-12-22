@@ -9,6 +9,7 @@ import UiStatusBadge from '@/components/ui/UiStatusBadge.vue'
 import UiCourseCover from '@/components/ui/UiCourseCover.vue'
 import api from '@/service/api'
 import { formatDateTimeVi } from '@/service/adminPhase3ApiService'
+import { formatCourseLevel } from '@/utils/courseDisplay'
 
 const route = useRoute()
 const resource = computed(() => route.meta.adminResource)
@@ -20,7 +21,7 @@ const feedbackMessage = ref('')
 
 const ASSIGNMENT_STATUS_LABELS = {
   ASSIGNED: 'Chờ tiếp nhận',
-  ACCEPTED: 'Đã tiếp nhận',
+  ACCEPTED: 'Đang kiểm duyệt',
   IN_PROGRESS: 'Đang kiểm duyệt',
   COMPLETED: 'Hoàn thành',
   DECLINED: 'Từ chối',
@@ -127,7 +128,7 @@ watch(() => [route.params.id, resource.value], loadCourse, { immediate: true })
           <div class="min-w-0 flex-1 space-y-3">
             <div class="flex flex-wrap items-center gap-2">
               <span class="rounded-md bg-subtle px-2 py-0.5 font-mono text-xs font-semibold text-navy">
-                Khóa học #{{ course.maKhoaHoc }}
+                Chi tiết khóa học
               </span>
               <UiStatusBadge :status="course.trangThaiDuyet" />
               <UiStatusBadge :tone="course.trangThaiHienThi === 'VISIBLE' ? 'success' : 'neutral'">
@@ -154,7 +155,7 @@ watch(() => [route.params.id, resource.value], loadCourse, { immediate: true })
           </div>
           <div>
             <dt class="text-slate-500">Học phí / Trình độ</dt>
-            <dd class="mt-1 font-semibold text-navy">{{ formatPrice(course.gia) }} · {{ course.trinhDo || 'Chưa phân loại' }}</dd>
+            <dd class="mt-1 font-semibold text-navy">{{ formatPrice(course.gia) }} · {{ formatCourseLevel(course.trinhDo) }}</dd>
           </div>
           <div>
             <dt class="text-slate-500">Quy mô &amp; Thời lượng</dt>
@@ -272,11 +273,11 @@ watch(() => [route.params.id, resource.value], loadCourse, { immediate: true })
                   <span>{{ pc.tenChuyenGia || `Chuyên gia #${pc.maChuyenGia}` }}</span>
                 </span>
                 <span class="rounded bg-subtle px-2 py-0.5 text-[11px] font-semibold text-navy">
-                  {{ ASSIGNMENT_STATUS_LABELS[pc.trangThai] || pc.trangThai }}
+                  {{ ASSIGNMENT_STATUS_LABELS[pc.trangThai] || 'Chưa xác định' }}
                 </span>
               </div>
               <p class="text-[11px] text-slate-500 tabular-nums">
-                Vòng {{ pc.soVongKiemDuyet }} · Phân công lúc {{ formatDateTimeVi(pc.ngayPhanCong) }}
+                Phân công lúc {{ formatDateTimeVi(pc.ngayPhanCong) }}
               </p>
               <p v-if="pc.lyDoTuChoi" class="text-danger">Lý do từ chối: {{ pc.lyDoTuChoi }}</p>
               <p v-if="pc.lyDoHuy" class="text-danger">Lý do thu hồi: {{ pc.lyDoHuy }}</p>

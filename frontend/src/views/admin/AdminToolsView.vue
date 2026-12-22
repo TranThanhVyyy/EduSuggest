@@ -1,6 +1,7 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ExternalLink, Pencil, Plus, Power, Search, Trash2, Wrench } from 'lucide-vue-next'
+import PaginationControls from '@/components/reviewer/PaginationControls.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import {
   createAdminTool,
@@ -17,6 +18,16 @@ const error = ref('')
 const feedback = ref('')
 const saving = ref(false)
 const editingId = ref(null)
+const currentPage = ref(1)
+const pageSize = ref(10)
+const totalPages = computed(() => Math.max(1, Math.ceil(tools.value.length / pageSize.value)))
+const paginatedTools = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return tools.value.slice(start, start + pageSize.value)
+})
+watch([tools, pageSize], () => {
+  if (currentPage.value > totalPages.value) currentPage.value = totalPages.value
+})
 
 const form = reactive({
   tenCongCu: '',
@@ -198,7 +209,7 @@ onMounted(loadTools)
               </tr>
             </thead>
             <tbody>
-              <tr v-for="t in tools" :key="t.maCongCu" class="border-b border-border/60">
+              <tr v-for="t in paginatedTools" :key="t.maCongCu" class="border-b border-border/60">
                 <td class="py-2.5 pr-3">
                   <p class="font-bold text-navy">{{ t.tenCongCu }}</p>
                   <p v-if="t.moTa" class="text-[11px] text-slate-500 line-clamp-1">{{ t.moTa }}</p>
@@ -244,6 +255,12 @@ onMounted(loadTools)
               </tr>
             </tbody>
           </table>
+          <PaginationControls
+            v-if="tools.length > 0"
+            v-model="currentPage"
+            :total-pages="totalPages"
+            :total-items="tools.length"
+          />
         </div>
       </section>
     </div>

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { formatDocumentTypeLabel } from '@/utils/documentTypes'
 import {
   ArrowDown,
   ArrowLeft,
@@ -23,6 +24,7 @@ import AdminModal from '@/components/admin/AdminModal.vue'
 import CourseSimilarityPanel from '@/components/shared/CourseSimilarityPanel.vue'
 import ToastMessage from '@/components/reviewer/ToastMessage.vue'
 import { checkProviderCourseSimilarity } from '@/service/learningToolApiService'
+import { COURSE_LEVEL_OPTIONS, formatCourseLevel, normalizeCourseLevel } from '@/utils/courseDisplay'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiStatusBadge from '@/components/ui/UiStatusBadge.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
@@ -56,6 +58,7 @@ const errorMessage = ref('')
 const toastMessage = ref('')
 const submitConfirmOpen = ref(false)
 const courseLoadError = ref('')
+const loading = ref(true)
 const saving = ref(false)
 const savingLessons = ref(false)
 const submitting = ref(false)
@@ -122,7 +125,7 @@ async function runSimilarityCheck() {
   } catch (err) {
     if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError') return
     if (seq === similaritySeq) {
-      similarityError.value = err?.response?.data?.detail || 'Không thể kiểm tra độ tương đồng lúc này.'
+      similarityError.value = err?.response?.data?.detail || 'Không thể kiểm tra khóa học trùng lặp lúc này.'
     }
   } finally {
     if (seq === similaritySeq) {
@@ -188,11 +191,30 @@ const validationIssues = computed(() => {
   return issues
 })
 
+const hasAuthorizedCategories = computed(() => categories.value.length > 0)
+
+const isCourseCategoryUnauthorized = computed(() => {
+  if (!courseId.value || !originalCourse.value) return false
+  const cid = String(originalCourse.value.categoryId || form.categoryId || '')
+  if (!cid) return false
+  return !categories.value.some((cat) => String(cat.id) === cid)
+})
+
+const categoryAccessBlocked = computed(
+  () => !loading.value && (!hasAuthorizedCategories.value || isCourseCategoryUnauthorized.value),
+)
+
 const selectedCategoryName = computed(() => {
-  return categories.value.find((cat) => String(cat.id) === String(form.categoryId))?.name || 'Chưa phân loại'
+  return (
+    categories.value.find((cat) => String(cat.id) === String(form.categoryId))?.name
+    || originalCourse.value?.categoryName
+    || originalCourse.value?.category
+    || 'Chưa phân loại'
+  )
 })
 
 onMounted(async () => {
+  loading.value = true
   try {
     categories.value = await loadProviderCategories()
     if (courseId.value) {
@@ -203,16 +225,16 @@ onMounted(async () => {
         description: originalCourse.value.description || '',
         coverImageUrl: originalCourse.value.coverImageUrl || '',
         coverImagePath: originalCourse.value.rawCoverImageUrl || '',
-        level: originalCourse.value.level || '',
+        level: normalizeCourseLevel(originalCourse.value.level || ''),
         price: originalCourse.value.price,
         durationMinutes: originalCourse.value.durationMinutes,
       })
       syncLessonsFromCourse(originalCourse.value)
-    } else if (!categories.value.length) {
-      courseLoadError.value = 'Chưa có danh mục khả dụng. Quản trị viên cần tạo danh mục trước khi xuất bản khóa học.'
     }
   } catch (error) {
     courseLoadError.value = providerErrorMessage(error, 'Không thể tải danh mục hoặc thông tin khóa học từ hệ thống.')
+  } finally {
+    loading.value = false
   }
 })
 
@@ -647,7 +669,7 @@ async function submitForReview() {
           <button
             type="button"
             class="ui-button ui-button--outline ui-button--sm inline-flex items-center gap-1.5"
-            :disabled="saving || savingLessons"
+            :disabled="saving || savingLessons || categoryAccessBlocked"
             @click="saveDraft"
           >
             <RefreshCw v-if="saving || savingLessons" :size="14" class="animate-spin" aria-hidden="true" />
@@ -656,6 +678,36 @@ async function submitForReview() {
           </button>
         </div>
       </header>
+
+      <!-- Specialization Authorization Guard Banner -->
+      <div
+        v-if="categoryAccessBlocked"
+        class="rounded-2xl border border-amber-300 bg-amber-50/80 p-4 text-sm text-amber-950 flex flex-wrap items-center justify-between gap-3"
+        role="alert"
+      >
+        <div class="space-y-1 max-w-2xl">
+          <p class="font-bold text-navy">
+            {{
+              !hasAuthorizedCategories
+                ? 'Bạn chưa có lĩnh vực chuyên môn nào được phê duyệt'
+                : 'Khóa học này thuộc lĩnh vực chưa được cấp quyền chuyên môn'
+            }}
+          </p>
+          <p class="text-xs leading-relaxed text-amber-900">
+            {{
+              !hasAuthorizedCategories
+                ? 'Bạn cần đăng ký và được Quản trị viên phê duyệt ít nhất một lĩnh vực chuyên môn trước khi tạo mới hoặc gửi duyệt khóa học.'
+                : 'Bạn vẫn có thể xem thông tin khóa học cũ, nhưng không thể chỉnh sửa nội dung hoặc gửi duyệt lại cho đến khi được cấp quyền chuyên môn cho lĩnh vực này.'
+            }}
+          </p>
+        </div>
+        <RouterLink
+          :to="{ name: 'provider-profile' }"
+          class="inline-flex items-center gap-1.5 rounded-xl bg-navy px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 shrink-0"
+        >
+          <span>Bổ sung hồ sơ chuyên môn</span>
+        </RouterLink>
+      </div>
 
       <!-- Feedback Alert -->
       <UiAlert
@@ -738,7 +790,7 @@ async function submitForReview() {
               >
               <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-4 py-3">
                 <span class="truncate text-xs font-medium text-slate-600">
-                  Ảnh đã lưu trong thư mục media · Sẽ hiển thị trên Trang chủ &amp; Danh mục khóa học
+                  Ảnh này sẽ được hiển thị trên Trang chủ &amp; Danh mục khóa học
                 </span>
                 <div class="flex items-center gap-2">
                   <button
@@ -816,10 +868,17 @@ async function submitForReview() {
           <!-- Danh mục -->
           <div>
             <label class="block text-xs font-bold text-navy mb-1.5">
-              Danh mục đào tạo <span class="text-danger">*</span>
+              Danh mục đào tạo được cấp quyền <span class="text-danger">*</span>
             </label>
-            <select v-model="form.categoryId" class="ui-input bg-surface" required>
-              <option value="">-- Chọn danh mục phù hợp --</option>
+            <select
+              v-model="form.categoryId"
+              class="ui-input bg-surface disabled:bg-subtle disabled:text-muted disabled:cursor-not-allowed"
+              :disabled="categoryAccessBlocked"
+              required
+            >
+              <option value="">
+                {{ hasAuthorizedCategories ? '-- Chọn danh mục thuộc chuyên môn của bạn --' : '-- Chưa có danh mục được cấp quyền --' }}
+              </option>
               <option v-for="cat in categories" :key="cat.id" :value="cat.id">
                 {{ cat.name }}
               </option>
@@ -831,12 +890,21 @@ async function submitForReview() {
             <label class="block text-xs font-bold text-navy mb-1.5">
               Trình độ yêu cầu
             </label>
-            <input
+            <select
               v-model="form.level"
-              maxlength="100"
-              class="ui-input"
-              placeholder="VD: Cơ bản, Trung cấp, Nâng cao..."
+              class="ui-input bg-surface"
             >
+              <option value="">-- Chọn trình độ yêu cầu --</option>
+              <option v-for="opt in COURSE_LEVEL_OPTIONS" :key="opt.code" :value="opt.code">
+                {{ opt.label }}
+              </option>
+              <option
+                v-if="form.level && !COURSE_LEVEL_OPTIONS.some((opt) => opt.code === form.level)"
+                :value="form.level"
+              >
+                {{ formatCourseLevel(form.level) }}
+              </option>
+            </select>
           </div>
 
           <!-- Thời lượng (phút) -->
@@ -1071,8 +1139,8 @@ async function submitForReview() {
                 >
                   <div class="flex min-w-0 items-center gap-2">
                     <FileText :size="14" class="shrink-0 text-teal" aria-hidden="true" />
-                    <span class="rounded bg-subtle px-1.5 py-0.5 text-[10px] font-bold uppercase text-navy">
-                      {{ mat.documentType || 'DOCUMENT' }}
+                    <span class="rounded bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-navy">
+                      {{ formatDocumentTypeLabel(mat.documentType) }}
                     </span>
                     <span class="truncate font-semibold text-navy">{{ mat.title }}</span>
                   </div>
@@ -1120,11 +1188,11 @@ async function submitForReview() {
                     <label class="mb-1 block text-[11px] font-semibold text-navy">Định dạng</label>
                     <select v-model="materialForm.documentType" class="ui-input">
                       <option value="PDF">PDF</option>
-                      <option value="SLIDE">SLIDE</option>
-                      <option value="DOCUMENT">DOCUMENT</option>
-                      <option value="CODE">CODE</option>
-                      <option value="EXERCISE">EXERCISE</option>
-                      <option value="REFERENCE">REFERENCE</option>
+                      <option value="SLIDE">Bài trình chiếu</option>
+                      <option value="DOCUMENT">Tài liệu đọc</option>
+                      <option value="CODE">Mã nguồn</option>
+                      <option value="EXERCISE">Bài tập</option>
+                      <option value="REFERENCE">Tài liệu tham khảo</option>
                     </select>
                   </div>
                 </div>
@@ -1263,7 +1331,7 @@ async function submitForReview() {
               <div class="grid grid-cols-3 gap-3 border-t border-border/80 pt-3 text-xs">
                 <div>
                   <span class="text-muted block text-[10px] uppercase font-semibold">Trình độ</span>
-                  <span class="font-bold text-navy">{{ form.level || 'Linh hoạt' }}</span>
+                  <span class="font-bold text-navy">{{ form.level ? formatCourseLevel(form.level) : 'Linh hoạt' }}</span>
                 </div>
                 <div>
                   <span class="text-muted block text-[10px] uppercase font-semibold">Thời lượng</span>
@@ -1414,7 +1482,7 @@ async function submitForReview() {
                 {{ form.title || 'Tiêu đề khóa học sẽ hiển thị tại đây' }}
               </h3>
               <div class="flex items-center justify-between pt-1 text-xs text-slate-500 tabular-nums">
-                <span>{{ form.level || 'Mọi trình độ' }} · {{ lessonDrafts.length || savedLessonsCount }} bài</span>
+                <span>{{ form.level ? formatCourseLevel(form.level) : 'Mọi trình độ' }} · {{ lessonDrafts.length || savedLessonsCount }} bài</span>
                 <span class="font-bold text-navy">
                   {{ form.price ? `${Number(form.price).toLocaleString('vi-VN')} ₫` : 'Miễn phí' }}
                 </span>

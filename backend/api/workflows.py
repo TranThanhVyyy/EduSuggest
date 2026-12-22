@@ -1,6 +1,6 @@
 from collections.abc import Callable
 from pathlib import Path
-from typing import Annotated, ParamSpec, TypeVar
+from typing import Annotated, Any, ParamSpec, TypeVar
 import uuid
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
@@ -22,6 +22,8 @@ from schemas.workflow import (
     AdminExpertCandidateResponse,
     AdminExpertSummaryResponse,
     AdminProviderApplicationResponse,
+    AdminProviderApplicationReviewRequest,
+    AdminRevokeSpecialtyRequest,
     AdminResetExpertPasswordRequest,
     AdminResetExpertPasswordResponse,
     AdminUserResponse,
@@ -58,6 +60,7 @@ from schemas.workflow import (
     MaterialResponse,
     MaterialUpdateRequest,
     PaginatedMaterialResponse,
+    ProviderAdditionalSpecialtyRequest,
     ProviderApplicationCreate,
     ProviderApplicationResponse,
     ProviderProfileResponse,
@@ -72,7 +75,13 @@ from schemas.workflow import (
     VideoStreamTicketResponse,
     VisibilityUpdateRequest,
 )
-from service import private_material_service, private_video_storage, workflow_service
+from service import (
+    private_material_service,
+    private_video_storage,
+    provider_specialization_service,
+    workflow_service,
+)
+from service.provider_specialization_service import ProviderCategoryUnauthorizedError
 from service.private_file_storage import PrivateFileValidationError
 from service.private_video_storage import (
     PrivateVideoNotFoundError,
@@ -147,6 +156,8 @@ def _remove_local_course_cover(image_url: str | None) -> None:
 def _run_workflow(operation: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
     try:
         return operation(*args, **kwargs)
+    except ProviderCategoryUnauthorizedError:
+        raise
     except WorkflowNotFoundError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
@@ -165,23 +176,15 @@ def _run_workflow(operation: Callable[P, T], *args: P.args, **kwargs: P.kwargs) 
         ) from exc
 
 
+def _provider_application_response(application) -> ProviderApplicationResponse:
+    return ProviderApplicationResponse.model_validate(
+        provider_specialization_service.serialize_application(application, include_applicant=False)
+    )
+
+
 def _admin_application_response(application) -> AdminProviderApplicationResponse:
-    applicant = application.nguoiDung
-    return AdminProviderApplicationResponse(
-        maDon=application.maDon,
-        maNguoiDung=application.maNguoiDung,
-        toChuc=application.toChuc,
-        kinhNghiem=application.kinhNghiem,
-        lyDoDangKy=application.lyDoDangKy,
-        chuyenMon=application.chuyenMon,
-        gioiThieu=application.gioiThieu,
-        trangThai=application.trangThai,
-        lyDoTuChoi=application.lyDoTuChoi,
-        ngayGui=application.ngayGui,
-        ngayXuLy=application.ngayXuLy,
-        hoTen=applicant.hoTen,
-        email=applicant.email,
-        soDienThoai=applicant.soDienThoai,
+    return AdminProviderApplicationResponse.model_validate(
+        provider_specialization_service.serialize_application(application, include_applicant=True)
     )
 
 
@@ -242,12 +245,18 @@ def submit_provider_application(
     db: Annotated[Session, Depends(get_db)],
 ) -> ProviderApplicationResponse:
     application = _run_workflow(
-        workflow_service.submit_provider_application,
+        provider_specialization_service.submit_initial_application,
         db,
         user.maNguoiDung,
-        payload,
+        so_dien_thoai=payload.soDienThoai,
+        to_chuc=payload.toChuc,
+        ma_danh_mucs=payload.maDanhMucs,
+        kinh_nghiem=payload.kinhNghiem,
+        gioi_thieu=payload.gioiThieu,
+        ly_do_dang_ky=payload.lyDoDangKy,
+        link_minh_chung=payload.linkMinhChung,
     )
-    return ProviderApplicationResponse.model_validate(application)
+    return _provider_application_response(application)
 
 
 @router.get(
@@ -259,9 +268,46 @@ def get_my_provider_applications(
     db: Annotated[Session, Depends(get_db)],
 ) -> list[ProviderApplicationResponse]:
     applications = _run_workflow(
-        workflow_service.list_user_provider_applications, db, user.maNguoiDung
+        provider_specialization_service.list_applications_full,
+        db,
+        user_id=user.maNguoiDung,
     )
-    return [ProviderApplicationResponse.model_validate(item) for item in applications]
+    return [_provider_application_response(item) for item in applications]
+
+
+@router.get("/provider/specialties")
+def get_my_provider_specialties(
+    user: Annotated[NguoiDung, Depends(require_roles("PROVIDER"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, Any]:
+    return _run_workflow(
+        provider_specialization_service.get_provider_specialties_overview,
+        db,
+        user.maNguoiDung,
+    )
+
+
+@router.post(
+    "/provider/specialties/requests",
+    response_model=ProviderApplicationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def submit_additional_provider_specialty_request(
+    payload: ProviderAdditionalSpecialtyRequest,
+    user: Annotated[NguoiDung, Depends(require_roles("PROVIDER"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> ProviderApplicationResponse:
+    application = _run_workflow(
+        provider_specialization_service.submit_additional_specialty_request,
+        db,
+        user.maNguoiDung,
+        ma_danh_mucs=payload.maDanhMucs,
+        kinh_nghiem=payload.kinhNghiem,
+        ly_do_dang_ky=payload.lyDoDangKy,
+        to_chuc=payload.toChuc,
+        link_minh_chung=payload.linkMinhChung,
+    )
+    return _provider_application_response(application)
 
 
 @router.get(
@@ -272,26 +318,72 @@ def get_my_provider_applications(
 def list_provider_applications(
     db: Annotated[Session, Depends(get_db)],
     application_status: str | None = Query(default=None, alias="status"),
+    loai_don: str | None = Query(default=None, alias="loaiDon"),
 ) -> list[AdminProviderApplicationResponse]:
     applications = _run_workflow(
-        workflow_service.list_admin_provider_applications,
+        provider_specialization_service.list_applications_full,
         db,
-        application_status,
+        status=application_status,
+        loai_don=loai_don,
     )
     return [_admin_application_response(item) for item in applications]
 
 
 @router.post(
-    "/admin/provider-applications/{application_id}/approve",
+    "/admin/provider-applications/{application_id}/review",
     response_model=AdminProviderApplicationResponse,
-    dependencies=[Depends(require_roles("ADMIN"))],
 )
-def approve_provider_application(
+def review_provider_application(
     application_id: int,
+    payload: AdminProviderApplicationReviewRequest,
+    admin: Annotated[NguoiDung, Depends(require_roles("ADMIN"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> AdminProviderApplicationResponse:
     application = _run_workflow(
-        workflow_service.approve_provider_application, db, application_id
+        provider_specialization_service.review_provider_application,
+        db,
+        application_id=application_id,
+        admin_user_id=admin.maNguoiDung,
+        approved_category_ids=payload.approvedCategoryIds,
+        rejected_categories=[item.model_dump() for item in payload.rejectedCategories],
+        general_reject_reason=payload.lyDoTuChoi,
+    )
+    return _admin_application_response(application)
+
+
+@router.post(
+    "/admin/provider-applications/{application_id}/approve",
+    response_model=AdminProviderApplicationResponse,
+)
+def approve_provider_application(
+    application_id: int,
+    admin: Annotated[NguoiDung, Depends(require_roles("ADMIN"))],
+    db: Annotated[Session, Depends(get_db)],
+    payload: AdminProviderApplicationReviewRequest | None = None,
+) -> AdminProviderApplicationResponse:
+    # M7 security: legacy /approve NEVER bypasses per-category specialization review.
+    if payload is not None:
+        approved_ids = payload.approvedCategoryIds
+        rejected_items = [item.model_dump() for item in payload.rejectedCategories]
+        general_reason = payload.lyDoTuChoi
+    else:
+        app_obj = provider_specialization_service._load_application_full(db, application_id)
+        if app_obj is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Không tìm thấy hồ sơ Nhà phát triển khóa học.",
+            )
+        approved_ids = [int(it.maDanhMuc) for it in (app_obj.chiTietDanhMucs or [])]
+        rejected_items = []
+        general_reason = None
+    application = _run_workflow(
+        provider_specialization_service.review_provider_application,
+        db,
+        application_id=application_id,
+        admin_user_id=admin.maNguoiDung,
+        approved_category_ids=approved_ids,
+        rejected_categories=rejected_items,
+        general_reject_reason=general_reason,
     )
     return _admin_application_response(application)
 
@@ -299,20 +391,69 @@ def approve_provider_application(
 @router.post(
     "/admin/provider-applications/{application_id}/reject",
     response_model=AdminProviderApplicationResponse,
-    dependencies=[Depends(require_roles("ADMIN"))],
 )
 def reject_provider_application(
     application_id: int,
     payload: RejectProviderApplicationRequest,
+    admin: Annotated[NguoiDung, Depends(require_roles("ADMIN"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> AdminProviderApplicationResponse:
-    application = _run_workflow(
-        workflow_service.reject_provider_application,
-        db,
-        application_id,
-        payload.lyDoTuChoi,
-    )
+    app_obj = provider_specialization_service._load_application_full(db, application_id)
+    if app_obj is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy hồ sơ Nhà phát triển khóa học.",
+        )
+    if app_obj.chiTietDanhMucs:
+        application = _run_workflow(
+            provider_specialization_service.review_provider_application,
+            db,
+            application_id=application_id,
+            admin_user_id=admin.maNguoiDung,
+            approved_category_ids=[],
+            rejected_categories=[
+                {"maDanhMuc": int(it.maDanhMuc), "lyDoTuChoi": payload.lyDoTuChoi}
+                for it in app_obj.chiTietDanhMucs
+            ],
+            general_reject_reason=payload.lyDoTuChoi,
+        )
+    else:
+        application = _run_workflow(
+            workflow_service.reject_provider_application,
+            db,
+            application_id,
+            payload.lyDoTuChoi,
+        )
     return _admin_application_response(application)
+
+
+@router.get("/admin/providers/specialties")
+def list_admin_provider_specialties(
+    _admin: Annotated[NguoiDung, Depends(require_roles("ADMIN"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[dict[str, Any]]:
+    return _run_workflow(
+        provider_specialization_service.list_admin_provider_specialties,
+        db,
+    )
+
+
+@router.post("/admin/providers/{provider_id}/specialties/{category_id}/revoke")
+def revoke_admin_provider_specialty(
+    provider_id: int,
+    category_id: int,
+    payload: AdminRevokeSpecialtyRequest,
+    admin: Annotated[NguoiDung, Depends(require_roles("ADMIN"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> dict[str, Any]:
+    return _run_workflow(
+        provider_specialization_service.revoke_provider_category,
+        db,
+        provider_id=provider_id,
+        category_id=category_id,
+        admin_user_id=admin.maNguoiDung,
+        reason=payload.lyDoThuHoi,
+    )
 
 
 @router.get(
@@ -598,7 +739,7 @@ def update_admin_specialty_status(
 def list_admin_experts(
     db: Annotated[Session, Depends(get_db)],
 ) -> list[AdminExpertSummaryResponse]:
-    rows = workflow_service.list_admin_experts(db)
+    rows = workflow_service.list_admin_experts(db, newest_account_first=True)
     return [_admin_expert_summary_response(user, profile) for user, profile in rows]
 
 
@@ -722,14 +863,16 @@ def get_categories_for_admin(
 @router.get(
     "/provider/categories",
     response_model=list[CategoryResponse],
-    dependencies=[Depends(require_roles("PROVIDER"))],
 )
 def get_categories_for_provider(
+    user: Annotated[NguoiDung, Depends(require_roles("PROVIDER"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> list[CategoryResponse]:
     return [
         CategoryResponse.model_validate(item)
-        for item in workflow_service.list_categories(db)
+        for item in provider_specialization_service.list_active_categories_for_user(
+            db, user.maNguoiDung
+        )
     ]
 
 
@@ -1192,7 +1335,18 @@ def get_provider_course(
         workflow_service.get_provider_course, db, user.maNguoiDung, course_id
     )
     detail = _course_detail(course)
-    detail.soNguoiMua = workflow_service.get_course_active_buyer_count(db, course_id)
+    active_students, paid_buyers, paid_revenue = workflow_service.get_course_sales_metrics(
+        db, course_id
+    )
+    detail.soHocVien = active_students
+    detail.soNguoiMua = paid_buyers
+    detail.doanhThuKhoaHoc = paid_revenue
+    assign_meta = workflow_service._get_course_review_assignment_meta(
+        db, [course_id], {course_id: course.maNguoiDuyet}
+    ).get(course_id, {})
+    detail.chuyenGiaPhanCong = assign_meta.get("chuyenGiaPhanCong")
+    detail.trangThaiPhanCong = assign_meta.get("trangThaiPhanCong")
+    detail.ngayTaoHangDoi = assign_meta.get("ngayTaoHangDoi")
     return detail
 
 
@@ -1271,6 +1425,18 @@ async def upload_provider_course_cover(
         raise
     if previous_url and previous_url != new_url:
         _remove_local_course_cover(previous_url)
+    return CourseResponse.model_validate(course)
+
+
+@router.post("/provider/courses/{course_id}/reopen-for-revision", response_model=CourseResponse)
+def reopen_course_for_revision(
+    course_id: int,
+    user: Annotated[NguoiDung, Depends(require_roles("PROVIDER"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> CourseResponse:
+    course = _run_workflow(
+        workflow_service.reopen_provider_course_for_revision, db, user.maNguoiDung, course_id
+    )
     return CourseResponse.model_validate(course)
 
 
@@ -1608,23 +1774,34 @@ def _public_material_response(
 @router.get("/materials/{material_id}/file")
 def access_private_material_file(
     material_id: int,
-    user: Annotated[
-        NguoiDung,
-        Depends(require_roles("ADMIN", "PROVIDER", "EXPERT", "USER")),
-    ],
     db: Annotated[Session, Depends(get_db)],
+    current_user: Annotated[NguoiDung | None, Depends(get_optional_current_user)] = None,
     download: bool = Query(default=False),
 ) -> FileResponse:
-    material, stored = _run_workflow(
-        private_material_service.authorize_private_file,
-        db,
-        user=user,
-        material_id=material_id,
-    )
+    try:
+        material, stored = private_material_service.authorize_private_file(
+            db,
+            user=current_user,
+            material_id=material_id,
+        )
+    except private_material_service.MaterialAuthRequiredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=str(exc),
+        ) from exc
+    except WorkflowNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except WorkflowForbiddenError as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    except WorkflowConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     _ = material.maTaiLieu
+    media_type = stored.content_type
+    if media_type.startswith("text/") and "charset=" not in media_type.lower():
+        media_type = f"{media_type}; charset=utf-8"
     response = FileResponse(
         path=stored.path,
-        media_type=stored.content_type,
+        media_type=media_type,
         filename=stored.original_name,
         content_disposition_type="attachment" if download else "inline",
     )
@@ -1644,12 +1821,25 @@ def get_visible_course_catalog(
     _current_user: Annotated[NguoiDung | None, Depends(get_optional_current_user)] = None,
     query: str | None = Query(default=None, max_length=255),
     category_id: int | None = Query(default=None, gt=0),
-    limit: int = Query(default=50, ge=1, le=100),
+    limit: int = Query(default=200, ge=1, le=500),
 ) -> list[CourseResponse]:
     courses = workflow_service.list_user_catalog(
         db, query=query, category_id=category_id, limit=limit
     )
-    return [CourseResponse.model_validate(item) for item in courses]
+    from service import course_review_service
+
+    rating_map = course_review_service.get_course_rating_summaries_batch(
+        db, [int(item.maKhoaHoc) for item in courses]
+    )
+    result: list[CourseResponse] = []
+    for item in courses:
+        r_info = rating_map.get(int(item.maKhoaHoc))
+        resp = CourseResponse.model_validate(item)
+        if r_info:
+            resp.diemDanhGiaTrungBinh = r_info["diemDanhGiaTrungBinh"]
+            resp.soLuotDanhGia = r_info["soLuotDanhGia"]
+        result.append(resp)
+    return result
 
 
 @router.get(
@@ -1695,10 +1885,10 @@ def get_visible_materials_catalog(
             )
 
     def _can_expose_file_url(item) -> bool:
+        if private_material_service.is_public_standalone_material(item):
+            return True
         if current_user is None:
             return False
-        if item.maKhoaHoc is None and item.maBaiHoc is None:
-            return True
         return _is_learner_user(current_user) and item.maKhoaHoc in enrolled_course_ids
 
     total_pages = (
@@ -1727,19 +1917,12 @@ def get_public_material_detail(
     db: Annotated[Session, Depends(get_db)],
     current_user: Annotated[NguoiDung | None, Depends(get_optional_current_user)] = None,
 ) -> MaterialResponse:
-    material = _run_workflow(
-        workflow_service.get_public_material, db, material_id
+    material, allow_file_url = _run_workflow(
+        workflow_service.get_public_material_with_access,
+        db,
+        material_id,
+        current_user=current_user,
     )
-    if current_user is None:
-        allow_file_url = False
-    elif material.maKhoaHoc is None and material.maBaiHoc is None:
-        allow_file_url = True
-    elif _is_learner_user(current_user) and material.maKhoaHoc is not None:
-        allow_file_url = workflow_service.user_is_enrolled(
-            db, current_user.maNguoiDung, material.maKhoaHoc
-        )
-    else:
-        allow_file_url = False
     return _public_material_response(material, allow_file_url=allow_file_url)
 
 
@@ -1772,11 +1955,19 @@ def get_visible_course(
         if _is_learner_user(current_user)
         else False
     )
-    return _course_detail(
+    detail = _course_detail(
         course,
         include_learning_content=enrolled,
         public_only_materials=True,
     )
+    from service import course_review_service
+
+    r_map = course_review_service.get_course_rating_summaries_batch(db, [int(course.maKhoaHoc)])
+    r_info = r_map.get(int(course.maKhoaHoc))
+    if r_info:
+        detail.diemDanhGiaTrungBinh = r_info["diemDanhGiaTrungBinh"]
+        detail.soLuotDanhGia = r_info["soLuotDanhGia"]
+    return detail
 
 
 @router.post(
@@ -1852,6 +2043,9 @@ def get_learning_course(
         list(course.baiHocs or []),
         key=lambda l: (l.thuTu if l.thuTu is not None else 999999, l.maBaiHoc),
     )
+    quiz_summary_by_lesson = workflow_service.get_course_lesson_quiz_summaries(
+        db, user.maNguoiDung, ordered_lessons
+    )
     return LearningCourseResponse(
         khoaHoc=CourseResponse.model_validate(course),
         baiHocs=[
@@ -1878,6 +2072,7 @@ def get_learning_course(
                 **workflow_service.compute_lesson_progress_snapshot(
                     lesson, history_by_lesson.get(lesson.maBaiHoc)
                 ),
+                **quiz_summary_by_lesson.get(int(lesson.maBaiHoc), {}),
             )
             for lesson in ordered_lessons
         ],

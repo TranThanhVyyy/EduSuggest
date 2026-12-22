@@ -63,6 +63,9 @@ const materialTypeLabel = computed(() => {
 
       <div class="min-w-0 flex-1">
         <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span v-if="!material.courseId && !material.lessonId" class="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
+            Miễn phí
+          </span>
           <span v-if="materialTypeLabel" class="rounded-md border border-border bg-subtle px-2 py-0.5 font-semibold text-ink">
             {{ materialTypeLabel }}
           </span>

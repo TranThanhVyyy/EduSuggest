@@ -477,7 +477,7 @@ def assign_best_expert(
             targetId=target_id,
             reviewRound=current_round,
             reasonCode=EligibilityReasonCode.NO_ELIGIBLE_EXPERT,
-            message="No eligible expert matches the target category and constraints.",
+            message="Hiện chưa có chuyên gia phù hợp chuyên môn hoặc còn trống tải để phân công tự động.",
             queueRecommendedStatus="WAITING_ELIGIBLE",
             excludedCount=len(excluded),
         )
@@ -841,12 +841,13 @@ def assign_expert_manually(
         job.lyDoCho = f"MANUAL_ASSIGNED_BY_ADMIN:#{admin_user_id}:PC#{assignment.maPhanCong}"
         job.ngayCapNhat = eval_now
 
+    target_label = "tài liệu" if target_type == "MATERIAL" else "khóa học"
     notification_service.create_notification_idempotent(
         db,
         recipient_user_id=int(locked_user.maNguoiDung),
         notification_type="ASSIGNMENT_NEW",
         title="Bạn được phân công nhiệm vụ kiểm duyệt mới",
-        body=f"Quản trị viên đã phân công {target_type} #{target_id} (vòng {current_round}). Vui lòng tiếp nhận trước {acceptance_deadline.strftime('%Y-%m-%d %H:%M')} UTC.",
+        body=f"Quản trị viên đã phân công kiểm duyệt {target_label} mới. Vui lòng tiếp nhận trước thời hạn quy định.",
         event_key=f"ASSIGN_NEW:{assignment.maPhanCong}",
         payload={"maPhanCong": int(assignment.maPhanCong), "loaiDoiTuong": target_type, "maDoiTuong": target_id},
         now=eval_now,

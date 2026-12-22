@@ -332,11 +332,12 @@ class AssignmentQueueWorker:
                     job_recheck.thoiDiemChayTiepTheo = eval_now + timedelta(
                         seconds=self.waiting_fallback_seconds
                     )
+                    target_label = "Tài liệu" if target_type == "MATERIAL" else "Khóa học"
                     notification_service.notify_active_admins(
                         db,
                         notification_type="ASSIGNMENT_WAITING_ELIGIBLE",
                         title="Nội dung đang chờ chuyên gia kiểm duyệt phù hợp",
-                        body=f"{target_type} #{target_id} (vòng {review_round}): {res.message}",
+                        body=f"{target_label}: {res.message}",
                         event_key=f"WAITING_ELIGIBLE:{target_type}:{target_id}:R{review_round}",
                         payload={
                             "loaiDoiTuong": target_type,
@@ -356,11 +357,12 @@ class AssignmentQueueWorker:
                     job_recheck.trangThai = "FAILED"
                     job_recheck.loiGanNhat = res.message[:300]
                     if res.status == AssignmentStatusCode.REASSIGNMENT_LIMIT_REACHED:
+                        target_label = "Tài liệu" if target_type == "MATERIAL" else "Khóa học"
                         notification_service.notify_active_admins(
                             db,
                             notification_type="ASSIGNMENT_REASSIGN_LIMIT",
                             title="Đạt giới hạn tái phân công kiểm duyệt",
-                            body=f"{target_type} #{target_id} (vòng {review_round}): {res.message}",
+                            body=f"{target_label}: {res.message}",
                             event_key=f"REASSIGN_LIMIT:{target_type}:{target_id}:R{review_round}",
                             payload={
                                 "loaiDoiTuong": target_type,
@@ -511,11 +513,12 @@ class AssignmentQueueWorker:
                         )
                     except assignment_queue_service.QueueValidationError:
                         # Reassignment limit reached -> notify admins cleanly
+                        target_label = "Tài liệu" if target_type == "MATERIAL" else "Khóa học"
                         notification_service.notify_active_admins(
                             db,
                             notification_type="ASSIGNMENT_REASSIGN_LIMIT",
                             title="Hết hạn tiếp nhận và đạt giới hạn tái phân công",
-                            body=f"{target_type} #{target_id} vòng {locked_pc.soVongKiemDuyet} đã đạt trần tái phân công.",
+                            body=f"{target_label} đã đạt giới hạn tái phân công, cần Quản trị viên xử lý thủ công.",
                             event_key=f"REASSIGN_LIMIT:{target_type}:{target_id}:R{locked_pc.soVongKiemDuyet}",
                             now=ts_check,
                         )

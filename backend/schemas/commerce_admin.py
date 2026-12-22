@@ -212,8 +212,6 @@ class ProviderSalesSummaryResponse(BaseModel):
     soKhoaHocCoDoanhThu: int
     donViTienTe: str = "VND"
     thuNhapNhaPhatTrienThuan: Decimal = Decimal("0")
-    hoaHongChuyenGiaThuan: Decimal = Decimal("0")
-    phiNenTangThuan: Decimal = Decimal("0")
     dieuChinhHoanTienPhanChia: Decimal = Decimal("0")
     doanhThuTruocM4: Decimal = Decimal("0")
     soMucTruocM4: int = 0
@@ -236,12 +234,7 @@ class ProviderSaleItemResponse(BaseModel):
     coPhanChiaM4: bool = False
     phienBanChinhSach: int | None = None
     thuNhapNhaPhatTrien: Decimal | None = None
-    hoaHongChuyenGia: Decimal | None = None
-    phiNenTang: Decimal | None = None
     dieuChinhHoanTien: Decimal = Decimal("0")
     tyLeNhaPhatTrien: Decimal | None = None
-    tyLeChuyenGia: Decimal | None = None
-    tyLeNenTang: Decimal | None = None
-    lyDoKhongCoChuyenGia: str | None = None
     ngayThanhToan: datetime | None = None
     ngayTao: datetime

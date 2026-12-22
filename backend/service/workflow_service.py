@@ -320,7 +320,14 @@ def list_admin_users(db: Session) -> list[NguoiDung]:
     return list(db.scalars(statement).all())
 
 
-def list_admin_experts(db: Session) -> list[tuple[NguoiDung, ChuyenGia | None]]:
+def list_admin_experts(
+    db: Session, *, newest_account_first: bool = False
+) -> list[tuple[NguoiDung, ChuyenGia | None]]:
+    account_order = (
+        NguoiDung.maNguoiDung.desc()
+        if newest_account_first
+        else NguoiDung.maNguoiDung.asc()
+    )
     statement = (
         select(NguoiDung)
         .join(VaiTro, NguoiDung.maVaiTro == VaiTro.maVaiTro)
@@ -331,7 +338,7 @@ def list_admin_experts(db: Session) -> list[tuple[NguoiDung, ChuyenGia | None]]:
             .joinedload(ChuyenGiaChuyenMon.chuyenMon),
         )
         .where(func.upper(VaiTro.tenVaiTro) == "EXPERT")
-        .order_by(NguoiDung.maNguoiDung)
+        .order_by(account_order)
     )
     users = list(db.scalars(statement).unique().all())
     return [
@@ -927,6 +934,13 @@ def update_expert_profile(
         if new_secondary_ids is None:
             new_secondary_ids = []
 
+        if existing_primary_id is not None and new_primary_id != existing_primary_id:
+            raise WorkflowConflictError("Chuyên môn chính đã lưu không thể thay đổi.")
+        if not set(existing_secondary_ids).issubset(new_secondary_ids):
+            raise WorkflowConflictError(
+                "Chỉ được bổ sung chuyên môn phụ. Các chuyên môn phụ đã lưu không thể bị xóa."
+            )
+
         if len(new_secondary_ids) != len(set(new_secondary_ids)):
             raise WorkflowConflictError(
                 "Danh sách chuyên môn phụ không được chứa giá trị trùng lặp."
@@ -961,9 +975,7 @@ def update_expert_profile(
                         f'Chuyên môn "{spec.tenChuyenMon}" đã ngừng sử dụng, không thể chọn mới.'
                     )
 
-        profile.chuyenMonLinks.clear()
-        db.flush()
-        if new_primary_id is not None:
+        if existing_primary_id is None and new_primary_id is not None:
             profile.chuyenMonLinks.append(
                 ChuyenGiaChuyenMon(
                     maChuyenGia=profile.maChuyenGia,
@@ -973,6 +985,8 @@ def update_expert_profile(
                 )
             )
         for sec_id in new_secondary_ids:
+            if sec_id in existing_all_ids:
+                continue
             profile.chuyenMonLinks.append(
                 ChuyenGiaChuyenMon(
                     maChuyenGia=profile.maChuyenGia,
@@ -995,6 +1009,11 @@ def update_expert_profile(
 
 
 def submit_expert_profile_for_verification(db: Session, user_id: int) -> ChuyenGia:
+    from service import eligibility_service, notification_service
+
+    profile = _get_expert_profile(db, user_id)
+    eligibility_service.lock_expert_eligibility(db, int(profile.maChuyenGia))
+    db.expire_all()
     profile = _get_expert_profile(db, user_id)
     primary_links = [
         link for link in profile.chuyenMonLinks if link.laChuyenMonChinh
@@ -1025,8 +1044,25 @@ def submit_expert_profile_for_verification(db: Session, user_id: int) -> ChuyenG
             "Vui lòng cung cấp số năm kinh nghiệm trước khi gửi hồ sơ."
         )
 
-    profile.trangThaiHoSo = "PENDING_VERIFICATION"
-    profile.ngayCapNhat = _now()
+    if profile.trangThaiHoSo != "PENDING_VERIFICATION":
+        now = _now()
+        profile.trangThaiHoSo = "PENDING_VERIFICATION"
+        profile.ngayCapNhat = now
+        expert_name = (profile.nguoiDung.hoTen or "").strip()
+        body = (
+            f"{expert_name} đã gửi hồ sơ chuyên môn để xác minh."
+            if expert_name
+            else "Một chuyên gia đã gửi hồ sơ chuyên môn để xác minh."
+        )
+        notification_service.notify_active_admins(
+            db,
+            notification_type="EXPERT_PROFILE_SUBMITTED",
+            title="Hồ sơ chuyên gia chờ xác minh",
+            body=body,
+            event_key=f"EXPERT_PROFILE_SUBMITTED:{profile.maChuyenGia}:{now.isoformat()}",
+            payload={"maChuyenGia": int(profile.maChuyenGia)},
+            now=now,
+        )
     db.commit()
     return _get_expert_profile(db, user_id)
 
@@ -1035,7 +1071,11 @@ def update_provider_profile(
     db: Session, user_id: int, payload: ProviderProfileUpdateRequest
 ) -> NhaCungCapKhoaHoc:
     profile = _get_provider_profile(db, user_id)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    # M7 security: chuyenMon is governed strictly by NhaCungCapDanhMuc review workflow,
+    # never editable directly via profile text to bypass specialization control.
+    updates = payload.model_dump(exclude_unset=True)
+    updates.pop("chuyenMon", None)
+    for field, value in updates.items():
         setattr(profile, field, value)
     db.commit()
     return profile
@@ -1083,9 +1123,17 @@ def delete_category(db: Session, category_id: int) -> None:
 def create_provider_course(
     db: Session, user_id: int, payload: CourseCreateRequest
 ) -> KhoaHoc:
+    from service import provider_specialization_service
+
     provider = _get_provider_profile(db, user_id)
     if workflow_repository.get_category(db, payload.maDanhMuc) is None:
         raise WorkflowNotFoundError("Category was not found.")
+    provider_specialization_service.require_provider_category_authorized(
+        db,
+        provider_id=int(provider.maNhaCungCap),
+        category_id=int(payload.maDanhMuc),
+        lock_provider=True,
+    )
     now = _now()
     course = KhoaHoc(
         maNhaCungCap=provider.maNhaCungCap,
@@ -1108,7 +1156,19 @@ def create_provider_course(
     db.add(course)
     db.commit()
     db.refresh(course)
+    _invalidate_provider_similarity_cache(course.maNhaCungCap)
     return course
+
+
+def _invalidate_provider_similarity_cache(provider_id: int | None) -> None:
+    if provider_id is None:
+        return
+    try:
+        from service import course_similarity_service
+
+        course_similarity_service.invalidate_similarity_cache(provider_id=int(provider_id))
+    except Exception:
+        pass
 
 
 def list_provider_courses(db: Session, user_id: int) -> list[KhoaHoc]:
@@ -1116,8 +1176,75 @@ def list_provider_courses(db: Session, user_id: int) -> list[KhoaHoc]:
     return workflow_repository.list_owned_courses(db, user_id)
 
 
+def _get_course_review_assignment_meta(
+    db: Session, course_ids: list[int], approver_ids_by_course: dict[int, int | None] | None = None
+) -> dict[int, dict]:
+    from models import ChuyenGia, HangDoiPhanCong, NguoiDung, PhanCongKiemDuyet
+
+    if not course_ids:
+        return {}
+    meta: dict[int, dict] = {
+        cid: {
+            "chuyenGiaPhanCong": None,
+            "trangThaiPhanCong": None,
+            "ngayTaoHangDoi": None,
+        }
+        for cid in course_ids
+    }
+    assign_rows = db.execute(
+        select(
+            PhanCongKiemDuyet.maKhoaHoc,
+            PhanCongKiemDuyet.trangThai,
+            PhanCongKiemDuyet.ngayPhanCong,
+            NguoiDung.hoTen,
+            NguoiDung.tenTaiKhoan,
+        )
+        .join(ChuyenGia, ChuyenGia.maChuyenGia == PhanCongKiemDuyet.maChuyenGia)
+        .join(NguoiDung, NguoiDung.maNguoiDung == ChuyenGia.maNguoiDung)
+        .where(PhanCongKiemDuyet.maKhoaHoc.in_(course_ids))
+        .order_by(PhanCongKiemDuyet.maPhanCong.desc())
+    ).all()
+    for cid, status, assigned_at, ho_ten, username in assign_rows:
+        cid_int = int(cid)
+        if cid_int in meta and meta[cid_int]["chuyenGiaPhanCong"] is None:
+            meta[cid_int]["chuyenGiaPhanCong"] = (ho_ten or username or "").strip() or None
+            meta[cid_int]["trangThaiPhanCong"] = status
+            if assigned_at and meta[cid_int]["ngayTaoHangDoi"] is None:
+                meta[cid_int]["ngayTaoHangDoi"] = assigned_at
+
+    queue_rows = db.execute(
+        select(HangDoiPhanCong.maKhoaHoc, HangDoiPhanCong.ngayTao)
+        .where(HangDoiPhanCong.maKhoaHoc.in_(course_ids))
+        .order_by(HangDoiPhanCong.maCongViec.desc())
+    ).all()
+    for cid, queued_at in queue_rows:
+        cid_int = int(cid)
+        if cid_int in meta and queued_at is not None:
+            meta[cid_int]["ngayTaoHangDoi"] = queued_at
+
+    if approver_ids_by_course:
+        missing_approver_ids = {
+            int(uid)
+            for cid, uid in approver_ids_by_course.items()
+            if uid and cid in meta and not meta[cid]["chuyenGiaPhanCong"]
+        }
+        if missing_approver_ids:
+            user_names = {
+                int(uid): (ho_ten or username or "").strip() or None
+                for uid, ho_ten, username in db.execute(
+                    select(NguoiDung.maNguoiDung, NguoiDung.hoTen, NguoiDung.tenTaiKhoan).where(
+                        NguoiDung.maNguoiDung.in_(missing_approver_ids)
+                    )
+                ).all()
+            }
+            for cid, uid in approver_ids_by_course.items():
+                if uid and cid in meta and not meta[cid]["chuyenGiaPhanCong"]:
+                    meta[cid]["chuyenGiaPhanCong"] = user_names.get(int(uid))
+    return meta
+
+
 def list_provider_courses_enriched(db: Session, user_id: int) -> list[dict]:
-    from models import BaiHoc, DangKyKhoaHoc
+    from models import BaiHoc, ChiTietDonHang, DangKyKhoaHoc, DonHang
 
     _get_provider_profile(db, user_id)
     courses = workflow_repository.list_owned_courses(db, user_id)
@@ -1131,7 +1258,7 @@ def list_provider_courses_enriched(db: Session, user_id: int) -> list[dict]:
             .group_by(BaiHoc.maKhoaHoc)
         ).all()
     )
-    buyer_counts = dict(
+    student_counts = dict(
         db.execute(
             select(DangKyKhoaHoc.maKhoaHoc, func.count(func.distinct(DangKyKhoaHoc.maNguoiDung)))
             .where(
@@ -1141,9 +1268,30 @@ def list_provider_courses_enriched(db: Session, user_id: int) -> list[dict]:
             .group_by(DangKyKhoaHoc.maKhoaHoc)
         ).all()
     )
+    paid_rows = db.execute(
+        select(
+            ChiTietDonHang.maKhoaHoc,
+            func.count(ChiTietDonHang.maChiTietDonHang),
+            func.coalesce(func.sum(ChiTietDonHang.giaTaiThoiDiemMua), 0),
+        )
+        .join(DonHang, ChiTietDonHang.maDonHang == DonHang.maDonHang)
+        .where(
+            ChiTietDonHang.maKhoaHoc.in_(course_ids),
+            DonHang.trangThai == "PAID",
+        )
+        .group_by(ChiTietDonHang.maKhoaHoc)
+    ).all()
+    buyer_counts = {int(cid): int(cnt or 0) for cid, cnt, _ in paid_rows}
+    revenue_by_course = {int(cid): Decimal(rev or 0) for cid, _, rev in paid_rows}
+    assign_meta = _get_course_review_assignment_meta(
+        db,
+        course_ids,
+        {int(c.maKhoaHoc): c.maNguoiDuyet for c in courses},
+    )
     out: list[dict] = []
     for c in courses:
         cid = int(c.maKhoaHoc)
+        am = assign_meta.get(cid, {})
         out.append(
             {
                 "maKhoaHoc": cid,
@@ -1164,6 +1312,11 @@ def list_provider_courses_enriched(db: Session, user_id: int) -> list[dict]:
                 "ngayCapNhat": c.ngayCapNhat,
                 "soLuongBaiHoc": int(lesson_counts.get(cid, 0) or 0),
                 "soNguoiMua": int(buyer_counts.get(cid, 0) or 0),
+                "soHocVien": int(student_counts.get(cid, 0) or 0),
+                "doanhThuKhoaHoc": revenue_by_course.get(cid, Decimal("0")),
+                "chuyenGiaPhanCong": am.get("chuyenGiaPhanCong"),
+                "trangThaiPhanCong": am.get("trangThaiPhanCong"),
+                "ngayTaoHangDoi": am.get("ngayTaoHangDoi"),
             }
         )
     return out
@@ -1181,6 +1334,26 @@ def get_course_active_buyer_count(db: Session, course_id: int) -> int:
     return int(cnt or 0)
 
 
+def get_course_sales_metrics(db: Session, course_id: int) -> tuple[int, int, Decimal]:
+    from models import ChiTietDonHang, DonHang
+
+    active_students = get_course_active_buyer_count(db, course_id)
+    row = db.execute(
+        select(
+            func.count(ChiTietDonHang.maChiTietDonHang),
+            func.coalesce(func.sum(ChiTietDonHang.giaTaiThoiDiemMua), 0),
+        )
+        .join(DonHang, ChiTietDonHang.maDonHang == DonHang.maDonHang)
+        .where(
+            ChiTietDonHang.maKhoaHoc == course_id,
+            DonHang.trangThai == "PAID",
+        )
+    ).first()
+    paid_buyers = int(row[0] or 0) if row else 0
+    paid_revenue = Decimal(row[1] or 0) if row else Decimal("0")
+    return active_students, paid_buyers, paid_revenue
+
+
 def get_provider_course(db: Session, user_id: int, course_id: int) -> KhoaHoc:
     _get_provider_profile(db, user_id)
     return _get_owned_course(db, course_id, user_id)
@@ -1192,20 +1365,34 @@ def update_provider_course(
     course_id: int,
     payload: CourseUpdateRequest,
 ) -> KhoaHoc:
-    _get_provider_profile(db, user_id)
+    from service import provider_specialization_service
+
+    provider = _get_provider_profile(db, user_id)
     course = _get_owned_course(db, course_id, user_id, for_update=True)
     _require_editable_course(course)
     changes = payload.model_dump(exclude_unset=True)
+    target_category_id = (
+        int(changes["maDanhMuc"])
+        if "maDanhMuc" in changes and changes["maDanhMuc"] is not None
+        else int(course.maDanhMuc) if course.maDanhMuc is not None else None
+    )
     if (
         "maDanhMuc" in changes
         and changes["maDanhMuc"] is not None
         and workflow_repository.get_category(db, changes["maDanhMuc"]) is None
     ):
         raise WorkflowNotFoundError("Category was not found.")
+    provider_specialization_service.require_provider_category_authorized(
+        db,
+        provider_id=int(provider.maNhaCungCap),
+        category_id=target_category_id,
+        lock_provider=True,
+    )
     for field, value in changes.items():
         setattr(course, field, value)
     course.ngayCapNhat = _now()
     db.commit()
+    _invalidate_provider_similarity_cache(course.maNhaCungCap)
     return course
 
 
@@ -1272,16 +1459,174 @@ def delete_provider_course(db: Session, user_id: int, course_id: int) -> None:
             "A course with lessons, enrollments, learning history, or review records cannot be deleted."
         )
 
+    owner_pid = course.maNhaCungCap
     db.delete(course)
     db.commit()
+    _invalidate_provider_similarity_cache(owner_pid)
+
+
+def reopen_provider_course_for_revision(
+    db: Session, user_id: int, course_id: int
+) -> KhoaHoc:
+    """Safely reopen an APPROVED course for revision without exposing unreviewed edits or breaking learners.
+
+    Fail-closed invariants (48-table single-copy schema):
+    - Only the owning PROVIDER may reopen an APPROVED course.
+    - Blocked (409) if any active learner enrollment exists (prevents losing access or exposing unreviewed edits).
+    - Blocked (409) if any unexpired PENDING order exists for this course.
+    - Transitions APPROVED -> NEEDS_REVISION and VISIBLE -> HIDDEN (pausing new enrollments/purchases),
+      preserving all historical review, assignment, and commission entitlement records.
+    """
+    from models import (
+        ChiTietDonHang,
+        DonHang,
+        HoanTienNgoaiLe,
+        TacVuDoiSoatThanhToan,
+        ThanhToan,
+    )
+    from service import provider_specialization_service
+
+    provider = _get_provider_profile(db, user_id)
+    course = _get_owned_course(db, course_id, user_id, for_update=True)
+    provider_specialization_service.require_provider_category_authorized(
+        db,
+        provider_id=int(provider.maNhaCungCap),
+        category_id=int(course.maDanhMuc) if course.maDanhMuc is not None else None,
+        lock_provider=True,
+    )
+    if course.trangThaiDuyet != "APPROVED":
+        raise WorkflowConflictError(
+            "Chỉ khóa học đã được phê duyệt mới cần mở lại để cập nhật và gửi kiểm duyệt lại."
+        )
+
+    active_learners = int(
+        db.scalar(
+            select(func.count(DangKyKhoaHoc.maDangKy)).where(
+                DangKyKhoaHoc.maKhoaHoc == course_id,
+                DangKyKhoaHoc.trangThaiQuyenHoc == "ACTIVE",
+            )
+        )
+        or 0
+    )
+    if active_learners > 0:
+        raise WorkflowConflictError(
+            f"Khóa học hiện có {active_learners} học viên đang theo học. "
+            "Cấu trúc dữ liệu hiện tại không cho phép chỉnh sửa trực tiếp khóa đã có học viên "
+            "để bảo toàn quyền học và tránh hiển thị nội dung chưa kiểm duyệt. "
+            "Vui lòng tạo khóa học mới cho phiên bản cập nhật."
+        )
+
+    now = _now()
+    open_pending_orders = int(
+        db.scalar(
+            select(func.count(ChiTietDonHang.maChiTietDonHang))
+            .join(DonHang, DonHang.maDonHang == ChiTietDonHang.maDonHang)
+            .where(
+                ChiTietDonHang.maKhoaHoc == course_id,
+                DonHang.trangThai == "PENDING",
+                DonHang.hanThanhToan > now,
+            )
+        )
+        or 0
+    )
+    if open_pending_orders > 0:
+        raise WorkflowConflictError(
+            "Khóa học đang có đơn hàng chờ thanh toán chưa hết hạn. "
+            "Vui lòng thử lại sau khi giao dịch hoàn tất hoặc hết hạn."
+        )
+
+    # Guard against active reconciliation, captured-but-unclosed payments, or open refund exceptions
+    open_reconciliation_tasks = int(
+        db.scalar(
+            select(func.count(TacVuDoiSoatThanhToan.maTacVu))
+            .join(ThanhToan, ThanhToan.maThanhToan == TacVuDoiSoatThanhToan.maThanhToan)
+            .join(ChiTietDonHang, ChiTietDonHang.maDonHang == ThanhToan.maDonHang)
+            .where(
+                ChiTietDonHang.maKhoaHoc == course_id,
+                TacVuDoiSoatThanhToan.trangThai.in_(("PENDING", "PROCESSING", "RETRYING")),
+            )
+        )
+        or 0
+    )
+    if open_reconciliation_tasks > 0:
+        raise WorkflowConflictError(
+            "Khóa học đang có giao dịch thanh toán trong hàng đợi đối soát. "
+            "Vui lòng thử lại sau khi quá trình đối soát hoàn tất."
+        )
+
+    open_refund_exceptions = int(
+        db.scalar(
+            select(func.count(HoanTienNgoaiLe.maHoanTien))
+            .join(ThanhToan, ThanhToan.maThanhToan == HoanTienNgoaiLe.maThanhToan)
+            .join(ChiTietDonHang, ChiTietDonHang.maDonHang == ThanhToan.maDonHang)
+            .where(
+                ChiTietDonHang.maKhoaHoc == course_id,
+                HoanTienNgoaiLe.trangThai.notin_(("REFUNDED", "REJECTED", "CLOSED", "RESOLVED")),
+            )
+        )
+        or 0
+    )
+    if open_refund_exceptions > 0:
+        raise WorkflowConflictError(
+            "Khóa học đang có ngoại lệ hoàn tiền/đối soát chưa đóng. "
+            "Vui lòng thử lại sau khi xử lý hoàn tất."
+        )
+
+    captured_or_reconciling_payments = db.scalars(
+        select(ThanhToan)
+        .join(DonHang, DonHang.maDonHang == ThanhToan.maDonHang)
+        .join(ChiTietDonHang, ChiTietDonHang.maDonHang == DonHang.maDonHang)
+        .where(
+            ChiTietDonHang.maKhoaHoc == course_id,
+            DonHang.trangThai != "REFUNDED",
+        )
+    ).all()
+    for p in captured_or_reconciling_payments:
+        meta = p.duLieuPhanHoiAnToan if isinstance(p.duLieuPhanHoiAnToan, dict) else {}
+        reconcil_status = str(meta.get("reconciliationStatus") or "").upper()
+        if bool(p.daThuTien) or reconcil_status == "OPEN" or bool(meta.get("reconciliationRequired")):
+            raise WorkflowConflictError(
+                "Khóa học đang có giao dịch đã thu tiền hoặc cần đối soát chưa hoàn tất. "
+                "Không thể mở lại khóa học lúc này."
+            )
+
+    course.trangThaiDuyet = "NEEDS_REVISION"
+    course.trangThaiHienThi = "HIDDEN"
+    course.maNguoiDuyet = None
+    course.ngayDuyet = None
+    course.lyDoTuChoi = (
+        "Nhà phát triển khóa học chủ động mở lại để cập nhật nội dung và gửi kiểm duyệt lại."
+    )
+    course.ngayCapNhat = now
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(course)
+    try:
+        from service import recommendation_service
+
+        recommendation_service.invalidate_recommendation_cache()
+    except Exception:
+        pass
+    return course
 
 
 def submit_provider_course(db: Session, user_id: int, course_id: int) -> KhoaHoc:
-    _get_provider_profile(db, user_id)
+    from service import provider_specialization_service
+
+    provider = _get_provider_profile(db, user_id)
     course = _get_owned_course(db, course_id, user_id, for_update=True)
     _require_editable_course(course)
     if not course.tieuDe or not course.maDanhMuc:
         raise WorkflowConflictError("Course title and category are required to submit.")
+    provider_specialization_service.require_provider_category_authorized(
+        db,
+        provider_id=int(provider.maNhaCungCap),
+        category_id=int(course.maDanhMuc),
+        lock_provider=True,
+    )
     if not course.baiHocs:
         raise WorkflowConflictError("Add at least one lesson before submitting.")
     if any(not lesson.tieuDe for lesson in course.baiHocs):
@@ -1293,42 +1638,84 @@ def submit_provider_course(db: Session, user_id: int, course_id: int) -> KhoaHoc
     course.ngayDuyet = None
     course.lyDoTuChoi = None
     course.ngayCapNhat = _now()
-    if _is_auto_assignment_workflow_enabled():
-        from service import assignment_queue_service
+    try:
+        if _is_auto_assignment_workflow_enabled():
+            from service import assignment_queue_service
 
-        course.soVongKiemDuyetHienTai = int(course.soVongKiemDuyetHienTai or 0) + 1
-        db.flush()
-        assignment_queue_service.enqueue_assignment_job(
-            db,
-            target_type="COURSE",
-            target_id=course.maKhoaHoc,
-            review_round=int(course.soVongKiemDuyetHienTai),
-            event_type="SUBMIT",
-            now=course.ngayCapNhat,
-        )
-    db.commit()
+            course.soVongKiemDuyetHienTai = int(course.soVongKiemDuyetHienTai or 0) + 1
+            db.flush()
+            assignment_queue_service.enqueue_assignment_job(
+                db,
+                target_type="COURSE",
+                target_id=course.maKhoaHoc,
+                review_round=int(course.soVongKiemDuyetHienTai),
+                event_type="SUBMIT",
+                now=course.ngayCapNhat,
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return course
+
+
+def _validate_lesson_write_inputs(
+    thoi_luong: int | None,
+    video_url: str | None,
+    existing_video_url: str | None = None,
+) -> None:
+    if thoi_luong is not None and int(thoi_luong) <= 0:
+        raise WorkflowConflictError("Thời lượng bài học phải là số nguyên dương (phút) hoặc để trống.")
+    cleaned = (video_url or "").strip()
+    if cleaned.startswith("private://") and cleaned != (existing_video_url or "").strip():
+        raise WorkflowConflictError("Không được tự gán đường dẫn lưu trữ riêng tư qua JSON; hãy dùng API upload chính thức.")
+
+
+def _sync_course_duration_from_lessons(db: Session, course: KhoaHoc) -> None:
+    """Keep KhoaHoc.thoiLuong consistent with SUM(BaiHoc.thoiLuong) whenever lessons have durations."""
+    total_mins = db.scalar(
+        select(func.coalesce(func.sum(BaiHoc.thoiLuong), 0)).where(
+            BaiHoc.maKhoaHoc == course.maKhoaHoc,
+            BaiHoc.thoiLuong.is_not(None),
+            BaiHoc.thoiLuong > 0,
+        )
+    )
+    if total_mins and int(total_mins) > 0:
+        course.thoiLuong = int(total_mins)
 
 
 def create_provider_lesson(
     db: Session, user_id: int, course_id: int, payload: LessonCreateRequest
 ) -> BaiHoc:
-    _get_provider_profile(db, user_id)
+    from service import provider_specialization_service
+
+    provider = _get_provider_profile(db, user_id)
     course = _get_owned_course(db, course_id, user_id, for_update=True)
     _require_editable_course(course)
+    provider_specialization_service.require_provider_category_authorized(
+        db,
+        provider_id=int(provider.maNhaCungCap),
+        category_id=int(course.maDanhMuc) if course.maDanhMuc is not None else None,
+        lock_provider=True,
+    )
+    _validate_lesson_write_inputs(payload.thoiLuong, payload.duongDanVideo)
     lesson = BaiHoc(
         maKhoaHoc=course.maKhoaHoc,
         tieuDe=payload.tieuDe,
         noiDung=payload.noiDung,
         duongDanVideo=payload.duongDanVideo,
+        loaiNoiDung="VIDEO" if (payload.duongDanVideo or "").strip() else "TEXT",
         thoiLuong=payload.thoiLuong,
         thuTu=payload.thuTu,
         ngayTao=_now(),
     )
     course.ngayCapNhat = _now()
     db.add(lesson)
+    db.flush()
+    _sync_course_duration_from_lessons(db, course)
     db.commit()
     db.refresh(lesson)
+    _invalidate_provider_similarity_cache(course.maNhaCungCap)
     return lesson
 
 
@@ -1339,14 +1726,27 @@ def update_provider_lesson(
     lesson_id: int,
     payload: LessonUpdateRequest,
 ) -> BaiHoc:
-    _get_provider_profile(db, user_id)
+    from service import provider_specialization_service
+
+    provider = _get_provider_profile(db, user_id)
     course = _get_owned_course(db, course_id, user_id, for_update=True)
     _require_editable_course(course)
+    provider_specialization_service.require_provider_category_authorized(
+        db,
+        provider_id=int(provider.maNhaCungCap),
+        category_id=int(course.maDanhMuc) if course.maDanhMuc is not None else None,
+        lock_provider=True,
+    )
     lesson = workflow_repository.get_owned_lesson(db, course, lesson_id)
     if lesson is None:
         raise WorkflowNotFoundError("Lesson was not found in this course.")
     old_video_url = (lesson.duongDanVideo or "").strip()
     updates = payload.model_dump(exclude_unset=True)
+    _validate_lesson_write_inputs(
+        updates.get("thoiLuong") if "thoiLuong" in updates else None,
+        updates.get("duongDanVideo") if "duongDanVideo" in updates else None,
+        existing_video_url=old_video_url,
+    )
     for field, value in updates.items():
         setattr(lesson, field, value)
     if "duongDanVideo" in updates:
@@ -1364,16 +1764,27 @@ def update_provider_lesson(
                 {"lesson_id": lesson_id},
             )
     course.ngayCapNhat = _now()
+    db.flush()
+    _sync_course_duration_from_lessons(db, course)
     db.commit()
+    _invalidate_provider_similarity_cache(course.maNhaCungCap)
     return lesson
 
 
 def delete_provider_lesson(
     db: Session, user_id: int, course_id: int, lesson_id: int
 ) -> None:
-    _get_provider_profile(db, user_id)
+    from service import provider_specialization_service
+
+    provider = _get_provider_profile(db, user_id)
     course = _get_owned_course(db, course_id, user_id, for_update=True)
     _require_editable_course(course)
+    provider_specialization_service.require_provider_category_authorized(
+        db,
+        provider_id=int(provider.maNhaCungCap),
+        category_id=int(course.maDanhMuc) if course.maDanhMuc is not None else None,
+        lock_provider=True,
+    )
     lesson = workflow_repository.get_owned_lesson(db, course, lesson_id)
     if lesson is None:
         raise WorkflowNotFoundError("Lesson was not found in this course.")
@@ -1385,9 +1796,13 @@ def delete_provider_lesson(
         .limit(1)
     ):
         raise WorkflowConflictError("A lesson with learning history cannot be deleted.")
+    owner_pid = course.maNhaCungCap
     db.delete(lesson)
     course.ngayCapNhat = _now()
+    db.flush()
+    _sync_course_duration_from_lessons(db, course)
     db.commit()
+    _invalidate_provider_similarity_cache(owner_pid)
 
 
 def create_provider_material(
@@ -1413,8 +1828,8 @@ def create_provider_material(
         duongDanTep=payload.duongDanTep,
         loai=payload.loai or "DOCUMENT",
         moTa=payload.moTa,
-        trangThaiDuyet=course.trangThaiDuyet or "DRAFT",
-        trangThaiHienThi=course.trangThaiHienThi or "HIDDEN",
+        trangThaiDuyet="DRAFT",
+        trangThaiHienThi="HIDDEN",
         ngayTao=now,
         ngayCapNhat=now,
     )
@@ -1985,10 +2400,15 @@ def compute_lesson_progress_snapshot(
     last_pos = history.viTriXemCuoiGiay if history is not None else None
     max_pos = history.viTriXaNhatGiay if history is not None else None
     video_dur = lesson.thoiLuongVideoGiay
+    has_video = bool(
+        (getattr(lesson, "duongDanVideo", None) or "").strip()
+        or str(getattr(lesson, "loaiNoiDung", "") or "").upper() == "VIDEO"
+    )
 
     video_pct: float | None = None
-    if video_dur is not None and video_dur > 0 and max_pos is not None:
-        video_pct = round(min(100.0, (max_pos / video_dur) * 100.0), 2)
+    if has_video and video_dur is not None and video_dur > 0:
+        effective_max = max(0, int(max_pos)) if max_pos is not None else 0
+        video_pct = round(max(0.0, min(100.0, (effective_max / video_dur) * 100.0)), 2)
 
     if completed:
         status_code = "COMPLETED"
@@ -2016,6 +2436,65 @@ def compute_lesson_progress_snapshot(
         "thoiDiemHoanThanh": history.thoiDiemHoanThanh if history is not None else None,
         "ngayCapNhat": (history.ngayCapNhat or history.ngayTao) if history is not None else None,
     }
+
+
+def get_course_lesson_quiz_summaries(
+    db: Session,
+    user_id: int,
+    lessons: list[BaiHoc],
+) -> dict[int, dict]:
+    """Return single-query quiz readiness & attempt summary per lesson (no N+1)."""
+    lesson_ids = [int(l.maBaiHoc) for l in lessons]
+    if not lesson_ids:
+        return {}
+
+    rows = db.execute(
+        text("""
+            WITH latest_active AS (
+                SELECT DISTINCT ON ("maBaiHoc")
+                    "maBaiHoc", "maBaiKiemTra"
+                FROM "BaiKiemTra"
+                WHERE "maBaiHoc" = ANY(:lids) AND "trangThai" = 'APPROVED_ACTIVE'
+                ORDER BY "maBaiHoc", "phienBan" DESC
+            )
+            SELECT
+                la."maBaiHoc",
+                la."maBaiKiemTra",
+                COUNT(ll."maLanLam")::int AS so_lan_lam,
+                COALESCE(BOOL_OR(ll."datYeuCau"), FALSE) AS da_dat
+            FROM latest_active la
+            LEFT JOIN "LanLamBaiKiemTra" ll
+                ON ll."maBaiKiemTra" = la."maBaiKiemTra"
+               AND ll."maNguoiDung" = :uid
+            GROUP BY la."maBaiHoc", la."maBaiKiemTra"
+        """),
+        {"lids": lesson_ids, "uid": int(user_id)},
+    ).mappings().all()
+
+    by_lesson = {int(r["maBaiHoc"]): r for r in rows}
+    out: dict[int, dict] = {}
+    for lesson in lessons:
+        lid = int(lesson.maBaiHoc)
+        requires_quiz = bool(getattr(lesson, "yeuCauKiemTra", False))
+        info = by_lesson.get(lid)
+        if info is None:
+            out[lid] = {
+                "coDeKiemTraSanSang": False,
+                "daDatKiemTra": False,
+                "soLanLamKiemTra": 0,
+                "trangThaiKiemTra": "UNAVAILABLE" if requires_quiz else "NONE",
+            }
+        else:
+            attempts = int(info["so_lan_lam"] or 0)
+            passed = bool(info["da_dat"])
+            q_status = "PASSED" if passed else ("FAILED" if attempts > 0 else "NOT_ATTEMPTED")
+            out[lid] = {
+                "coDeKiemTraSanSang": True,
+                "daDatKiemTra": passed,
+                "soLanLamKiemTra": attempts,
+                "trangThaiKiemTra": q_status,
+            }
+    return out
 
 
 def _require_active_enrollment(
@@ -2054,11 +2533,33 @@ def _recalculate_enrollment_progress(
     return total, len(completed_ids), percentage
 
 
+def get_enrolled_learning_course(
+    db: Session,
+    user_id: int,
+    course_id: int,
+    *,
+    for_update: bool = False,
+) -> tuple[KhoaHoc, DangKyKhoaHoc]:
+    """Return an APPROVED course (VISIBLE or HIDDEN) for a learner who holds an ACTIVE enrollment.
+
+    Preserves existing learners' access when Admin hides a course from public catalog/new purchases,
+    while still blocking unapproved/under-revision courses and non-enrolled users.
+    """
+    course = (
+        workflow_repository.get_course_for_update(db, course_id)
+        if for_update
+        else workflow_repository.get_course(db, course_id)
+    )
+    if course is None or course.trangThaiDuyet != "APPROVED":
+        raise WorkflowNotFoundError("Không tìm thấy khóa học khả dụng.")
+    enrollment = _require_active_enrollment(db, user_id, course_id, for_update=for_update)
+    return course, enrollment
+
+
 def get_user_learning_course(
     db: Session, user_id: int, course_id: int
 ) -> tuple[KhoaHoc, dict[int, LichSuHocTap]]:
-    course = get_user_course(db, course_id)
-    _require_active_enrollment(db, user_id, course_id)
+    course, _ = get_enrolled_learning_course(db, user_id, course_id)
     histories = workflow_repository.list_learning_history(db, user_id)
     by_lesson = {
         item.maBaiHoc: item
@@ -2079,8 +2580,9 @@ def update_user_lesson_progress(
     client_timestamp_ms: int | None = None,
     da_ket_thuc_video: bool = False,
 ) -> dict:
-    course = get_user_course(db, course_id, for_update=True)
-    enrollment = _require_active_enrollment(db, user_id, course_id, for_update=True)
+    course, enrollment = get_enrolled_learning_course(
+        db, user_id, course_id, for_update=True
+    )
     lesson = workflow_repository.get_owned_lesson(db, course, lesson_id)
     if lesson is None:
         raise WorkflowNotFoundError("Không tìm thấy bài học trong khóa học này.")
@@ -2171,8 +2673,9 @@ def update_user_lesson_progress(
 
 
 def complete_user_lesson(db: Session, user_id: int, course_id: int, lesson_id: int) -> tuple[KhoaHoc, set[int]]:
-    course = get_user_course(db, course_id, for_update=True)
-    enrollment = _require_active_enrollment(db, user_id, course_id, for_update=True)
+    course, enrollment = get_enrolled_learning_course(
+        db, user_id, course_id, for_update=True
+    )
     lesson = workflow_repository.get_owned_lesson(db, course, lesson_id)
     if lesson is None:
         raise WorkflowNotFoundError("Lesson was not found in this course.")
@@ -2215,8 +2718,7 @@ def complete_user_lesson(db: Session, user_id: int, course_id: int, lesson_id: i
 
 
 def get_user_progress(db: Session, user_id: int, course_id: int):
-    course = get_user_course(db, course_id)
-    _require_active_enrollment(db, user_id, course_id)
+    course, _ = get_enrolled_learning_course(db, user_id, course_id)
     history = workflow_repository.list_learning_history(db, user_id)
     relevant = [item for item in history if item.maKhoaHoc == course_id]
     lesson_ids = {lesson.maBaiHoc for lesson in course.baiHocs}
@@ -2376,8 +2878,18 @@ def update_provider_material_by_id(
         if cat is None:
             raise WorkflowNotFoundError("Category was not found.")
 
+    scope_changed = (
+        ("maKhoaHoc" in data and data["maKhoaHoc"] != material.maKhoaHoc)
+        or ("maBaiHoc" in data and data["maBaiHoc"] != material.maBaiHoc)
+    )
+
     for field, value in data.items():
         setattr(material, field, value)
+
+    if scope_changed:
+        # Unlinking or re-scoping a material must NEVER auto-publish; it stays hidden until reviewed.
+        material.trangThaiDuyet = "DRAFT"
+        material.trangThaiHienThi = "HIDDEN"
 
     material.ngayCapNhat = _now()
     db.commit()
@@ -2448,20 +2960,24 @@ def submit_provider_material(
     material.ngayDuyet = None
     material.lyDoTuChoi = None
     material.ngayCapNhat = _now()
-    if _is_auto_assignment_workflow_enabled() and is_standalone:
-        from service import assignment_queue_service
+    try:
+        if _is_auto_assignment_workflow_enabled() and is_standalone:
+            from service import assignment_queue_service
 
-        material.soVongKiemDuyetHienTai = int(material.soVongKiemDuyetHienTai or 0) + 1
-        db.flush()
-        assignment_queue_service.enqueue_assignment_job(
-            db,
-            target_type="MATERIAL",
-            target_id=material.maTaiLieu,
-            review_round=int(material.soVongKiemDuyetHienTai),
-            event_type="SUBMIT",
-            now=material.ngayCapNhat,
-        )
-    db.commit()
+            material.soVongKiemDuyetHienTai = int(material.soVongKiemDuyetHienTai or 0) + 1
+            db.flush()
+            assignment_queue_service.enqueue_assignment_job(
+                db,
+                target_type="MATERIAL",
+                target_id=material.maTaiLieu,
+                review_round=int(material.soVongKiemDuyetHienTai),
+                event_type="SUBMIT",
+                now=material.ngayCapNhat,
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
     db.refresh(material)
     return material
 
@@ -2613,6 +3129,37 @@ def get_public_material(db: Session, material_id: int) -> TaiLieu:
     if material is None:
         raise WorkflowNotFoundError("Public learning material was not found.")
     return material
+
+
+def get_public_material_with_access(
+    db: Session, material_id: int, *, current_user: NguoiDung | None = None
+) -> tuple[TaiLieu, bool]:
+    """Return (material, allow_file_url) enforcing standalone free vs. course-enrollment access."""
+    from service import private_material_service
+
+    material = workflow_repository.get_public_material(db, material_id)
+    if material is None:
+        raise WorkflowNotFoundError("Public learning material was not found.")
+
+    if private_material_service.is_public_standalone_material(material):
+        return material, True
+
+    if private_material_service.can_user_read_material(
+        db, user=current_user, material=material
+    ):
+        return material, True
+
+    # Lesson/course-attached material requested by Guest or unenrolled user:
+    # allow safe metadata ONLY if parent course itself is APPROVED + VISIBLE; NEVER expose file URL.
+    course_id = private_material_service.resolve_material_course_id(db, material)
+    course = db.get(KhoaHoc, course_id) if course_id is not None else None
+    if (
+        course is None
+        or course.trangThaiDuyet != "APPROVED"
+        or course.trangThaiHienThi != "VISIBLE"
+    ):
+        raise WorkflowNotFoundError("Public learning material was not found.")
+    return material, False
 
 
 def list_admin_materials(

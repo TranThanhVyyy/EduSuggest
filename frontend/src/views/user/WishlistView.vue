@@ -17,6 +17,7 @@ import UiAlert from '@/components/ui/UiAlert.vue'
 import UiEmptyState from '@/components/ui/UiEmptyState.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import { resolveMediaUrl } from '@/service/api'
+import { scrollPageToTop } from '@/utils/scroll'
 import {
   commerceErrorMessage,
   fetchWishlist,
@@ -292,7 +293,7 @@ onMounted(() => {
           type="button"
           class="ui-button ui-button--outline ui-button--sm inline-flex items-center gap-1 active:scale-[0.97]"
           :disabled="page <= 1"
-          @click="loadPage(page - 1)"
+          @click="loadPage(page - 1); scrollPageToTop()"
         >
           <ChevronLeft :size="14" aria-hidden="true" />
           <span>Trước</span>
@@ -304,7 +305,7 @@ onMounted(() => {
           type="button"
           class="ui-button ui-button--outline ui-button--sm inline-flex items-center gap-1 active:scale-[0.97]"
           :disabled="page >= totalPages"
-          @click="loadPage(page + 1)"
+          @click="loadPage(page + 1); scrollPageToTop()"
         >
           <span>Sau</span>
           <ChevronRight :size="14" aria-hidden="true" />

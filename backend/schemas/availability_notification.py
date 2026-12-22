@@ -112,6 +112,7 @@ class NotificationListResponse(BaseModel):
     unreadCount: int
     limit: int
     offset: int
+    source: str | None = None
 
 
 class UnreadCountResponse(BaseModel):

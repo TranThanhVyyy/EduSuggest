@@ -1,4 +1,335 @@
-﻿# DEVELOPMENT STATUS — EduSuggest-UTE QA
+# DEVELOPMENT STATUS — EduSuggest-UTE QA
+
+## Nâng cấp Trang chủ Công khai & Personal Learning Dashboard Học viên — 2026-12-21
+
+- **Trạng thái:** **`VERIFIED & LIVE` (Frontend-only; DB `EduSuggest`, Alembic `b4c5d6e7f8a9`, `50` bảng; `0` sửa Backend/DB/`.env`/Git, `0` dữ liệu giả).**
+- **Trang chủ công khai & Header khách:** [UserHeader.vue](frontend/src/components/user/UserHeader.vue) (Header 2 tầng trắng + Teal pastel `#E4F0EC`, Mega Menu 2 cột tương tác kèm thumbnail 3D Isometric cho đủ 24 lĩnh vực, Zalo hỗ trợ `0395 492 269`), [UserHome.vue](frontend/src/views/user/UserHome.vue) (Hero với khung *Khóa học mới nhất* sắp theo `ngayDuyet`/`ngayTao` thật, section *Khóa học nổi bật* thống nhất dạng Carousel 4 card + điều khiển dưới + Banner Navy `#112233`, 24 thẻ danh mục minh họa 3D Isometric WebP `182 KB` tổng tại `frontend/public/images/categories/`).
+- **Dashboard Học viên sau đăng nhập (`/dashboard`):**
+  - Tách riêng **Header Học viên một tầng** (`sticky top-0`, cao `70px`, menu `Tổng quan / Khóa học của tôi / Khám phá khóa học / Gợi ý cho bạn / Tài liệu học tập`, tìm kiếm thu gọn, Yêu thích, Giỏ hàng, menu tài khoản kèm *Hướng dẫn & Hỗ trợ*, không lặp số Zalo do đã có nút nổi).
+  - Thiết kế lại [UserDashboard.vue](frontend/src/views/user/UserDashboard.vue): Welcome Banner nền Navy `#112233` với ảnh chụp không gian học tập thực tế (`welcome-workspace.webp`, `43 KB`) + CTA *Khám phá khóa học mới →* (`/courses?sort=newest` bổ sung tại [CourseCatalog.vue](frontend/src/views/user/CourseCatalog.vue)), 4 thẻ thống kê pastel (`#E4EDF5`, `#E0F1EC`, `#E3F2E7`, `#FAEEDC`), bố cục 65/35 *Tiếp tục học tập* (tách bạch vị trí video đã lưu với `%` hoàn thành khóa học) + *Donut Chart* SVG nhẹ, *Việc cần hoàn thành*, *Khóa học của tôi* dạng thẻ 16:9 có bộ lọc trạng thái, *Gợi ý dành riêng cho bạn* (TF-IDF + lý do tự nhiên từ `reasonCodes`), và *Lịch sử học tập* dạng Activity Timeline.
+- **Kiểm chứng:** Vite Production Build **PASS** (`8.04s`, `0` lỗi); Playwright live check trên `http://localhost:5173/` xác nhận Header khách, Mega Menu `24` danh mục, `/courses?sort=newest`, tài nguyên WebP `HTTP 200`, `0` tràn ngang (Desktop/Tablet/Mobile) và `0` lỗi console.
+
+## M7 — Kiểm soát Chuyên môn Nhà phát triển khóa học (`PROVIDER SPECIALIZATION CONTROL`) — 2026-12-15
+
+- **Trạng thái:** **`VERIFIED & LIVE · READY FOR LIVE USER ACCEPTANCE` (DB `EduSuggest`, Alembic single head `b4c5d6e7f8a9`, `50` bảng, Schema Guard `compatible=True`; Phương án A: `0` tự động backfill quyền chuyên môn; `0` thao tác Git/`.env`, `0` dữ liệu giả).**
+- **Sao lưu trước migration:** `D:\đồ án\backups\edusuggest_pre_m7_20261215\EduSuggest.dump` (`pg_restore` verified PASS; học liệu vật lý 1,6 GB bảo toàn tại `edusuggest_owner_sim_cleanup_20261215`).
+- **Schema M7 (`b4c5d6e7f8a9`):**
+  - Mở rộng `DonXinNhaCungCap`: thêm `loaiDon` (`INITIAL | ADD_SPECIALTY`), `linkMinhChung` (URL HTTPS tùy chọn), `maNguoiXuLy`.
+  - Bổ sung 2 bảng mới: `DonXinNhaCungCapDanhMuc` (xét duyệt toàn bộ/một phần theo từng `DanhMuc` kèm lý do từ chối riêng) và `NhaCungCapDanhMuc` (nguồn phân quyền duy nhất `ACTIVE | REVOKED`, truy vết cấp quyền & thu hồi).
+- **Backend:** [provider_specialization_service.py](backend/service/provider_specialization_service.py), [workflows.py](backend/api/workflows.py), [workflow_service.py](backend/service/workflow_service.py), [course_excel_import_service.py](backend/service/course_excel_import_service.py), [main.py](backend/main.py) — chặn HTTP `403` (`code: PROVIDER_CATEGORY_NOT_AUTHORIZED`) trên toàn bộ đường ghi (tạo/sửa/đổi danh mục/lưu nháp/gửi duyệt/mở lại/bài học/Excel validate & commit); `GET /api/provider/categories` chỉ trả danh mục `ACTIVE`; thu hồi quyền tự động tạm dừng khóa `PENDING` cùng danh mục sang `NEEDS_REVISION` & hủy job chờ phân công mà không ảnh hưởng khóa đã duyệt hay quyền học.
+- **Frontend:** [CategoryMultiSelect.vue](frontend/src/components/shared/CategoryMultiSelect.vue), [ProviderApplication.vue](frontend/src/views/user/ProviderApplication.vue), [ProviderProfile.vue](frontend/src/views/provider/ProviderProfile.vue), [ProviderCourseEditor.vue](frontend/src/views/provider/ProviderCourseEditor.vue), [ProviderCourseImportView.vue](frontend/src/views/provider/ProviderCourseImportView.vue), [AdminProviderApplications.vue](frontend/src/views/admin/AdminProviderApplications.vue).
+- **Kiểm thử:** [test_phase_m7_provider_specialization.py](backend/tests/test_phase_m7_provider_specialization.py) (**7/7 nhóm TC01–TC22 + 6 test bảo mật/đồng thời PASS**), Full Backend Regression **341/341 PASS**, Vite Production Build **PASS** (`1.55s`, `1.931` modules).
+
+## Dọn dẹp Dự án & Cơ sở dữ liệu (Project & Database Cleanup) — 2026-12-15
+
+- **Trạng thái:** **`READY_FOR_DEVELOPMENT` (Hoàn tất Project Cleanup A + B1–B5 & kiểm tra chốt cuối cùng; DB `EduSuggest` `48` bảng, `a3b4c5d6e7f8`; `0` sửa mã nguồn nghiệp vụ, `0` thao tác Git/`.env`, `0` migration mới).**
+- **Kết quả dọn dẹp:** Giảm `D:\đồ án\EduSuggest` từ **`3.752,43 MB` (40.504 file)** xuống **`2.317,60 MB` (33.540 file)** (**-1.434,83 MB / -6.964 file**); tổng file/DB đã xóa **~1.637 MB**; sau khi bổ sung bản sao vật lý học liệu `1.626 MB` vào backup mới nhất (`1.641,27 MB`), thay đổi ròng toàn ổ D: là **~+4,3 MB**.
+- **Xác minh backup & quy tắc quản trị:** `SHA256SUMS.txt` **`464/464 PASS`** trên bản sao vật lý; khôi phục độc lập `source_and_docs.zip` (`1.206` file, `0` secret) + `EduSuggest.dump` (`120/120` ảnh bìa, `26` MP4, `48` VTT) **PASS**; đã cập nhật quy tắc vệ sinh dự án & backup vào [AGENTS.md](AGENTS.md).
+- **PostgreSQL:** Đã xóa 5 DB thử nghiệm/mồ côi (`edusuggest_assign_rehearsal`, `edusuggest_g711_rehearsal`, `edusuggest_g71_rehearsal`, `edusuggest_phase3_test`, `edusuggest_phase4_test`); giữ nguyên 5 DB (`EduSuggest`, `EduSuggest_phase3_test`, `EduSuggest_phase4_test`, `postgres`, `ticketdesk_db`).
+- **Backup chính thức giữ lại (2):** `D:\đồ án\backups\edusuggest_owner_sim_cleanup_20261215` (`1.641,27 MB`, bản sao vật lý đầy đủ 26 MP4/48 VTT/120 ảnh + dump `pg_restore` PASS + `464` SHA-256) và `edusuggest_g9_e2e_final_20261212_011402` (`109,49 MB`).
+- **Chi tiết đầy đủ:** Xem [EDUSUGGEST_CLEANUP_REPORT.md](EDUSUGGEST_CLEANUP_REPORT.md).
+
+## Điều chỉnh Phạm vi Kiểm tra Tương đồng Khóa học theo Nhà phát triển (Owner-Scoped) — 2026-12-15
+
+- **Trạng thái:** **`VERIFIED & LIVE` (DB `EduSuggest`, Alembic `a3b4c5d6e7f8`, `48` bảng; `0` migration mới, `0` thao tác Git/`.env`, `0` dữ liệu giả).**
+- **Điều chỉnh nghiệp vụ & kiến trúc:**
+  - Chuyển phạm vi **Course Similarity (TF-IDF + Cosine Similarity)** từ toàn hệ thống (`120` khóa học) sang **cô lập theo từng Nhà phát triển khóa học** (`WHERE k."maNhaCungCap" = :pid`) nhằm giúp Nhà phát triển tránh đăng tải trùng lặp khóa học của chính mình, thay vì phát hiện đạo văn toàn nền tảng.
+  - Giữ nguyên hoàn toàn thuật toán TF-IDF + Cosine Similarity (chuẩn hóa tiếng Việt, giữ thuật ngữ kỹ thuật, trọng số trường, ngưỡng phân loại, tự loại trừ khóa đang sửa, không chặn lưu bản nháp) và giữ nguyên **Recommendation Engine** hoạt động độc lập trên toàn bộ khóa học công khai.
+  - **Backend:** [course_similarity_service.py](backend/service/course_similarity_service.py) (truy vấn & xây dựng corpus/IDF riêng theo `maNhaCungCap`, khóa cache cô lập `(db_name, provider_id)`, loại bỏ hoàn toàn `hiddenSimilarCount` xuyên nhà cung cấp), [course_similarity.py](backend/api/course_similarity.py) (suy ra `owner_provider_id` từ JWT, chống IDOR, `extra="forbid"`), [course_excel_import_service.py](backend/service/course_excel_import_service.py) (tích hợp kiểm tra trùng lặp theo chủ sở hữu ngay tại bước `validate` và làm mới cache sau `commit`), [workflow_service.py](backend/service/workflow_service.py) (làm mới cache theo `provider_id` khi tạo/sửa/xóa khóa học và bài học).
+  - **Frontend:** [CourseSimilarityPanel.vue](frontend/src/components/shared/CourseSimilarityPanel.vue), [ProviderCourseEditor.vue](frontend/src/views/provider/ProviderCourseEditor.vue), [ProviderCourseImportView.vue](frontend/src/views/provider/ProviderCourseImportView.vue), [ReviewerAssignmentDetailView.vue](frontend/src/views/reviewer/ReviewerAssignmentDetailView.vue) — chuẩn hóa tiêu đề *"Kiểm tra khóa học trùng lặp"*, mô tả ngắn, thông báo tiếng Việt tự nhiên, bỏ mã `#ID` trước tiêu đề và chuyển nhãn trình độ (`Cơ bản` / `Trung cấp` / `Nâng cao` / `Mọi trình độ`) & trạng thái duyệt sang tiếng Việt.
+- **Kiểm chứng:**
+  - **Targeted Tests (`EduSuggest_phase4_test` cô lập):** [test_owner_scoped_course_similarity.py](backend/tests/test_owner_scoped_course_similarity.py) **`14/14 PASS` (TC01–TC14)** + Recommendation non-regression **`16/16 PASS`** (`30/30 PASS`, `24.05s`).
+  - **Vite Production Build:** **PASS** (`2.04s`, `1,930` modules).
+  - **Nghiệm thu sống (`tranphuctk`, `http://localhost:5173/provider/courses/128/edit`):** Khóa `#172` (*Git workflow và CI/CD căn bản*, thuộc `fpt_software_academy` `maNhaCungCap=9`) đã bị loại hoàn toàn khỏi kết quả tương đồng của khóa `#128` (*Git và kỹ năng làm việc với mã nguồn*, thuộc `tranphuctk` `maNhaCungCap=5`, `11` khóa đối chiếu); thử nhập *"Flutter và Dart từ nền tảng đến ứng dụng"* trên `/provider/courses/create` phát hiện đúng khóa của chính `tranphuctk` (`100%`, `Cơ bản`, không có `#136`).
+  - **Ảnh chụp trước/sau & QA Excel:** Lưu tại `docs/qa/final-e2e/screenshots/` (`similarity_before_128.png`, `similarity_after_128.png`, `similarity_after_own_detect.png`) và cập nhật [EDUSUGGEST_FULL_TEST_CASES.xlsx](docs/qa/final-e2e/EDUSUGGEST_FULL_TEST_CASES.xlsx) (`61` TC: `60 PASS / 0 FAIL / 1 BLOCKED`).
+
+## EDUSUGGEST-UTE — RELEASE FROZEN & READY FOR GRADUATION DEFENSE (2026-12-12)
+
+- **Trạng thái chính thức:** **`EDUSUGGEST-UTE — RELEASE FROZEN & READY FOR GRADUATION DEFENSE`**
+  - Database `EduSuggest` (`48` bảng, Alembic single head `a3b4c5d6e7f8`, Schema Guard `compatible=True`), giao diện 4 Actor đóng băng, `0` migration mới, `0` thao tác Git/`.env`, `0` thay đổi mật khẩu hay dữ liệu giả.
+  - Khởi động đồng bộ sau reboot bằng script [start_edusuggest.ps1](start_edusuggest.ps1) (gọi [start_production_with_vnpay_sandbox.ps1](backend/scripts/start_production_with_vnpay_sandbox.ps1) với `ALLOW_SANDBOX_RETURN_SETTLEMENT=True` chỉ hoạt động khi `PAYMENT_MODE=SANDBOX`, mặc định `False` trong code và tắt tuyệt đối trên `LIVE`).
+  - **Kiểm chứng cuối cùng sau toàn bộ `BUG-001..BUG-011`:** Full Backend Regression **`320/320 PASS`** (`111.15s`, `0` fail/error/skip), Vite Production Build **PASS** (`1,930` modules), Alembic single head `a3b4c5d6e7f8`, Schema Guard `compatible=True`.
+  - Bảo toàn đầy đủ minh chứng nghiệm thu sống: 4 tài khoản (`linhphuong123 #27`, `thanhvytk #154 / ChuyenGia #39 VERIFIED`, `tranphuctk #26`, `admin #13`), khóa `#136` (`APPROVED/VISIBLE`), nhiệm vụ `#8` (`COMPLETED`), đơn hàng `#18` (`ORD-20261211-E2DC52A8`, `PAID`), quyền học `#260` (`ACTIVE`), `3` bút toán `PhanChiaDoanhThu` (`319.200 / 19.950 / 59.850 ₫` — lệch `0 ₫`).
+  - Giới hạn ghi nhận: Google OAuth (M6) đang ở trạng thái `BLOCKED` do chưa cấu hình `GOOGLE_CLIENT_ID` / `VITE_GOOGLE_CLIENT_ID` thật.
+  - Tài liệu cập nhật đồng bộ: [README.md](README.md), [EDUSUGGEST_FINAL_E2E_REPORT.md](docs/qa/final-e2e/EDUSUGGEST_FINAL_E2E_REPORT.md), [EDUSUGGEST_4_ACTOR_DEMO_SCRIPT.md](docs/qa/final-e2e/EDUSUGGEST_4_ACTOR_DEMO_SCRIPT.md), [EDUSUGGEST_FULL_TEST_CASES.xlsx](docs/qa/final-e2e/EDUSUGGEST_FULL_TEST_CASES.xlsx).
+
+## Real 4-Actor Live E2E, VNPAY Sandbox Option 1 & Post-Fix Final Backup — 2026-12-12
+
+- **Trạng thái:** **`LIVE 4-ACTOR E2E VERIFIED · ORDER #18 PAID (80/5/15 = 0 ₫ DRIFT) · OPTION 1 ENABLED (SANDBOX ONLY)` (DB `EduSuggest`, Alembic `a3b4c5d6e7f8`, `48` bảng; `0` migration, `0` sửa `.env`/Git, `0` tạo dữ liệu/bút toán giả qua SQL).**
+- **Nghiệm thu sống trọn vẹn 4 Tài khoản Chủ đạo trên Google Chrome (`http://localhost:5173`):**
+  1. **`thanhvytk` (Trần Thanh Vỹ — `EXPERT #39`):** Hoàn thiện hồ sơ (*Mobile đa nền tảng*, phụ *JavaScript và TypeScript* + *Vue và Nuxt*, 5 năm KN) → Admin xác minh **`VERIFIED`** (`duDieuKienPhanCong=true`) → Nhận thông báo & nhiệm vụ `#8` (95/100 điểm) từ `prod-assignment-worker-01` → Thẩm định & trực tiếp bấm **Phê duyệt** khóa `#136` → Tự động cấp **`QuyenHuongHoaHong #1 ACTIVE` (`5%`)**.
+  2. **`admin` (Admin `#13`):** Kiểm thử đủ 11 màn hình quản trị (`0` lỗi 4xx/5xx/console), xác minh `thanhvytk`, công khai lại khóa **`#136`** (`VISIBLE`).
+  3. **`tranphuctk` (Trần Phú Phúc — `PROVIDER #5`):** Kiểm chứng Fail-Closed `409` trên khóa `#208` (4 học viên ACTIVE), mở lại khóa `#136` (`399.000 ₫`, `0` học viên) → kiểm tra Course Similarity (`65.8%`) & 3 bài học → **Gửi kiểm duyệt (`PENDING`)**.
+  4. **`linhphuong123` (Nguyễn Thị Phương Linh — `USER #27`):** Kiểm thử `/dashboard`, `/profile`, `/recommendations/courses` (18 khóa TF-IDF), `/wishlist`, `/orders`, `/learning/191` (MP4 16:9 `HTTP 206` + quiz M2) → **Mua ngay khóa `#136`** → Xác nhận thanh toán trực tiếp trên **VNPAY Sandbox** → **`DonHang #18` (`ORD-20261211-E2DC52A8`) chuyển `PAID`** (`maGiaoDichCong=15766983`, `daThuTien=t`, `daXacMinhChuKy=t`), cấp **`DangKyKhoaHoc #260 ACTIVE`**, hạch toán **`PhanChiaDoanhThu`**: `tranphuctk` **`319.200 ₫` (80%)** · `thanhvytk` **`19.950 ₫` (5%)** · `EduSuggest-UTE` **`59.850 ₫` (15%)** (**lệch `0 ₫`**).
+- **Tổng hợp 7 lỗi thực tế mới phát hiện & đã sửa ngay (`BUG-005..BUG-011`):**
+  - **`BUG-011` (P0):** Thêm `import uuid` vào `execute_vnpay_querydr` ([payment_providers.py](backend/service/payment_providers.py)) và triển khai **Phương án 1** theo phê duyệt của chủ dự án — công tắc opt-in `ALLOW_SANDBOX_RETURN_SETTLEMENT=True` (chỉ hoạt động khi `PAYMENT_MODE=SANDBOX`, tắt tuyệt đối trên `LIVE`) trong [order_payment_service.py](backend/service/order_payment_service.py).
+  - **`BUG-005..BUG-010` (P2/P3):** Sửa hiển thị `OFFICIAL_DATASET` → `"Chuyên môn Công nghệ Thông tin"` (`ReviewerProfile.vue`, `AdminSpecialtiesView.vue`); sửa `"Miễn phí"` → `"0 ₫"` (`ReviewerCommissionsView.vue`, `ProviderSalesView.vue`, `AdminCommerceView.vue`); sửa `v-else` thừa trên `LearningView.vue`; sửa prop `UiSkeleton variant="card"` trên `OrderHistoryView.vue`.
+- **Kiểm chứng sau khi sửa:** `test_phase90_vnpay_querydr_sync.py` + `phase45` + `phase46`: **`23/23 PASS`** (`13.35s`) · Vite Production Build: **PASS** (`1.39s`, `1,930` modules) · DB Integrity: **`0` issues**.
+
+## Master E2E Testing, P0 VNPay Fix & Final QA Pack — 2026-12-11
+
+- **Trạng thái:** **`P0 VNPAY ROOT CAUSE FIXED · 315/315 REGRESSION PASS · QA PACK DELIVERED` (DB `EduSuggest`, Alembic `a3b4c5d6e7f8`, `48` bảng; `0` migration, `0` sửa `.env`/Git, `0` dữ liệu/phê duyệt/bút toán giả).**
+- **Khắc phục triệt để lỗi P0 "Chờ VNPay" trên localhost (`BUG-001`):**
+  - *Nguyên nhân gốc:* Backend tại `127.0.0.1:8000` không nhận được IPN từ máy chủ VNPAY Sandbox bên ngoài; Return URL là read-only nhưng chưa có bước gọi VNPAY QueryDR server-to-server; đồng thời `config.py` mặc định `sandbox.vnpayment.vn` lệch host `sandbox.vnpaytest.vn` của `.env.vnpay-staging`.
+  - *Giải pháp:* Bổ sung `resolve_vnpay_querydr_url` & `execute_vnpay_querydr` ([payment_providers.py](backend/service/payment_providers.py)), `sync_vnpay_order_via_querydr` ([order_payment_service.py](backend/service/order_payment_service.py)), endpoint `POST /api/orders/{order_id}/verify-payment` ([commerce.py](backend/api/commerce.py)), nối tự động vào [PaymentResultView.vue](frontend/src/views/user/PaymentResultView.vue) và nút **Kiểm tra lại thanh toán** trên [OrderDetailView.vue](frontend/src/views/user/OrderDetailView.vue) (không bao giờ tin Return URL đơn lẻ; chỉ chuyển `PAID` khi chữ ký HMAC-SHA512 QueryDR hợp lệ `00/00`).
+  - *Kiểm thử:* [test_phase90_vnpay_querydr_sync.py](backend/tests/test_phase90_vnpay_querydr_sync.py) **`5/5 PASS`** (`3.35s`). *(Giao dịch VNPAY Sandbox sống với `linhphuong123` chờ chủ dự án tự xác nhận trên cổng VNPAY.)*
+- **Kiểm thử Toàn diện & Đối soát:**
+  - **Single-Pass Full Backend Regression (`pytest tests -q`):** **`315/315 PASS`** (`112.91s`, `0` fail/error/skip/xfail).
+  - **Playwright Google Chrome Live (`localhost:5173`):** Public `8/8 PASS` · Route Guards `10/10 PASS` · Responsive 6 viewports (`320–1920px`) `24/24 PASS` · `0` console/page error · `0` HTTP 500.
+  - **PostgreSQL Section XIII Integrity (`EduSuggest`):** **`8/8 = 0 issues`** · `26/26` MP4 trên đĩa (`1,616.1 MB`) · Vite Production Build **PASS**.
+- **Bộ Tài liệu QA Bàn giao (`docs/qa/final-e2e/`):** `EDUSUGGEST_MASTER_TEST_PLAN.md`, `EDUSUGGEST_FULL_TEST_CASES.xlsx` (18 sheets, 47 TC: `40 PASS / 7 BLOCKED / 0 FAIL`), `EDUSUGGEST_BUG_REPORT.md`, `VNPAY_PAYMENT_ROOT_CAUSE_REPORT.md`, `EDUSUGGEST_4_ACTOR_DEMO_SCRIPT.md`, `EDUSUGGEST_FINAL_E2E_REPORT.md`, và `evidence/` (`10` ảnh chụp + JSON report).
+
+## GĐ9 — Nghiệm thu Cuối cùng & Đóng băng Đồ án EduSuggest-UTE — 2026-12-11
+
+- **Trạng thái:** **`CODE, SCHEMA & 4-ACTOR UI FROZEN · FINAL ACCEPTANCE VERIFIED` (DB `EduSuggest`, Alembic `a3b4c5d6e7f8`, `48` bảng; `0` migration M7, `0` thiết kế lại UI, `0` thao tác Git/`.env`, `0` dữ liệu/phê duyệt/bút toán giả).**
+- **Hardening & Sửa lỗi thực tế Mục 2:**
+  - Sửa lỗi mất quyền học khi Admin ẩn khóa (`APPROVED + HIDDEN`): bổ sung `get_enrolled_learning_course` ([workflow_service.py](backend/service/workflow_service.py)) và áp dụng cho `get_user_learning_course`, `update_user_lesson_progress`, `complete_user_lesson`, `get_user_progress` và 2 hàm quiz học viên ([quiz_service.py](backend/service/quiz_service.py)) — học viên có quyền học `ACTIVE` vẫn tiếp tục học/làm quiz khi khóa bị ẩn khỏi danh mục mới.
+  - Gia cố `reopen_provider_course_for_revision`: chặn thêm (`409`) giao dịch đang đối soát (`TacVuDoiSoatThanhToan`, `HoanTienNgoaiLe`, `ThanhToan.daThuTien` / `reconciliationStatus='OPEN'`), rollback sạch khi lỗi commit và gọi `recommendation_service.invalidate_recommendation_cache()`.
+  - Bổ sung bộ kiểm thử chính thức [test_phase84_reopen_for_revision.py](backend/tests/test_phase84_reopen_for_revision.py): **`12/12 PASS`** (`4.29s`).
+- **Kiểm thử Nghiệm thu Cuối cùng (Mục 8):**
+  - **Single-Pass Full Backend Regression (`pytest tests -q` trên `EduSuggest_phase4_test`):** **`310/310 PASS`** (`112.03s`, `0` fail/error/skip/xfail).
+  - **Vite Production Build:** **PASS** (`1.63s`, `1,930` modules; `frontend/package.json` chưa cấu hình unit test runner riêng).
+  - **Live Acceptance Checks (`http://127.0.0.1:8000` & `EduSuggest`, read-only):** **`15/15 PASS`** (Health, Catalog, RBAC 401, `.minio.sys` 404, 48 bảng `a3b4c5d6e7f8`, Recommendation Engine, Course Similarity, `26/26` MP4 `1,616.1 MB`, `13/13` chuyên gia nghiên cứu cách ly, `0` job `PROCESSING` treo, M4 `v1 80/5/15`).
+- **Sao lưu Phiên bản Cuối & Kiểm chứng Khôi phục (Mục 9):**
+  - Thư mục: `D:\đồ án\backups\edusuggest_g9_final_20261211_234558` (`544` mục SHA-256 trong `SHA256SUMS.txt`; `DUMP_SHA256: 779ec7ec2934ba820ae0bb795dbe45d58c4c5ece6845c18afbb4a8c4e2861623`; `SOURCE_ZIP_SHA256: d1622f033f3e2fa9a2cdb4cda686703a57397b81df063e3d1f0baf814bea073c`).
+  - Kiểm chứng `pg_restore` trên DB tạm `edusuggest_g9_restore_verify` (đã xóa): **PASS** (`a3b4c5d6e7f8 | 48 bảng | 120 khóa | 421 bài | 26 quiz`).
+- **Tài liệu Bảo vệ & Báo cáo Nghiệm thu (Mục 10 & 11):**
+  - Cập nhật [docs/defense/EDUSUGGEST_UTE_DEFENSE_PACKAGE.md](docs/defense/EDUSUGGEST_UTE_DEFENSE_PACKAGE.md) và lập báo cáo [EDUSUGGEST_FINAL_ACCEPTANCE_REPORT.md](EDUSUGGEST_FINAL_ACCEPTANCE_REPORT.md) kèm hướng dẫn 3 thao tác sống cần chủ tài khoản thực hiện (xác minh `thanhvytk`, duyệt sống `#27`, thanh toán VNPAY Sandbox khóa trả phí `#133` hoặc `#136`).
+
+## GĐ8.3.1 — Mở lại Khóa học đã APPROVED để Cập nhật & Kiểm duyệt lại An toàn (Tối giản, Không Multi-Version) — 2026-12-11
+
+- **Trạng thái:** **`VERIFIED & LIVE` (Hủy bỏ phạm vi multi-version phức tạp; giữ nguyên `48` bảng, Alembic `a3b4c5d6e7f8`, `0` migration M7, `0` thiết kế lại UI, `0` thao tác Git/`.env`, `0` dữ liệu giả).**
+- **Giải pháp nghiệp vụ tối giản (tái sử dụng 100% quy trình kiểm duyệt hiện có):**
+  - Bổ sung `reopen_provider_course_for_revision` ([workflow_service.py](backend/service/workflow_service.py)) và `POST /api/provider/courses/{course_id}/reopen-for-revision` ([workflows.py](backend/api/workflows.py)) cùng nút tối giản **Mở lại để cập nhật** trong [ProviderCourseDetail.vue](frontend/src/views/provider/ProviderCourseDetail.vue) ([providerApiService.js](frontend/src/service/providerApiService.js)).
+  - **Cơ chế an toàn (Fail-Closed):**
+    - Nếu khóa học đang có học viên theo học (`DangKyKhoaHoc.trangThaiQuyenHoc = 'ACTIVE' > 0`) hoặc có đơn hàng chờ thanh toán chưa hết hạn (`DonHang.trangThai = 'PENDING' AND hanThanhToan > now`): **chặn nghiêm ngặt (`409 Conflict`)**, giữ nguyên trạng thái `APPROVED / VISIBLE`, bảo toàn tuyệt đối quyền học, lịch sử học tập và không bao giờ hiển thị nội dung chưa kiểm duyệt cho học viên.
+    - Nếu khóa học có `0` học viên đang học và `0` đơn hàng chờ thanh toán chưa hết hạn: chuyển `trangThaiDuyet = 'NEEDS_REVISION'` và `trangThaiHienThi = 'HIDDEN'` (tạm ngừng đăng ký & mua mới), giữ nguyên `soVongKiemDuyetHienTai` và toàn bộ lịch sử kiểm duyệt; sau đó Nhà phát triển khóa học chỉnh sửa → gửi kiểm duyệt lại (`PENDING`) → Worker phân công Chuyên gia → Chuyên gia phê duyệt (`APPROVED` + tự động kích hoạt quiz `APPROVED_ACTIVE` + cấp `QuyenHuongHoaHong`) → Admin công khai lại (`VISIBLE`), bảo toàn phân chia doanh thu 80/5/15.
+  - **Phương án tối thiểu đối với khóa đã có học viên (`active_learners > 0`) trong schema `48` bảng:**
+    1. *Không đổi schema (khuyến nghị hiện tại):* giữ nguyên khóa cũ (hoặc Admin ẩn khỏi catalog mới để chỉ học viên cũ tiếp tục học) và Nhà phát triển tạo khóa học mới cho phiên bản cập nhật.
+    2. *Nếu mở rộng sau bảo vệ đồ án:* chỉ cần thêm tối thiểu 1 bảng bản nháp (`BanNhapCapNhatKhoaHoc`) tách rời bản đang học (`KhoaHoc`/`BaiHoc`) với bản đang chỉnh sửa chờ duyệt.
+- **Kiểm chứng đúng phạm vi:**
+  - **Isolated Verification (`edusuggest_g84_reopen_test`, đã xóa ngay sau khi chạy):** **`5/5 PASS`** (1. Fail-closed `409` trên `#9` có `5` học viên; 2. Mở lại `#27` có `0` học viên → `NEEDS_REVISION / HIDDEN`; 3. Chặn xem/mua mới công khai; 4. Provider sửa & gửi duyệt lại tạo `HangDoiPhanCong`; 5. Worker phân công Chuyên gia `#39` → `APPROVED` kích hoạt `5/5` quiz `APPROVED_ACTIVE` + `QuyenHuongHoaHong ACTIVE` → Admin công khai `VISIBLE`).
+  - **Live Backend `127.0.0.1:8000`:** `OPENAPI_ROUTE_EXISTS=True`; `EduSuggest | a3b4c5d6e7f8 | 48` bảng nguyên vẹn.
+  - **Vite Production Build:** **PASS** (`1.33s`, `1,930` modules).
+
+## GĐ8.3 — Hoàn thiện Nghiệp vụ Kích hoạt Quiz, Bảo vệ Chuyên gia & Nghiệm thu Tích hợp 4 Actor — 2026-12-11
+
+- **Trạng thái:** **`TECHNICAL CORE & 4-ACTOR WORKFLOW VERIFIED · READY FOR USER LIVE SIGN-OFF` (UI 4 Actor đóng băng hoàn toàn; DB `EduSuggest`, Alembic `a3b4c5d6e7f8`, `48` bảng; `0` sửa UI/Git/`.env`/migration, `0` dữ liệu/phê duyệt/bút toán giả).**
+- **Hoàn thiện nghiệp vụ kích hoạt bài kiểm tra bắt buộc khi Chuyên gia phê duyệt khóa học:**
+  - Bổ sung `quiz_service.activate_course_quizzes_on_approval` ([quiz_service.py](backend/service/quiz_service.py)) và tích hợp nguyên tử vào `submit_assignment_decision` ([assignment_lifecycle_service.py](backend/service/assignment_lifecycle_service.py)) khi Chuyên gia ra quyết định `APPROVED`: lưu trữ (`ARCHIVED`) phiên bản cũ nếu có, kích hoạt đề `DRAFT` hợp lệ (`>= 1` câu, mỗi câu `>= 2` lựa chọn và `>= 1` đáp án đúng) sang `APPROVED_ACTIVE`, bật `BaiHoc.yeuCauKiemTra=TRUE` đúng bài có đề hợp lệ, bảo toàn 100% lịch sử hoàn thành (`LichSuHocTap`) cũ.
+- **Chuẩn bị kịch bản giảng dạy & thực hành nguyên bản cho 4 bài còn lại của KH#19 (`BH#84–87`):** [KH19_LINUX_RECORDING_AND_LAB_GUIDE.md](docs/defense/KH19_LINUX_RECORDING_AND_LAB_GUIDE.md) (Systemd, Bash/Awk/Sed, Iptables/UFW/SSH, Cronjob & giám sát) thay vì gắn video lệch chủ đề.
+- **Xác minh cách ly chuyên gia nghiên cứu & các điểm nghẽn nghiệp vụ còn lại:**
+  - `13/13` tài khoản `official_expert_*` (`YeuCauTamNgungChuyenGia` đến `2099-12-31`, `0` phân công mở): đã xác minh bị chặn ở cả tự động phân công, phân công thủ công (`WorkflowConflictError`) và không thể tự hủy (đã quá `ngayBatDau`).
+  - Ghi nhận giới hạn quy trình gửi duyệt lại: `_require_editable_course` (`workflow_service.py:199`) hiện chỉ cho phép `DRAFT`/`NEEDS_REVISION` gửi duyệt lại (chưa hỗ trợ tạo bản nháp phiên bản mới từ khóa đang `APPROVED/VISIBLE` mà không ảnh hưởng người học cũ).
+  - Ghi nhận phụ đề `26 MP4 / 48 WebVTT`: `BH#487–488` (FOSDEM 2024) chưa có phụ đề gốc từ nguồn phát hành nên giữ nguyên không tạo phụ đề giả; giao diện Học viên đã tinh gọn không hiện nút phụ đề.
+  - Ghi nhận M6 Google Auth (`BLOCKED`): cần đủ cả `GOOGLE_AUTH_ENABLED=True` + `GOOGLE_CLIENT_ID` ở `backend/.env` và `VITE_GOOGLE_CLIENT_ID` ở `frontend/.env`.
+- **Kiểm chứng cuối cùng (Final Verification Gate):**
+  - **Isolated Full 4-Actor E2E (`edusuggest_g83_full_e2e` trên KH#9 `799.000 đ`):** **`5/5 PASS`** (chặn phân công thủ công tài khoản nghiên cứu → tự động phân công duy nhất cho `thanhvytk #39` → duyệt khóa kích hoạt `5/5` quiz `APPROVED_ACTIVE` + `yeuCauKiemTra=TRUE` + `QuyenHuongHoaHong` + bảo toàn hoàn thành cũ → thanh toán Sandbox `799.000 đ` hạch toán chính xác `639.200 / 39.950 / 119.850 đ` (`0 đ` lệch) → chống gọi API bỏ qua quiz + video 100% `PENDING_QUIZ` + làm trượt không hoàn thành + làm đạt `>= 80%` hoàn thành).
+  - **Single-Pass Full Backend Regression (`pytest tests -q`):** **`298/298 PASS`** (`110.13s`, `0` failed/errors/skipped/xfailed).
+  - **Vite Production Build:** **PASS** (`1.89s`, `1,930` modules).
+
+## GĐ8.2 — Hoàn thiện Dữ liệu, Bảo vệ Hàng đợi Phân công & Đối soát Vận hành 4 Actor — 2026-12-11
+
+- **Trạng thái:** **`OPERATIONAL HARDENING COMPLETE · USER ACTIONS READY` (UI 4 Actor đóng băng hoàn toàn; DB `EduSuggest`, Alembic `a3b4c5d6e7f8`, `48` bảng; `0` sửa UI/Git/`.env`/migration, `0` tự duyệt quiz/hồ sơ chuyên gia/bút toán qua SQL).**
+- **Hoàn thiện trọn bộ khóa `#148` (*SQL nền tảng và mô hình dữ liệu quan hệ*, `1/3 → 3/3` bài học `100%`):**
+  - Tải tiếp tục bằng HTTP Range 206 resumable và tối ưu `720p H.264/AAC +faststart` cho `BH#487` (*Data Modeling in Postgres* — Charly Batista, FOSDEM 2024, `CC BY 2.0 BE`, `2991s`, `61.8 MB`) và `BH#488` (*Beyond Joins and Indexes* — Bruce Momjian, PostgreSQL Core Team / FOSDEM 2024, `CC BY 2.0 BE`, `3001s`, `57.0 MB`), bổ sung `2` đề kiểm tra `DRAFT` (`#25`, `#26`, `10` câu hỏi).
+  - Kiểm chứng HTTP 206 Range Streaming trên `#148`: **`3/3 PASS`** (`BH#486, #487, #488`); xác minh `provenance` ghi nhận đầy đủ tác giả & giấy phép trên cả `3` tệp metadata mới.
+  - **Tổng kết kho video nội bộ hiện tại:** **`7` khóa học hoàn thiện trọn bộ `100%` bài học MP4 nội bộ** (`#191 3/3`, `#181 3/3`, `#124 3/3`, `#208 3/3`, `#9 5/5`, `#27 5/5`, **`#148 3/3`**) + `1` khóa đang bổ sung tiếp (`#19 1/5` — chưa gắn video lệch chủ đề) = **`26` video MP4 nội bộ (`1,616.1 MB`)**, **`48` phụ đề WebVTT**, **`26` đề kiểm tra (`6 APPROVED_ACTIVE`, `20 DRAFT`)**, **`130` câu hỏi**, **`15` liên kết công cụ**.
+- **Bảo vệ hàng đợi phân công khỏi `13` chuyên gia mô phỏng nghiên cứu (`official_expert_01..13`):**
+  - Áp dụng cơ chế chuẩn có sẵn `YeuCauTamNgungChuyenGia` (`trangThai='APPROVED'`, bảo toàn `100%` hồ sơ & lịch sử nghiên cứu, không xóa tài khoản, không hardcode username, không tạo migration).
+  - Kiểm chứng trên DB tạm cô lập: **`13/13` `official_expert_*` bị loại bởi `AVAILABILITY_PAUSED`**, `0` chuyên gia mô phỏng lọt vào candidate pool; sau khi `thanhvytk` (`#39`) hoàn thiện hồ sơ + chuyên môn + Admin xác minh, `thanhvytk` là chuyên gia vận hành duy nhất nhận phân công.
+- **Đối soát `17` đơn hàng (`13 → 17`), `ChinhSachHoaHong` & `PhanChiaDoanhThu`:**
+  - `4` đơn hàng phát sinh (`#14, #15, #16, #17`, tạo `2026-12-11 09:23–09:24` bởi `linhphuong123` cho KH#5, `599.000 đ`, `VNPAY_SANDBOX`) đều đang ở trạng thái **`PENDING`** (`daThuTien=False`, `ngayThanhToan=None`) do chưa hoàn tất bước xác nhận VNPAY Sandbox → chưa phát sinh quyền học mới và `PhanChiaDoanhThu=0` là hoàn toàn chính xác.
+  - Chính sách v1 (`80% / 5% / 15%`) đang `ACTIVE` từ `2026-12-10 14:05:07`; kiểm chứng công thức `compute_three_party_split` trên `500.000 đ`: `400.000 / 25.000 / 75.000 đ` (có chuyên gia) và `400.000 / 0 / 100.000 đ` + `NO_ELIGIBLE_EXPERT` (phương án A) — **PASS**.
+- **Kiểm chứng & Sao lưu GĐ8.2:** Targeted Backend Tests `16/16 PASS` (`8.17s`) | Isolated GĐ8.2 Eligibility + M4 Split E2E `3/3 PASS` | Backup & Restore verify **PASS** (`D:\đồ án\backups\edusuggest_g82_final_20261211_221429`, `DUMP_SHA256: 5CD81B7D2B946F4BAE1BD05580733AB40173035D6E7157B15D8BB9A2722DCE66`, `101` mục SHA-256).
+
+## GĐ8.1 — Đợt 2: Hoàn thiện trọn bộ khóa học #27 (`5/5`) & Kiểm toán tồn đọng nghiệp vụ — 2026-12-11
+
+- **Trạng thái:** **`BATCH 2 MILESTONE VERIFIED` (UI 4 Actor đóng băng hoàn toàn; DB `EduSuggest`, Alembic `a3b4c5d6e7f8`, `48` bảng; `0` sửa UI/Git/`.env`/migration, `0` tự duyệt quiz hoặc hồ sơ chuyên gia qua SQL).**
+- **Hoàn thiện trọn bộ khóa `#27` (*Nền tảng Lập trình Web: HTML, CSS, JavaScript và HTTP*, `0 đ`, `5/5` bài học):**
+  - Bổ sung bài cuối `BH#127` (*Mô hình Đối tượng Tài liệu (DOM) và Tích hợp Ứng dụng Web Tương tác*): video MP4 nội bộ `c027127a00054d4e9b2f7e8a9c100127.mp4` (`1235s`, `55.2 MB`, `1706x720`, H.264/AAC `+faststart`) từ Harvard CS50x (`CC BY-NC-SA 4.0`), kèm phụ đề song ngữ `.en.vtt`/`.vi.vtt` (`416` cues) và đề kiểm tra `DRAFT #24` (`5` câu hỏi).
+  - **Tổng kết kho nội dung chất lượng cao:** **`6` khóa học hoàn thiện trọn bộ `100%` video MP4 nội bộ** (`#191 3/3`, `#181 3/3`, `#124 3/3`, `#208 3/3`, `#9 5/5`, `#27 5/5`) + `2` khóa đang bổ sung tiếp (`#148 1/3`, `#19 1/5`) = **`24` video MP4 nội bộ**, **`48` phụ đề WebVTT**, **`24` đề kiểm tra (`6 APPROVED_ACTIVE`, `18 DRAFT`)**, **`120` câu hỏi**, **`15` liên kết công cụ**.
+  - *Ghi nhận nguồn mạng:* 2 bài giảng FOSDEM 2024 cho `#148 BH#487–488` gặp reset kết nối từ `video.fosdem.org` ở `71%`; sẽ chuyển sang nguồn CDN ổn định (Harvard CS50 / MIT OCW) hoặc tải lại khi băng thông ổn định.
+- **Tồn đọng nghiệp vụ cần thao tác thực tế từ Actor (không tạo duyệt giả qua SQL):**
+  - **`18` đề kiểm tra `DRAFT`** (trên `#9, #124, #208, #27, #148, #19`) chờ Chuyên gia kiểm duyệt phê duyệt qua quy trình chính thức.
+  - **`7` hồ sơ Chuyên gia `DRAFT`** (`#5 expert_demo`, `#6 dr_nguyen_ai`, `#7 lead_sec_tran`, `#8 lead_dev_hoang`, `#9 qa_master_le`, `#10 learner_vue_specialist`, `#39 thanhvytk`) chờ hoàn thiện hồ sơ & Quản trị viên xác minh (bên cạnh `13` hồ sơ `VERIFIED`).
+  - **`13` khóa học `NEEDS_REVISION`** chờ Nhà phát triển chỉnh sửa và gửi duyệt lại.
+- **Kiểm chứng & Sao lưu Đợt 2:** `KH#27` HTTP 206 Range Streaming **`5/5 PASS`** (`BH#123..127`) | Backup & Restore verify **PASS** (`D:\đồ án\backups\edusuggest_g81_batch2_20261211_213408`, `DUMP_SHA256: 0CDFA2CEF5FBA8AD66B2937AAC2E4ACC9B28F6FCDF20E34AC4DE90875B1C29C4`, `97` mục SHA-256).
+
+## Tinh gọn trình phát video học tập (MP4 không phụ đề + YouTube sạch tham số) — 2026-12-11
+
+- **Trạng thái:** **`LIVE & VERIFIED ON OFFICIAL localhost:5173` (chỉ sửa `VideoPlayerContainer.vue` và `LearningView.vue`; `0` sửa DB/Backend/Actor khác/Git/`.env`, giữ nguyên `46` tệp `.vtt` trên ổ đĩa & metadata phụ đề cho Nhà phát triển/Chuyên gia).**
+- **Thay đổi:**
+  - [VideoPlayerContainer.vue](frontend/src/components/user/VideoPlayerContainer.vue): gỡ toàn bộ thẻ `<track>` phụ đề và props phụ đề khỏi HTML5 `<video>` của Học viên → trình phát MP4 chỉ giữ điều khiển gốc (phát/tạm dừng, tua, âm lượng, toàn màn hình), không hiện CC/Tiếng Việt/Tiếng Anh và không gửi request tải `.vi.vtt`/`.en.vtt`.
+  - [LearningView.vue](frontend/src/views/user/LearningView.vue): gỡ state/logic nạp phụ đề ở giao diện Học viên; tối ưu tham số chính thức YouTube IFrame Player (`rel=0`, `iv_load_policy=3`, `cc_load_policy=0`, `fs=1`, `playsinline=1`, `youtube-nocookie.com`), `0` liên kết YouTube tự tạo trong khu vực phát video; giữ nguyên khối **Thông tin học liệu** trong tab *Nội dung bài học*.
+- **Kiểm chứng trực tiếp (`#191?lessonId=616` & `#15`):** `tracks=0`, `textTracks=0`, `VTT_REQUESTS=0`, `VTT_FILES_ON_DISK=46`, `siteCreatedYtLinks=0`, `playOk=true`, `seek/restore=20s→93s`, `switch=PASS`, `CONSOLE_ERRS=0`, `HTTP500=0`, `vite build` **PASS** (`1.18s`).
+
+## Đồng bộ Chương trình học & Tiến độ Video MP4 / YouTube (`LearningView.vue` + Backend API) — 2026-12-11
+
+- **Trạng thái:** **`LIVE & VERIFIED ON OFFICIAL localhost:5173 / 127.0.0.1:8000` (DB `EduSuggest`, Alembic `a3b4c5d6e7f8`, `48` bảng; `0` migration, `0` thao tác Git, `0` sửa `.env`, `0` dữ liệu giả).**
+- **Nguyên nhân gốc đã xử lý triệt để:**
+  1. `duongDanVideo` được ẩn (`null`) cho MP4 nội bộ (`coVideoNoiBo=true`) nhưng hiện URL cho YouTube; đã thống nhất nhận diện nguồn qua helper `isVideoLesson(lesson)` độc lập nguồn.
+  2. `compute_lesson_progress_snapshot` trước đây trả `phanTramVideo=None` cho bài video `NOT_STARTED` dù đã có `thoiLuongVideoGiay > 0`, làm mất `0%` và thanh tiến độ xám trên `Bài 3/4` của `#15`; đã sửa trả `0.0` khi có thời lượng hợp lệ, giữ `None` khi thiếu thời lượng hoặc là bài văn bản, và không ép `100%` khi bài hoàn thành.
+  3. `LearningLessonResponse` trước đây thiếu trạng thái đề kiểm tra từng bài học; đã bổ sung `1` truy vấn tổng hợp (không N+1) `get_course_lesson_quiz_summaries` trả `coDeKiemTraSanSang`, `daDatKiemTra`, `soLanLamKiemTra`, `trangThaiKiemTra` (`NONE | UNAVAILABLE | NOT_ATTEMPTED | FAILED | PASSED`).
+- **Tệp đã tạo/cập nhật:**
+  - Backend: [workflow.py](backend/schemas/workflow.py), [workflow_service.py](backend/service/workflow_service.py), [workflows.py](backend/api/workflows.py).
+  - Frontend: [lessonProgress.js](frontend/src/utils/lessonProgress.js), [LessonProgressItem.vue](frontend/src/components/user/LessonProgressItem.vue), [userApiService.js](frontend/src/service/userApiService.js), [LearningView.vue](frontend/src/views/user/LearningView.vue).
+- **Kiểm chứng:** Frontend Unit `8/8 PASS` (`MP4 == YT`) | Backend Unit `6/6 PASS` (`MP4 == YT`) | Vite Build **PASS** (`1.28s`, `1,930` modules) | Chrome Live E2E (`#191?lessonId=616` & `#15`): `3/3` và `5/5` thanh tiến độ `4px`, `padding 10px`, `radius 8px`, `6/6` viewport (`320–1920px`) `0px` overflow, `0` console error, `0` HTTP 500.
+
+## Đồng bộ giao diện trình phát video học tập (YouTube & MP4 nội bộ) — 2026-12-11
+
+- **Trạng thái:** **`LIVE & VERIFIED ON OFFICIAL localhost:5173` (phạm vi tuyệt đối `/learning/:courseId`; `0` thay đổi DB/migration/API/Header/Dashboard/3 Actor còn lại, `0` thao tác Git, `0` sửa `.env`).**
+- **Tệp đã tạo/chỉnh sửa:**
+  - Tạo [VideoPlayerContainer.vue](frontend/src/components/user/VideoPlayerContainer.vue): khung phát video dùng chung (`aspect-video` `16:9`, bo góc `12px`, nền đen `#000000`, `object-contain` cho MP4, thống nhất trạng thái tải & lỗi + nút thử lại, giữ nguyên điều khiển gốc của HTML5 `<video controls>` và YouTube IFrame Player API, không che nhận diện YouTube).
+  - Cập nhật [LearningView.vue](frontend/src/views/user/LearningView.vue): loại bỏ hoàn toàn thanh tốc độ (`0.75x..2x`), thanh phụ đề riêng (`Tắt / Tiếng Anh / Tiếng Việt`), dòng nguồn dưới video MP4 và nút `Mở tại nguồn` dưới YouTube; chuyển thông tin ghi nhận tác giả/đơn vị/giấy phép/liên kết nguồn sang khối gọn **Thông tin học liệu** trong tab *Nội dung bài học*; giữ nguyên `<track kind="subtitles">` Việt–Anh cho điều khiển CC gốc; khắc phục đồng bộ thanh tiến độ video và nhãn trạng thái kiểm tra trên danh sách **Chương trình học** bên phải cho cả bài học MP4 và YouTube; siết gọn khoảng trắng thừa và khắc phục overflow `320px` trên nút tài liệu đính kèm (`min-w-0 w-full`).
+- **Kiểm chứng trực tiếp (Chrome Playwright trên `#191 lessonId=616` MP4 & `#15` YouTube):**
+  - Hình học tại `1440×900` khớp **100% từng pixel**: `826×465px` (`ratio 1.778`), `top: 307px`, `left: 137px`, `titleTop: 219px`, `progressTop: 257px`, `borderRadius: 12px`, `backgroundColor: rgb(0, 0, 0)`.
+  - Tương tác `#191`: khôi phục đúng vị trí `01:33` (`93s`), phát/tạm dừng (`playOk=true`), tua (`20s`) & khôi phục (`93s`), chuyển bài học mượt, giữ nguyên phụ đề gốc `vi + en`, khối **Thông tin học liệu** và bài kiểm tra kiến thức.
+  - Responsive `6` viewport (`320px`, `375px`, `768px`, `1024px`, `1440px`, `1920px`): **`6/6` khớp kích thước 100% giữa MP4 và YouTube, `0px` horizontal overflow, `0` console errors, `0` HTTP 500**.
+  - Vite Production Build: **PASS** (`1.35s`, `1,928` modules).
+
+## GĐ8.1 — Nâng cấp thực tế kho khóa học, Video bài giảng nội bộ & Phụ đề song ngữ — 2026-12-11
+
+- **Trạng thái:** **`BATCH 1 COMPLETE & VERIFIED` (DB `EduSuggest`, Alembic `a3b4c5d6e7f8`, `48` bảng; `0` thay đổi UI, `0` tính năng mới, `0` migration, `0` sửa `.env`, `0` thao tác Git, `0` tự duyệt quiz qua SQL; bảo toàn 100% `DonHang=13`, `DangKyKhoaHoc=157`, `PhanChiaDoanhThu=0`).**
+- **Đối soát `private_storage` & Sửa lỗi metadata:**
+  - Tách bạch rõ `EduSuggest/videos` chính thức (**`23` MP4 · `1,442.1 MB` · `46` WebVTT · `23` JSON**, `DB_VIDEO_REFS=23, MISSING_ASSETS=0`) với vùng diễn tập `edusuggest_g711_rehearsal/videos` (`20` MP4, không trộn số liệu).
+  - Khắc phục `9` bài học đã có MP4 nội bộ (`#124 BH#414–416`, `#181 BH#585–587`, `#208 BH#666–668`) từ `loaiNoiDung='TEXT' / thoiLuongVideoGiay=NULL` sang `loaiNoiDung='VIDEO'` kèm thời lượng thật đo bằng `ffprobe` (`23/23` bài đồng bộ).
+- **Nâng cấp Đợt 1 (`3` khóa Nhóm B miễn phí `#148`, `#19`, `#27`):**
+  - Tải, tối ưu `720p H.264/AAC +faststart` (`251.6 MB`) và tích hợp **`6` video bài giảng chính thức Harvard CS50x (`CC BY-NC-SA 4.0`)** kèm **`12` tệp phụ đề song ngữ Việt–Anh (`.vi.vtt` + `.en.vtt`)**, **`6` đề kiểm tra `DRAFT` (`30` câu hỏi, `120` lựa chọn)** và **`5` liên kết `CongCuHocTap`** (PostgreSQL, pgAdmin 4, Git, Docker, VS Code).
+  - Tổng hệ thống `EduSuggest` hiện tại: **`8` khóa học có video nội bộ (`#191, #181, #124, #208, #9, #148, #19, #27`)**, **`23` video MP4 nội bộ**, **`46` phụ đề Việt–Anh**, **`23` đề kiểm tra (`6 APPROVED_ACTIVE`, `17 DRAFT`)**, **`115` câu hỏi**, **`15` liên kết công cụ**.
+- **Kiểm chứng & Sao lưu GĐ8.1:** Live HTTP 206 Range Streaming + phụ đề song ngữ (`127.0.0.1:8000`) **`10/10 PASS`** | Backup & Restore đa loại (`DB + MP4 + VTT + JSON`) **PASS** (`D:\đồ án\backups\edusuggest_g81_batch1_20261211_161541`, `SHA-256: 44BE0E47F1105DAC2FBB8B63E95C8BAAB4D627C69379A90D16E8329D0FAA4257`, `93` mục).
+- **Báo cáo đầy đủ:** [EDUSUGGEST_G81_CONTENT_AND_VIDEO_UPGRADE_REPORT.md](EDUSUGGEST_G81_CONTENT_AND_VIDEO_UPGRADE_REPORT.md).
+
+## GĐ8 — Chất lượng nội dung, Minh chứng thuật toán & Sẵn sàng bảo vệ đồ án — 2026-12-11
+
+- **Trạng thái:** **`FROZEN FOR GRADUATION DEFENSE — TECHNICAL & OPERATIONAL CORE PASS` (DB `EduSuggest`, Alembic `a3b4c5d6e7f8`, `48` bảng, đóng băng UI & tính năng mới; `0` migration, `0` thao tác Git, `0` sửa `.env`, `0` dữ liệu giả).**
+- **Kiểm toán 120 khóa học (`421` bài học):** Nhóm A (đạt chuẩn video + quiz duyệt) `2` (`#181, #191`); Nhóm B (nội dung tốt, gồm `#9, #124, #208` có video nội bộ + 11 đề `DRAFT` và 96 khóa công khai) `99`; Nhóm C (sơ sài) `0`; Nhóm D (chưa duyệt/chưa công khai: `13 NEEDS_REVISION`, `6 REJECTED`) `19`.
+- **Kiểm chứng Streaming & Bản quyền:** `37` MP4 (`2,451.6 MB`), `68` phụ đề WebVTT; live HTTP 206 Range Streaming (`BH#615`, `Range: bytes=0-1023`, `2` track phụ đề) **PASS**; 4 khóa miễn phí (`#191, #181, #124, #208`) tuân thủ CC BY-NC-SA, khóa trả phí `#9` (`799.000 đ`) dùng nguồn FOSDEM (CC BY).
+- **Benchmark thuật toán (snapshot `834a99ec3a1f90b4`):** `P@5=0.9767`, `R@5=0.5220`, `F1@5=0.6690`, `NDCG@5=0.9850`, `MRR=1.0000`, `Coverage@5=77.2%` (`Coverage@10=84.2%`), `Cold=884.9ms`, `Warm=42.2ms`, `P95=48.9ms`, `HiddenLeaks=0`; Course Similarity 5 kịch bản (Exact `DUPLICATE_REVIEW`, Self-Exclude `NONE`, Paraphrase `HIGH`, Same-Title-Diff-Curriculum `RELATED`, Unrelated `NONE`) **PASS**.
+- **Tài liệu bảo vệ & Báo cáo GĐ8:** [EDUSUGGEST_UTE_DEFENSE_PACKAGE.md](docs/defense/EDUSUGGEST_UTE_DEFENSE_PACKAGE.md) (kiến trúc, ERD 48 bảng, Use Case 4 Actor, 3 Sequence Diagrams, mô hình TF-IDF/Cosine) và [EDUSUGGEST_G8_CONTENT_QUALITY_AND_DEFENSE_READINESS.md](EDUSUGGEST_G8_CONTENT_QUALITY_AND_DEFENSE_READINESS.md).
+
+## GĐ7.9 — Final Acceptance & Graduation Project Readiness — 2026-12-11
+
+- **Trạng thái tổng hợp (phân loại 4 cấp độ trung thực):**
+  - **OPERATIONAL PASS:** Hệ thống lõi 4 Actor (`USER/PROVIDER/EXPERT/ADMIN`), Assignment Worker bền vững (`prod-assignment-worker-01`), bộ script vận hành chuẩn hóa (`scripts/start|status|stop_edusuggest_official.ps1`, đã kiểm chứng khởi động lại PASS), Recommendation & Course Similarity Engine (benchmark snapshot `834a99ec3a1f90b4`: `83.0ms` avg, coverage `84.2%`, `0` rò rỉ khóa ẩn), Marketplace VNPAY Sandbox (`marketplaceEnabled=True`, `paymentMode=SANDBOX`).
+  - **TECHNICAL PASS · USER ACTION REQUIRED:** M4 Revenue Sharing (chờ giao dịch Sandbox mới sau M4 trên khóa có chuyên gia thẩm định hợp lệ), 11 đề quiz `DRAFT` (`#9, #124, #208`), 9 khóa `NEEDS_REVISION` (`#28, #31, #128, #135, #147, #171, #183, #194, #205`), 7 hồ sơ Chuyên gia `DRAFT`.
+  - **TECHNICAL PASS · BLOCKED:** M6 Google Authentication chờ chủ dự án cung cấp `GOOGLE_CLIENT_ID` thật vào `.env`.
+- **Xử lý P0 bằng chứng nguồn gốc 7 nhiệm vụ phân công:** Đã xác minh 7 khóa `#128..#205` là dữ liệu nạp sẵn (`ngayTao == ngayCapNhat`) và 13 `official_expert_*` là chuyên gia mô phỏng (`official_dataset_v2_research_provenance_snapshot.json`); đã siết fail-closed `admin_recover_course_queue_job`, hủy bảo toàn lịch sử `7` phân công (`CANCELLED`) và chuyển `7` khóa sang `NEEDS_REVISION` kèm thông báo nhà phát triển.
+- **Kiểm chứng cuối cùng:** Single-Pass Full Backend Regression **`298/298 PASS`** (`115.49s`, `0` failed/errors/skipped/xfailed) | `vite build` **PASS** (`2.15s`) | Backup & Restore verify **PASS** (`D:\đồ án\backups\edusuggest_g79_final_20261211_152852`, `SHA-256: 8C7410EBCB6075DA8B959D274566297D1A3DA7DCA058E3F910DFCBA032C6A7B6`, `266` mục).
+- **Báo cáo bàn giao cuối cùng:** [EDUSUGGEST_G79_FINAL_ACCEPTANCE_REPORT.md](EDUSUGGEST_G79_FINAL_ACCEPTANCE_REPORT.md).
+
+## GĐ7.8 — Hoàn thiện toàn diện PROVIDER, EXPERT & ADMIN — 2026-12-11
+
+- **Trạng thái:** **`LIVE & VERIFIED ON OFFICIAL localhost:5173 / 127.0.0.1:8000` (DB `EduSuggest`, Alembic single head `a3b4c5d6e7f8`, `48` bảng, `0` migration mới, `0` sửa `.env`, `0` thao tác Git, `0` dữ liệu giả; `prod-assignment-worker-01` đang chạy trực tiếp; báo cáo đầy đủ tại [EDUSUGGEST_G78_FINAL_SYSTEM_COMPLETION.md](EDUSUGGEST_G78_FINAL_SYSTEM_COMPLETION.md)).**
+- **P0 đã xử lý dứt điểm:**
+  - Khắc phục HTTP 404 trên `/provider/dashboard` ([ProviderDashboard.vue](frontend/src/views/provider/ProviderDashboard.vue): `/provider/sales/overview` → `/provider/sales/summary` + đúng trường `doanhThuThuanLive`/`doanhThuThuanSandbox`/`tongLuotBan`).
+  - Khắc phục HTTP 404 trên `/admin/dashboard` ([AdminDashboard.vue](frontend/src/views/admin/AdminDashboard.vue): `/admin/assignment-queue` → `/admin/assignments/queue/health`).
+  - Hàng đợi phân công & Worker: `7/7` khóa Nhóm A đã tự động phân công cho `7` chuyên gia `VERIFIED`, `2/2` khóa Nhóm B (`#28, #31`) chuyển `NEEDS_REVISION` kèm thông báo nhà phát triển, `missingQueueTotal: 9 → 0`.
+- **P1 & P2 đã hoàn thiện trên 3 Actor:**
+  - Bổ sung phân trang chuẩn (`10/20/50/100` dòng/trang) cho [ProviderMaterialsView.vue](frontend/src/views/provider/ProviderMaterialsView.vue), [ReviewHistory.vue](frontend/src/views/reviewer/ReviewHistory.vue), [AdminManagementView.vue](frontend/src/views/admin/AdminManagementView.vue) (tất cả 6 tài nguyên), [AdminVisibility.vue](frontend/src/views/admin/AdminVisibility.vue), [AdminSpecialtiesView.vue](frontend/src/views/admin/AdminSpecialtiesView.vue), [AdminToolsView.vue](frontend/src/views/admin/AdminToolsView.vue).
+  - Loại bỏ toàn bộ enum kỹ thuật thô (`INTERMEDIATE`, `BEGINNER`, `ADVANCED`, `ALL_LEVELS`, `VISIBLE`, `HIDDEN`, `CONFIRMED`, `PENDING`, `APPROVED`, `REJECTED`, `NEEDS_REVISION`) trên giao diện PROVIDER, EXPERT và ADMIN.
+- **Kiểm chứng:** Full Backend Regression **`298/298 PASS`** (sau đồng bộ 5 file test fixture với `a3b4c5d6e7f8`/48 bảng & FK teardown M4) | Targeted Assignment Tests **`7/7 PASS`** | `vite build` **PASS** (`2.15s`) | Live Multi-Viewport Browser E2E (`320px`, `768px`, `1440px`, `1920px`) **PASS** (`0` HTTP 4xx/5xx, `0` console error, `0px` overflow).
+
+## Xử lý triệt để Hàng đợi Phân công & Khôi phục Hệ thống Kiểm duyệt Tự động — 2026-12-11
+
+- **Trạng thái:** **`LIVE & VERIFIED ON OFFICIAL localhost:5173 / 127.0.0.1:8000` (DB `EduSuggest`, Alembic single head `a3b4c5d6e7f8`, `48` bảng, `0` migration mới, `0` sửa `.env`, `0` thao tác Git, `0` dữ liệu giả; `prod-assignment-worker-01` đang chạy trực tiếp và đã phân công `7/7` khóa học hợp lệ; giữ nguyên `100%` dữ liệu tài chính/VNPAY Sandbox/quyền học/hoa hồng).**
+- **Sao lưu tiền phục hồi & Diễn tập cô lập:**
+  - Backup: `D:\đồ án\backups\assignment_recovery_20261211_140728\EduSuggest_pre_recovery_20261211_140728.dump` (`374,043 bytes`, `SHA-256: 4C8448B1E08E60B98138134071F1846AEB879A9C3C6DD7CC16102B942CBBE6D5`).
+  - Restore verify trên `edusuggest_assign_rehearsal`: `('edusuggest_assign_rehearsal', 'a3b4c5d6e7f8', 48, 120, 421, 13)` — PASS.
+- **Sửa nguyên nhân gốc & Khôi phục dữ liệu tồn đọng:**
+  - **Root cause:** (1) 7 khóa học Nhóm A (`#128, #135, #147, #171, #183, #194, #205`) có `trangThaiDuyet=PENDING`, `soVongKiemDuyetHienTai=1` nhưng thiếu job `HangDoiPhanCong`; (2) 2 khóa Nhóm B (`#28, #31`) ở trạng thái `PENDING` với `soVongKiemDuyetHienTai=0` từ trước khi bật hàng đợi; (3) Backend `8000` chưa bật cờ runtime `AUTO_ASSIGNMENT_WORKFLOW_ENABLED=True` và `prod-assignment-worker-01` chưa chạy.
+  - **Sửa nguyên tử tại [workflow_service.py](backend/service/workflow_service.py):** `submit_provider_course` và `submit_provider_material` bọc `try/except: db.rollback(); raise` đảm bảo nếu `enqueue_assignment_job` lỗi sẽ rollback toàn bộ giao dịch, không bao giờ commit `PENDING` treo thiếu hàng đợi.
+  - **API điều phối & khôi phục mới ([assignment_lifecycle_service.py](backend/service/assignment_lifecycle_service.py), [assignments.py](backend/api/assignments.py)):** `GET /api/admin/assignments/queue/health` (đọc PID & JSONL heartbeat thật của worker), `POST /api/admin/assignments/queue/recover-course/{course_id}` (fail-closed chặn `vong=0`), `POST /api/admin/assignments/queue/request-resubmit/{course_id}` (chuyển `NEEDS_REVISION` + gửi `ThongBao` cho Nhà phát triển khóa học), `GET /api/admin/assignments/candidates` (xem trước chuyên gia đủ điều kiện & lý do loại).
+  - **Kết quả trên `EduSuggest`:** Khôi phục `7/7` khóa Nhóm A (`#128, #135, #147, #171, #183, #194, #205`) → `prod-assignment-worker-01` tự động phân công `7/7` cho `7` chuyên gia `VERIFIED` (`diemPhuHop` `93.00–100.00`); chuyển `2/2` khóa Nhóm B (`#28, #31`) sang `NEEDS_REVISION` kèm thông báo nhà phát triển; `missingQueueTotal: 9 → 0`; `DonHang(13)`, `ThanhToan(13)`, `DangKyKhoaHoc(157)`, `PhanChiaDoanhThu(0)`, `DanhGiaChuyenGia(20)` bất biến 100%.
+- **Giao diện Quản trị viên ([AdminReviewMonitor.vue](frontend/src/views/admin/AdminReviewMonitor.vue), [adminPhase3ApiService.js](frontend/src/service/adminPhase3ApiService.js)):** Bổ sung thanh trạng thái Assignment Worker thật + 7 chỉ số hàng đợi, hành động khôi phục/yêu cầu gửi lại theo nguyên nhân, modal xem chuyên gia phù hợp, nút thao tác `whitespace-nowrap` trên 1 hàng.
+- **Kiểm chứng:** Targeted Tests trên `edusuggest_assign_rehearsal` **`7/7 PASS`** | `vite build` **PASS** (`4.74s`) | Live `/admin/reviews` Browser E2E **PASS** (`7` dòng `Đã phân công`, Worker `Đang hoạt động`, modal chuyên gia PASS).
+
+## Khôi phục đầy đủ chức năng Học viên (USER) & Tối ưu Dashboard Học viên Information-first — 2026-12-11
+
+- **Trạng thái:** **`LIVE ON OFFICIAL localhost:5173 / 127.0.0.1:8000` (DB `EduSuggest` giữ nguyên Alembic single head `a3b4c5d6e7f8`, `48` bảng, `0` migration mới, `0` sửa `.env`, `0` thao tác Git, `0` dữ liệu giả; giữ nguyên 100% PROVIDER/EXPERT/ADMIN/Login/Register/Recommendation/VNPAY/M4).**
+- **Nguyên nhân & Khôi phục đầy đủ chức năng Học viên (Wishlist & Giỏ hàng):**
+  - Xác định nguyên nhân biểu tượng Yêu thích & Giỏ hàng bị ẩn: tiến trình Backend `8000` trước đó khởi động thiếu bộ cờ runtime Marketplace Sandbox (`COMMERCE_ENROLLMENT_GATE_ENABLED=True`, `PAYMENT_MODE=SANDBOX`, `VNPAY_SANDBOX_ENABLED=True`, `ALLOW_PRODUCTION_VNPAY_SANDBOX=True`), khiến `GET /api/commerce/capabilities` trả `marketplaceEnabled: false`.
+  - Đã khôi phục cấu hình runtime chính thức trên Backend `8000` (`marketplaceEnabled: true`, `enrollmentGateEnabled: true`, `vnpaySandboxEnabled: true`, `mockPaymentEnabled: false`, `paymentMode: SANDBOX`, `PAYMENT_RECONCILIATION_WORKER_ENABLED=False`).
+  - Cập nhật [UserHeader.vue](frontend/src/components/user/UserHeader.vue): hiển thị rõ icon **Yêu thích** (tim + badge số lượng, từ `360px` trở lên) và **Giỏ hàng** (badge số lượng) trên Header desktop/tablet, bổ sung liên kết **Danh sách yêu thích** & **Giỏ hàng** kèm số lượng trong menu tài khoản và ngăn kéo điều hướng mobile (`Menu di động`) để không mất trên màn hình `320px`/`375px`.
+- **Nâng cấp Dashboard Học viên theo hướng Information-first:**
+  - **Backend read-only ([user_dashboard_service.py](backend/service/user_dashboard_service.py)):** bổ sung danh sách `viecCanHoanThanh` (ưu tiên `QUIZ_FAILED` → `QUIZ_READY` → `VIDEO_IN_PROGRESS` → `COURSE_IN_PROGRESS` → `QUIZ_UNAVAILABLE`), đồng bộ chính xác ngưỡng mở khóa bài kiểm tra `>= 90%` từ `quiz_service.py` (không gắn nhãn chờ quiz khi video mới xem dở hoặc chưa có đề `APPROVED_ACTIVE`), bổ sung `viTriBaiHoc`, `coVideo`, `deKiemTraChuaSanSang` và `soLanLam`.
+  - **Frontend ([UserDashboard.vue](frontend/src/views/user/UserDashboard.vue)):** triển khai bám sát `>= 95%` mẫu thiết kế tham chiếu chính thức (`download.svg`) trên đúng bảng màu (`#112233` Navy, `#0D9488` Teal, `#F5F7F7` Background, `#FFFFFF` Surface, `#64748B` Secondary Text, `#E2E8F0` Border, `#CCFBF1` Mint, `#D97706` Warning): Hàng 1 (`Tổng quan học tập` + lời chào + nút `Khám phá khóa học`), Hàng 2 (5 thẻ thống kê bằng nhau: `Đã đăng ký`, `Đang học` nhấn Teal, `Hoàn thành`, `Chưa bắt đầu`, `Bài kiểm tra đã đạt`), Hàng 3 tỷ lệ `65/35` `items-start` (`Tiếp tục học tập` chiều cao tự nhiên không khoảng trắng thừa + `Việc cần hoàn thành` 3 tác vụ ưu tiên mở rộng được), Hàng 4 tỷ lệ `65/35` (`Tiến độ khóa học` 4 khóa ưu tiên + `Xem tất cả →` và `Kết quả kiểm tra`), Hàng 5 (`Gợi ý dành cho bạn` 4 `CourseCard` thật + `Xem tất cả →`).
+- **Kiểm chứng thực tế:**
+  - **Targeted Backend Tests (`edusuggest_g711_rehearsal`):** **`8/8 PASS`** (Capabilities `marketplaceEnabled=True`, nhất quán tổng 5 chỉ số & `viecCanHoanThanh`, RBAC `403` cho PROVIDER/EXPERT/ADMIN, Wishlist thêm/idempotent/xóa/đếm, Cart thêm/xóa/đếm, ngưỡng mở khóa quiz `>= 90%` trên bài video #615, Recommendation Engine không đổi, không lộ `laDapAnDung`).
+  - **Live Read-Only 6-Viewport Browser E2E (`320px`, `375px`, `768px`, `1024px`, `1440px`, `1920px` trên `http://localhost:5173/dashboard`):** **`6/6 PASS`** — `0px` horizontal overflow, `0` console errors, `0` page errors, `0` HTTP 500; xác nhận icon Giỏ hàng & Yêu thích hoạt động đầy đủ trên Desktop và Mobile Drawer.
+  - **Frontend Vite Production Build:** **PASS** (`1,927 modules`).
+
+## Tích hợp Đăng nhập & Đăng ký bằng Google (Google Identity Services — Migration M6) — 2026-12-10
+
+- **Trạng thái:** **`READY FOR GOOGLE CLIENT ID — CODE & M6 MIGRATION LIVE ON OFFICIAL localhost:5173 / 127.0.0.1:8000` (DB `EduSuggest`, Alembic single head `a3b4c5d6e7f8` — nâng từ `f2a3b4c5d6e7`, `48` bảng, `0` tài khoản Google giả, `0` thao tác Git, `0` ghi đè `.env`).**
+  - **Lưu ý trung thực:** chưa có `GOOGLE_CLIENT_ID` thật trong `.env` chính thức (`GOOGLE_AUTH_ENABLED=False`), do đó **chưa đánh dấu live Google E2E PASS** — chờ người dùng cấu hình Google Cloud Console và thêm Client ID thật để nghiệm thu 1 lượt đăng nhập Google thực tế trên trình duyệt.
+- **Sao lưu tiền M6:** [EduSuggest_pre_m6.dump](backups/phase77-pre-m6-20261210/EduSuggest_pre_m6.dump) (`SHA-256`: `B664007546B3E8D2B2818C061F6288C5D667231C5FA08DA24D8273E816561A4D`).
+- **Migration M6 ([a3b4c5d6e7f8_g77_google_linked_accounts.py](backend/migrations/versions/a3b4c5d6e7f8_g77_google_linked_accounts.py), diễn tập `47 → 48 → 47 → 48` PASS trên `edusuggest_g711_rehearsal`):**
+  - Bổ sung 1 bảng `TaiKhoanLienKet` (`maLienKet`, `maNguoiDung` FK `ON DELETE CASCADE`, `nhaCungCapXacThuc CHECK IN ('GOOGLE')`, `dinhDanhBenNgoai` = Google `sub`, `emailLienKet`, `ngayLienKet`; `UNIQUE(nhaCungCapXacThuc, dinhDanhBenNgoai)`, `UNIQUE(maNguoiDung, nhaCungCapXacThuc)`, 2 indexes; không lưu Access/Refresh/ID Token).
+  - Cập nhật ORM [entities.py](backend/models/entities.py), [schema_guard.py](backend/config/schema_guard.py) (`REQUIRED_ALEMBIC_REVISION = "a3b4c5d6e7f8"` + `"TaiKhoanLienKet"`), [security.py](backend/utils/security.py) & [dependencies.py](backend/api/dependencies.py) hỗ trợ an toàn tài khoản Google không mật khẩu mà không mở đường bypass đăng nhập mật khẩu.
+- **Backend OIDC & Bảo mật ([google_auth_service.py](backend/service/google_auth_service.py), [google_auth.py](backend/api/google_auth.py)):**
+  - Xác minh Google ID Token bằng thư viện chính thức `google-auth==2.63.4` (`iss`, `aud`, `exp`, chữ ký JWKS, `sub`, `email_verified`, `nonce` dùng 1 lần, chống replay token, rate limit `20 req / 5 phút / IP`, không log token).
+  - Endpoints: `GET /api/auth/google/config`, `POST /api/auth/google/challenge`, `POST /api/auth/google`, `POST /api/auth/google/register`, `POST /api/auth/google/link/confirm`, `GET /api/auth/linked-accounts`, `POST /api/auth/google/link`, `DELETE /api/auth/google/unlink`, `POST /api/auth/password/setup`.
+  - Chống chiếm tài khoản: email trùng tuyệt đối **không tự gộp / không tự đăng nhập** (`NEEDS_LINK_CONFIRMATION` yêu cầu xác thực mật khẩu tài khoản hiện tại); chặn hủy liên kết Google (`400`) nếu là phương thức đăng nhập duy nhất; chặn tài khoản `LOCKED` (`403`); đăng ký lần đầu bắt buộc vai trò `USER` và xác nhận điều khoản.
+- **Frontend ([googleAuthService.js](frontend/src/service/googleAuthService.js), [AuthView.vue](frontend/src/views/user/AuthView.vue), [LinkedAuthMethodsPanel.vue](frontend/src/components/shared/LinkedAuthMethodsPanel.vue), [UserProfile.vue](frontend/src/views/user/UserProfile.vue)):**
+  - Tích hợp Google Identity Services chính thức (`accounts.google.com/gsi/client`, popup mode) vào giao diện Premium Minimalism 42.5/57.5 hiện tại (tự ẩn gọn khi `GOOGLE_AUTH_ENABLED=False`), kèm 2 bước xác nhận đăng ký/liên kết an toàn và khu vực **Phương thức đăng nhập** trong Hồ sơ cá nhân.
+- **Kiểm chứng:** Targeted Tests trên `edusuggest_g711_rehearsal` **`14/14 PASS`** | Vite Production Build **PASS** (`1,927 modules`, `1.46s`) | Live `/login`, `/register`, `/profile` **PASS** (`0` console errors, `0px` tràn ngang).
+
+## GĐ7.7 — Nâng cấp Dashboard Học viên & Thiết kế lại Đăng nhập/Đăng ký — 2026-12-10
+
+- **Trạng thái:** **`LIVE ON OFFICIAL localhost:5173 / 127.0.0.1:8000` (DB `EduSuggest` giữ nguyên Alembic single head `f2a3b4c5d6e7`, `47` bảng, `0` migration mới, `0` dữ liệu giả, `0` thao tác Git, `0` sửa `.env`; bảo toàn `120` khóa học, `421` bài học, `13` đơn hàng).**
+- **Backend Dashboard API ([user_dashboard_service.py](backend/service/user_dashboard_service.py), [user_dashboard.py](backend/api/user_dashboard.py), đăng ký trong [main.py](backend/main.py)):**
+  - Endpoint tổng hợp duy nhất: `GET /api/user/dashboard` (yêu cầu vai trò `USER`, xác định người dùng tuyệt đối từ JWT, chống IDOR, không nhận `user_id` từ client, truy vấn batch tránh N+1).
+  - Nguồn dữ liệu thực tế cho từng khối:
+    - **Tổng quan học tập (`tongQuanHocTap`):** `DangKyKhoaHoc` (`ACTIVE`), `BaiHoc`, `LichSuHocTap`, `LanLamBaiKiemTra` (tổng khóa đang sở hữu, đang học, hoàn thành, chưa bắt đầu, bài kiểm tra đã đạt; không suy diễn giờ học hay chuỗi ngày học giả).
+    - **Tiếp tục học tập (`tiepTucHocTap`):** chọn đúng khóa/bài học gần nhất chưa hoàn thành, trả `viTriXemCuoiGiay` (không nhầm với `viTriXaNhatGiay`), gắn cờ `dangChoKiemTra` khi bài M2 chưa vượt qua quiz bắt buộc.
+    - **Tiến độ & Kiểm tra kiến thức (`tienDoKhoaHoc`, `ketQuaKiemTra`):** tôn trọng cơ chế M1/M2 (xem hết video không tự hoàn thành khi quiz bắt buộc chưa đạt), phân biệt phiên bản đề `phienBan`, tuyệt đối không lộ `laDapAnDung`.
+    - **Hoạt động gần đây (`hoatDongGanDay`):** chỉ tổng hợp sự kiện có mốc thời gian thật (`thoiDiemHoanThanh`, `thoiDiemNop`, `ngayDangKy`, `ngayTao` đánh giá, `ngayThanhToan` đơn PAID).
+    - **Gợi ý cá nhân hóa (`goiYKhoaHoc`):** tái sử dụng nguyên vẹn `recommendation_service.recommend_courses` (TF-IDF + Cosine Similarity) kèm điểm đánh giá batch từ M5.
+    - **Tiện ích & Chi tiêu học tập (`tienIchVaChiTieu`):** số lượng `YeuThich`, `DonHang PAID`, `PhuongThucThanhToan ACTIVE`, tách bạch tuyệt đối `chiTieuLive` vs `chiTieuSandbox` sau hoàn tiền hợp lệ, không tính `LEGACY` và không lộ hoa hồng nội bộ.
+- **Frontend — Editorial EdTech Modernism (`#112233` Navy, `#0D9488` Teal, `#D97706` Amber, `#F8FAF9` Canvas, `#FFFFFF` White):**
+  - **[UserDashboard.vue](frontend/src/views/user/UserDashboard.vue) + [userApiService.js](frontend/src/service/userApiService.js) + [LearningView.vue](frontend/src/views/user/LearningView.vue):**
+    - Không gian học tập cá nhân với dải 5 chỉ số thật, khối ưu tiên **Tiếp tục học tập** điều hướng sâu `?lessonId=` mở đúng bài học và khôi phục `viTriXemCuoiGiay`, tiến độ 3 tab (`Đang học` / `Chưa bắt đầu` / `Hoàn thành`), kết quả kiểm tra kiến thức + cảnh báo bài chờ quiz, dòng thời gian hoạt động gần đây, tiện ích & chi tiêu Sandbox/Live, và lưới 4 khóa học gợi ý cá nhân hóa.
+  - **[AuthView.vue](frontend/src/views/user/AuthView.vue):**
+    - Thiết kế lại hoàn toàn theo chuẩn thương mại: bố cục 2 cột trên Desktop (cột nhận diện học thuật Navy bên trái + form card tập trung bên phải), bố cục 1 cột ưu tiên hiển thị ngay form trên Mobile; giữ nguyên đăng nhập bằng `tenTaiKhoan` (không chuyển sang email), nút hiện/ẩn mật khẩu, hỗ trợ Enter, chống gửi lặp, đăng ký mặc định `USER` khớp Backend, loại bỏ hoàn toàn các nút giả OAuth/Quên mật khẩu/Ghi nhớ đăng nhập; bảo toàn Argon2id, JWT, blacklist logout, `/api/auth/me`, RBAC và role routing 4 Actor.
+- **Kiểm chứng thực tế GĐ7.7:**
+  - **Targeted Backend Tests (`edusuggest_g711_rehearsal`):** **`10/10 PASS`** (đăng ký USER, trùng 409, sai mật khẩu 401, đăng nhập username & `/auth/me`, Dashboard trạng thái trống & non-regression Recommendation, RBAC 4 vai trò & chống IDOR, chỉ số tổng quan, tiếp tục đúng bài & `viTriXemCuoiGiay`, M2 pending quiz & chống lộ đáp án, hoạt động mốc thời gian thật, tách Sandbox/Live & không lộ hoa hồng, logout blacklist & JWT hết hạn 401).
+  - **Frontend Vite Production Build:** **PASS** (`1,924 modules`, `1.63s`, `0` lỗi).
+  - **Live 6-Viewport Browser E2E & Nghiệm thu trực quan (`320px`, `375px`, `768px`, `1024px`, `1440px`, `1920px`):** **`4/4` kịch bản × `6` viewport = `24/24` PASS** (`LOGIN`, `REGISTER`, `DASHBOARD_ACTIVE`, `DASHBOARD_EMPTY`) — `0` console errors, `0` page errors, `0` HTTP 500, `0px` horizontal overflow, xác minh route guard chặn `USER` truy cập `/admin/dashboard` không tạo redirect loop, đã chụp và kiểm tra trực quan 8 ảnh màn hình thực tế.
+- **Tồn đọng thực tế giữ nguyên cho GĐ7.8 (không tạo dữ liệu giả):** `5` khóa học nâng cấp video GĐ7.2 (`17` video MP4 nội bộ, `34` phụ đề Việt–Anh, `85` câu hỏi), `7` hồ sơ chuyên gia `DRAFT`, `11` đề kiểm tra M2 `DRAFT`, các quyết định kiểm duyệt phiên bản video mới chưa hoàn tất.
+
+## GĐ7.6 — Đánh giá & Chia sẻ Khóa học — Migration M5 (`f2a3b4c5d6e7`, 47 bảng) — 2026-12-10
+
+- **Trạng thái:** **`LIVE ON OFFICIAL localhost:5173 / 127.0.0.1:8000` (DB `EduSuggest`, Alembic single head `f2a3b4c5d6e7` — nâng từ `e1f2a3b4c5d6`, `47` bảng; `120` khóa học, `421` bài học, `13` đơn hàng / `897,000 ₫` PAID Sandbox bảo toàn 100%, `0` đánh giá giả trên `EduSuggest`, `0` thao tác Git, `0` sửa `.env`).**
+- **Sao lưu tiền M5 & Kiểm chứng khôi phục:** [EduSuggest_pre_m5.dump](backups/phase76-pre-m5-20261210/EduSuggest_pre_m5.dump) (SHA-256 `42C83C13BF6F652454246771F2D6AA7F46840D03380B0491E5C2DCEFBF3D63D7`, restore verify PASS trên `edusuggest_g76_backup_verify`: `46` bảng, `120` khóa học, `13` đơn hàng, sau đó đã dọn DB tạm).
+- **Migration M5 ([f2a3b4c5d6e7_g76_course_reviews.py](backend/migrations/versions/f2a3b4c5d6e7_g76_course_reviews.py), diễn tập `46 → 47 → 46 → 47` PASS trên `edusuggest_g711_rehearsal`):**
+  - Bổ sung duy nhất 1 bảng `DanhGiaKhoaHoc` (tách biệt hoàn toàn với `DanhGiaChuyenGia`): `UNIQUE(maNguoiDung, maKhoaHoc)`, `CHECK(soSao BETWEEN 1 AND 5)`, `CHECK(trangThai IN ('VISIBLE', 'REMOVED', 'HIDDEN'))`, 3 indexes phục vụ truy vấn và tổng hợp `GROUP BY`, không tạo bảng thống kê trùng lặp hoặc bảng chia sẻ.
+  - Cập nhật ORM [entities.py](backend/models/entities.py) & [schema_guard.py](backend/config/schema_guard.py) (`REQUIRED_ALEMBIC_REVISION = "f2a3b4c5d6e7"` + `"DanhGiaKhoaHoc"`).
+- **Backend API & Quy tắc Nghiệp vụ ([course_review_service.py](backend/service/course_review_service.py), [course_reviews.py](backend/api/course_reviews.py), [workflows.py](backend/api/workflows.py)):**
+  - Public: `GET /api/courses/{course_id}/reviews` (phân bố 1–5 sao, lọc theo sao, phân trang, phản hồi NPH; tuyệt đối không lộ email/SĐT) + tổng hợp theo batch `GROUP BY` (0 N+1) gắn vào `GET /api/courses` & `GET /api/courses/{course_id}` (`diemDanhGiaTrungBinh`, `soLuotDanhGia`).
+  - Học viên (`USER`): `GET/PUT/DELETE /api/courses/{course_id}/reviews/me` — Backend tự xác minh `DangKyKhoaHoc = ACTIVE` + hoàn thành tối thiểu `30%` số bài học hợp lệ (bài học M2 có bài kiểm tra bắt buộc chỉ tính khi đã vượt qua quiz, không tin tiến độ Frontend); hỗ trợ chọn 1–5 sao, nhận xét tùy chọn `<= 2000` ký tự, chặn XSS/mass assignment, xử lý upsert đồng thời, cho phép gỡ khi quyền học bị thu hồi nhưng chặn tạo/sửa mới, không cho học viên sửa để vượt qua trạng thái `HIDDEN` của Quản trị viên.
+  - Nhà phát triển khóa học (`PROVIDER`): `GET /api/provider/course-reviews`, `PUT/DELETE /api/provider/course-reviews/{review_id}/reply` — chỉ khóa học sở hữu (`403` cross-provider IDOR), chỉ phản hồi/sửa/xóa phản hồi, không sửa sao/nhận xét/ẩn đánh giá.
+  - Quản trị viên (`ADMIN`): `GET /api/admin/course-reviews`, `PATCH /api/admin/course-reviews/{review_id}/hide` (bắt buộc lý do), `PATCH /api/admin/course-reviews/{review_id}/restore`.
+  - Không thay đổi thuật toán Recommendation Engine và không ảnh hưởng phân chia doanh thu/hoa hồng M4.
+- **Giao diện 4 Actor & Chia sẻ Khóa học:**
+  - Học viên & Công khai: [CourseCard.vue](frontend/src/components/user/CourseCard.vue) (hiển thị điểm sao thật + số lượt hoặc `Chưa có đánh giá`, không tạo điểm giả `5.0`/`0.0`), [CourseReviewsPanel.vue](frontend/src/components/shared/CourseReviewsPanel.vue) tích hợp vào [CourseDetail.vue](frontend/src/views/user/CourseDetail.vue) & [LearningView.vue](frontend/src/views/user/LearningView.vue); nút `Chia sẻ` trên `CourseDetail.vue` dùng Web Share API + fallback sao chép clipboard chia sẻ đúng đường dẫn công khai `/courses/{id}` (không chứa JWT/ticket/private link).
+  - Nhà phát triển khóa học: [ProviderCourseReviewsView.vue](frontend/src/views/provider/ProviderCourseReviewsView.vue) (`/provider/course-reviews`, gắn vào `ProviderSidebar.vue`).
+  - Quản trị viên: [AdminCourseReviewsView.vue](frontend/src/views/admin/AdminCourseReviewsView.vue) (`/admin/course-reviews`, gắn vào `AdminSidebar.vue`).
+  - Chuyên gia kiểm duyệt: khối tham khảo read-only trong [ReviewerAssignmentDetailView.vue](frontend/src/views/reviewer/ReviewerAssignmentDetailView.vue), tách biệt hoàn toàn với phiếu `DanhGiaChuyenGia`.
+- **Kiểm chứng thực tế GĐ7.6:**
+  - **Targeted Test Suite (`edusuggest_g711_rehearsal`):** **`13/13 PASS`** (chưa đăng ký, `<30%`, M2 video 100% chưa pass quiz, `>=30%`, biên sao, `>2000` ký tự, XSS, mass assignment, chỉ chọn sao, sửa & upsert đồng thời, trung bình 4.5 & phân bố & batch catalog & 0 lộ PII, gỡ & gửi lại tái sử dụng bản ghi, thu hồi quyền học chỉ cho gỡ, NPH phản hồi/xóa + `403` cross-provider + `422` sửa sao, Admin ẩn/khôi phục + `409` học viên không vượt `HIDDEN`, link chia sẻ an toàn, non-regression Recommendation & M4).
+  - **Frontend Vite Production Build:** **PASS** (`1,927 modules`, `1.92s`, `0` lỗi).
+  - **Live 4-Actor × 4-Viewport Browser E2E (`320px`, `375px`, `768px`, `1440px` trên `localhost:5173` & `127.0.0.1:8000`):** **`5/5` tuyến đường PASS** (`/courses`, `/courses/191` + kiểm chứng nút `Chia sẻ` sao chép đúng `/courses/191`, `/provider/course-reviews`, `/admin/course-reviews`, `/reviewer/dashboard`) — `0` console errors, `0` page errors, `0` HTTP 500, `0px` horizontal overflow (đã khắc phục tràn ngang `7px` ở `320px` trên danh sách tài liệu bài học trong `CourseDetail.vue`).
+- **Tồn đọng thực tế giữ nguyên (không tự ý tạo dữ liệu giả):** `7` hồ sơ chuyên gia vẫn ở trạng thái `DRAFT`; `5` khóa học nâng cấp video GĐ7.2 & `11` bài kiểm tra M2 ở trạng thái `DRAFT` đang chờ chuyên gia kiểm duyệt thật.
+
+## Đồng bộ Mã nguồn Chính thức sau Merge PR #8 (`main` `7c935a9`) — 2026-12-10
+
+- **Trạng thái:** **`SYNCED & VERIFIED ON OFFICIAL localhost:5173 / 127.0.0.1:8000` (PR #8 đã `MERGED` tại commit `7c935a9f896d90e307a5784f47622e9d111f80b6`, bao gồm merge commit `9b9e505` và commit dọn regression fixtures `20f5a7f`; thư mục chính `D:\đồ án\EduSuggest` đồng bộ fast-forward `a8d2cea..7c935a9`, không tạo merge commit thừa).**
+- **Kiểm chứng nghiệm thu trên nhánh hợp nhất PR #8:** Full Backend Regression **`298/298 PASS`** (`0` failed, `0` errors, `0` skipped, `118.84s`), Financial Integrity & RBAC **`14/14 PASS`**, Alembic single head **`e1f2a3b4c5d6`** (đã chứng minh downgrade về `c3d4e5f6a7b8` & `e5f6a7b8c9d0` và upgrade liên tục qua `f6a7b8c9d0e1` + `a7b8c9d0e1f2` + M1–M4 → `46` bảng, `8/8` constraint, `1` trigger bất biến), Vite Production Build **PASS** (`1,923 modules`).
+- **Kiểm chứng read-only trực tiếp trên website chính thức sau đồng bộ (`localhost:5173` / `127.0.0.1:8000`, database `EduSuggest`):**
+  - **API Smoke (`12/12 PASS`):** `/api/health`, `/api/catalog/summary`, Recommendation Engine, Saved Payment Methods, M3 Learning Tools, M3 Excel Template, GĐ7.4 TF-IDF Similarity, Provider M4 Sales, Expert M4 Commissions, Admin Commerce Overview, Admin M4 Policies & Reconciliation đều `200 OK`.
+  - **4-Actor Browser E2E (`10/10 PASS` ở `1440×900` & `375×812`):** `USER` (`/` & `/courses`), `PROVIDER` (`/provider/sales`), `EXPERT` (`/reviewer/commissions`), `ADMIN` (`/admin/commerce` tab *Phân chia & Chính sách*) — `0` console/page/HTTP 500 errors, `0px` overflow.
+  - **Bảo toàn dữ liệu `EduSuggest`:** `e1f2a3b4c5d6` (`46` bảng) | `120` khóa học | `421` bài học | `242` tài liệu | `17` bài kiểm tra | `85` câu hỏi | `12` công cụ | `1` chính sách `v1` (`80/5/15`) | `13` đơn hàng (`897,000 ₫` PAID Sandbox) | `0` backfill | `private_storage` & `media` & `.env` bảo toàn 100%.
 
 ## GĐ7.5B — Triển khai Migration M4, Phân chia Doanh thu 3 bên & Hoa hồng Chuyên gia Kiểm duyệt — 2026-12-10
 

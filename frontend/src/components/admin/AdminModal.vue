@@ -10,6 +10,7 @@ const props = defineProps({
   record: { type: Object, default: null },
   fields: { type: Array, default: () => [] },
   confirmLabel: { type: String, default: 'Xác nhận' },
+  confirmDisabled: { type: Boolean, default: false },
   saveLabel: { type: String, default: 'Lưu thay đổi' },
   error: { type: String, default: '' },
 })
@@ -135,12 +136,12 @@ function displayValue(value) {
         </div>
       </form>
 
-      <p v-if="error || localError" class="mt-4 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm text-primary" role="alert">{{ error || localError }}</p>
+      <p v-if="error || localError" class="mt-4 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800" role="alert">{{ error || localError }}</p>
       <footer class="mt-6 flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:justify-end">
         <button type="button" class="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-navy hover:bg-background" @click="emit('close')">
           {{ mode === 'view' ? 'Đóng' : 'Hủy' }}
         </button>
-        <button v-if="mode === 'confirm'" type="button" class="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90" @click="emit('confirm')">
+        <button v-if="mode === 'confirm'" type="button" :disabled="confirmDisabled" class="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50" @click="emit('confirm')">
           {{ confirmLabel }}
         </button>
         <button v-else-if="mode === 'form'" type="submit" form="admin-modal-form" class="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90">

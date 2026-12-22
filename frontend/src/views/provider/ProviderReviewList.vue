@@ -4,7 +4,9 @@ import { useRoute } from 'vue-router'
 import EmptyState from '@/components/reviewer/EmptyState.vue'
 import PaginationControls from '@/components/reviewer/PaginationControls.vue'
 import SearchInput from '@/components/reviewer/SearchInput.vue'
+import { formatDateTimeVi } from '@/service/adminPhase3ApiService'
 import {
+  PROVIDER_STATUS,
   PROVIDER_STATUS_LABELS,
   loadProviderCourses,
   loadProviderMaterials,
@@ -65,6 +67,7 @@ async function refreshRecords() {
           courseId: course.id,
           title: course.title,
           category: course.category,
+          reviewerName: course.reviewerName || '',
           status: review.status,
           action: review.action,
           createdAt: review.createdAt,
@@ -97,10 +100,16 @@ watch([query, statusFilter, isHistory], () => { currentPage.value = 1 })
 watch(isHistory, refreshRecords)
 watch(totalPages, (pages) => { if (currentPage.value > pages) currentPage.value = pages })
 
+const reviewStatusOptions = computed(() => {
+  const excluded = new Set([PROVIDER_STATUS.draft])
+  if (isHistory.value) excluded.add(PROVIDER_STATUS.pending)
+  return Object.entries(PROVIDER_STATUS_LABELS)
+    .filter(([status]) => !excluded.has(status))
+    .map(([status, label]) => ({ status, label }))
+})
+
 function formatDate(value) {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+  return formatDateTimeVi(value)
 }
 </script>
 
@@ -118,7 +127,7 @@ function formatDate(value) {
         <label class="sr-only" for="provider-review-status">Lọc trạng thái kiểm duyệt</label>
         <select id="provider-review-status" v-model="statusFilter" class="min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-primary focus:ring-2 focus:ring-primary/15">
           <option value="">Tất cả trạng thái</option>
-          <option v-for="(label, status) in PROVIDER_STATUS_LABELS" :key="status" :value="status">{{ label }}</option>
+          <option v-for="opt in reviewStatusOptions" :key="opt.status" :value="opt.status">{{ opt.label }}</option>
         </select>
       </div>
       <p v-if="isLoading" class="p-5 text-sm text-muted" role="status">Đang tải dữ liệu kiểm duyệt…</p>
@@ -161,7 +170,7 @@ function formatDate(value) {
                 <span class="mt-0.5 block text-xs font-normal text-muted">{{ isHistory ? record.action : record.category || 'Chưa có danh mục' }}</span>
               </th>
               <td class="whitespace-nowrap px-4 py-4 text-muted">{{ formatDate(isHistory ? record.createdAt : (record.submittedAt || record.updatedAt)) }}</td>
-              <td class="px-4 py-4 text-muted">{{ record.reviewerName || 'Đang phân công' }}</td>
+              <td class="px-4 py-4 text-muted">{{ record.reviewerName || (!isHistory && record.status === PROVIDER_STATUS.pending ? 'Đang phân công' : 'Chưa ghi nhận') }}</td>
               <td class="whitespace-nowrap px-4 py-4"><span class="inline-flex rounded-full bg-background px-2.5 py-1 text-xs font-semibold text-navy">{{ PROVIDER_STATUS_LABELS[record.status] || 'Chưa xác định' }}</span></td>
               <td class="max-w-60 px-4 py-4 text-muted">{{ isHistory ? (record.feedback || 'Chưa có phản hồi.') : (record.reviewFeedback || 'Chưa có nhận xét.') }}</td>
               <td class="whitespace-nowrap px-4 py-4">

@@ -8,6 +8,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from models import (
+    BaiHoc,
     ChuyenGia,
     KhoaHoc,
     NguoiDung,
@@ -80,17 +81,54 @@ def _assert_expert_current_eligibility(
         )
 
 
-def authorize_private_file(
-    db: Session, *, user: NguoiDung, material_id: int
-) -> tuple[TaiLieu, StoredPrivateFile]:
-    material = _get_material(db, material_id)
-    if not is_internal_reference(material.duongDanTep):
-        raise WorkflowNotFoundError("This material does not use managed private storage.")
+class MaterialAuthRequiredError(WorkflowForbiddenError):
+    """Raised when an unauthenticated guest requests a non-public material file."""
+
+
+def is_standalone_material(material: TaiLieu) -> bool:
+    """Authoritative scope check via FK relations only (never inferred from title/type)."""
+    return material.maKhoaHoc is None and material.maBaiHoc is None
+
+
+def is_public_standalone_material(material: TaiLieu) -> bool:
+    """True iff the material is standalone, EXPERT-approved, and VISIBLE in the free library."""
+    return (
+        is_standalone_material(material)
+        and material.trangThaiDuyet == "APPROVED"
+        and material.trangThaiHienThi == "VISIBLE"
+    )
+
+
+def resolve_material_course_id(db: Session, material: TaiLieu) -> int | None:
+    if material.maKhoaHoc is not None:
+        return int(material.maKhoaHoc)
+    if material.maBaiHoc is not None:
+        lesson = db.get(BaiHoc, int(material.maBaiHoc))
+        if lesson is not None and lesson.maKhoaHoc is not None:
+            return int(lesson.maKhoaHoc)
+    return None
+
+
+def _check_material_read_access(
+    db: Session, *, user: NguoiDung | None, material: TaiLieu
+) -> None:
+    """Unified access guard for reading/downloading a material (standalone or lesson-attached)."""
+    # 1. Public standalone free library material: accessible to Guests and all authenticated roles.
+    if is_public_standalone_material(material):
+        return
+
+    # 2. All other materials (lesson-attached, draft, pending, rejected, needs_revision, hidden)
+    #    require authentication.
+    if user is None:
+        raise MaterialAuthRequiredError(
+            "Vui lòng đăng nhập để truy cập tài liệu này."
+        )
 
     role = _role_name(user)
     if role == "ADMIN":
-        pass
-    elif role == "PROVIDER":
+        return
+
+    if role == "PROVIDER":
         provider_id = db.scalar(
             select(NhaCungCapKhoaHoc.maNhaCungCap).where(
                 NhaCungCapKhoaHoc.maNguoiDung == user.maNguoiDung
@@ -98,7 +136,9 @@ def authorize_private_file(
         )
         if provider_id is None or int(provider_id) != int(material.maNhaCungCap or -1):
             raise WorkflowForbiddenError("Provider does not own this material.")
-    elif role == "EXPERT":
+        return
+
+    if role == "EXPERT":
         expert_id = db.scalar(
             select(ChuyenGia.maChuyenGia).where(
                 ChuyenGia.maNguoiDung == user.maNguoiDung
@@ -110,13 +150,14 @@ def authorize_private_file(
             select(PhanCongKiemDuyet.maPhanCong)
             .where(
                 PhanCongKiemDuyet.maChuyenGia == expert_id,
-                PhanCongKiemDuyet.maTaiLieu == material_id,
+                PhanCongKiemDuyet.maTaiLieu == material.maTaiLieu,
                 PhanCongKiemDuyet.trangThai.in_(("ACCEPTED", "IN_PROGRESS")),
             )
             .limit(1)
         )
+        resolved_course_id = resolve_material_course_id(db, material)
         target_type = "MATERIAL" if material_assignment_exists is not None else "COURSE"
-        target_id = material_id if target_type == "MATERIAL" else material.maKhoaHoc
+        target_id = material.maTaiLieu if target_type == "MATERIAL" else resolved_course_id
         if target_id is None:
             raise WorkflowForbiddenError("Expert does not own an active assignment for this material.")
         if target_type == "COURSE":
@@ -142,23 +183,50 @@ def authorize_private_file(
             target_id=int(target_id),
             category_id=category_id,
         )
-    elif role == "USER":
+        return
+
+    if role == "USER":
+        # Unapproved or hidden materials are NEVER accessible to learners even if course is APPROVED.
         if material.trangThaiDuyet != "APPROVED" or material.trangThaiHienThi != "VISIBLE":
             raise WorkflowForbiddenError("Material is not approved and visible.")
-        if material.maKhoaHoc is not None:
-            course = db.get(KhoaHoc, material.maKhoaHoc)
+        course_id = resolve_material_course_id(db, material)
+        if course_id is not None:
+            course = db.get(KhoaHoc, course_id)
+            # Preserve ACTIVE learners' access when an APPROVED course is HIDDEN by Admin.
             if (
                 course is None
                 or course.trangThaiDuyet != "APPROVED"
-                or course.trangThaiHienThi != "VISIBLE"
                 or workflow_repository.get_enrollment(
-                    db, int(user.maNguoiDung), int(material.maKhoaHoc)
+                    db, int(user.maNguoiDung), course_id, active_only=True
                 )
                 is None
             ):
-                raise WorkflowForbiddenError("Enroll in the approved visible course before accessing this file.")
-    else:
-        raise WorkflowForbiddenError("This role cannot access private material files.")
+                raise WorkflowForbiddenError(
+                    "Đăng ký khóa học với quyền học hợp lệ trước khi truy cập tài liệu này."
+                )
+        return
+
+    raise WorkflowForbiddenError("This role cannot access private material files.")
+
+
+def can_user_read_material(
+    db: Session, *, user: NguoiDung | None, material: TaiLieu
+) -> bool:
+    try:
+        _check_material_read_access(db, user=user, material=material)
+        return True
+    except (WorkflowForbiddenError, WorkflowNotFoundError):
+        return False
+
+
+def authorize_private_file(
+    db: Session, *, user: NguoiDung | None, material_id: int
+) -> tuple[TaiLieu, StoredPrivateFile]:
+    material = _get_material(db, material_id)
+    if not is_internal_reference(material.duongDanTep):
+        raise WorkflowNotFoundError("This material does not use managed private storage.")
+
+    _check_material_read_access(db, user=user, material=material)
 
     try:
         stored = _storage(db).open(str(material.duongDanTep))

@@ -1,8 +1,9 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RefreshCw } from 'lucide-vue-next'
 import SearchInput from '@/components/reviewer/SearchInput.vue'
 import EmptyState from '@/components/reviewer/EmptyState.vue'
+import PaginationControls from '@/components/reviewer/PaginationControls.vue'
 import UiStatusBadge from '@/components/ui/UiStatusBadge.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import { getExpertReviewHistory } from '@/service/expertApiService'
@@ -24,6 +25,16 @@ const filteredHistory = computed(() => {
   })
 })
 
+const currentPage = ref(1)
+const pageSize = ref(10)
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredHistory.value.length / pageSize.value)))
+const paginatedHistory = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return filteredHistory.value.slice(start, start + pageSize.value)
+})
+watch([query, statusFilter, pageSize], () => { currentPage.value = 1 })
+watch(totalPages, (pages) => { if (currentPage.value > pages) currentPage.value = pages })
+
 async function loadHistory() {
   loading.value = true
   errorMessage.value = ''
@@ -38,12 +49,10 @@ async function loadHistory() {
 
 onMounted(loadHistory)
 
+import { formatDateTimeVi } from '@/service/adminPhase3ApiService'
+
 function formatDate(value) {
-  if (!value) return '—'
-  const date = new Date(value)
-  return Number.isNaN(date.getTime())
-    ? '—'
-    : new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(date)
+  return formatDateTimeVi(value)
 }
 </script>
 
@@ -109,7 +118,7 @@ function formatDate(value) {
           </thead>
           <tbody class="divide-y divide-border/60">
             <tr
-              v-for="record in filteredHistory"
+              v-for="record in paginatedHistory"
               :key="record.id"
               class="align-middle transition-colors duration-150 hover:bg-background/70"
             >
@@ -136,6 +145,12 @@ function formatDate(value) {
             </tr>
           </tbody>
         </table>
+        <PaginationControls
+          v-if="filteredHistory.length > 0"
+          v-model="currentPage"
+          :total-pages="totalPages"
+          :total-items="filteredHistory.length"
+        />
       </div>
 
       <div v-else class="p-6">

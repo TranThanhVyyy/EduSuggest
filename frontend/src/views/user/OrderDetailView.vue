@@ -17,6 +17,7 @@ import {
   generateIdempotencyKey,
   initiatePayment,
   reportPaymentIncident,
+  verifyOrderPayment,
 } from '@/service/commerceApiService'
 import {
   commerceState,
@@ -46,6 +47,7 @@ const errorMessage = ref('')
 const cancelling = ref(false)
 const confirmCancelOpen = ref(false)
 const paying = ref(false)
+const verifying = ref(false)
 
 const incidentOpen = ref(false)
 const incidentType = ref('CHARGED_NO_ACCESS')
@@ -135,6 +137,28 @@ async function loadOrder() {
   }
 }
 
+async function handleVerifyPayment() {
+  if (!order.value || verifying.value) return
+  verifying.value = true
+  errorMessage.value = ''
+  try {
+    order.value = await verifyOrderPayment(order.value.maDonHang)
+    if (order.value.trangThai === 'PAID') {
+      showCommerceToast('Thanh toán đã được xác minh thành công và quyền học đã được kích hoạt.', 'success')
+    } else if (order.value.trangThai === 'EXPIRED') {
+      showCommerceToast('Đơn hàng đã hết hạn thanh toán.', 'info')
+    } else if (order.value.trangThai === 'FAILED') {
+      showCommerceToast('Giao dịch thanh toán chưa thành công.', 'info')
+    } else {
+      showCommerceToast('Đã kiểm tra trạng thái mới nhất từ cổng thanh toán VNPAY.', 'info')
+    }
+  } catch (error) {
+    errorMessage.value = commerceErrorMessage(error, 'Không thể kiểm tra lại trạng thái thanh toán.')
+  } finally {
+    verifying.value = false
+  }
+}
+
 async function handleCancel() {
   if (!order.value || cancelling.value) return
   cancelling.value = true
@@ -219,6 +243,15 @@ onMounted(() => {
         </div>
 
         <div v-if="order" class="flex flex-wrap items-center gap-2">
+          <button
+            v-if="order.trangThai === 'PENDING'"
+            type="button"
+            class="ui-button ui-button--outline ui-button--sm active:scale-[0.97]"
+            :disabled="verifying"
+            @click="handleVerifyPayment"
+          >
+            {{ verifying ? 'Đang kiểm tra…' : 'Kiểm tra lại thanh toán' }}
+          </button>
           <button
             v-if="canResumePayment"
             type="button"

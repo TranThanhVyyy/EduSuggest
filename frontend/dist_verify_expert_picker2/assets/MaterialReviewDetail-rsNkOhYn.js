@@ -1,0 +1,1 @@
+import{O as e,c as t}from"./runtime-core.esm-bundler-DJwa5f-T.js";import{t as n}from"./ReviewDetailView-ELnbB5lZ.js";var r={__name:`MaterialReviewDetail`,setup(r){return(r,i)=>(e(),t(n,{kind:`material`}))}};export{r as default};

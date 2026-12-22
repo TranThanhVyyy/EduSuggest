@@ -5,7 +5,6 @@ import {
   ArrowRight,
   Bell,
   BookOpen,
-  CalendarOff,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -52,9 +51,30 @@ const counts = computed(() => {
   }
 })
 
+const URGENT_PRIORITY = {
+  ASSIGNED: 0,
+  IN_PROGRESS: 1,
+  ACCEPTED: 2,
+}
+
+function toMs(value) {
+  if (!value) return 0
+  const ms = new Date(value).getTime()
+  return Number.isFinite(ms) ? ms : 0
+}
+
 const urgentTasks = computed(() => {
   return assignments.value
     .filter((a) => ['ASSIGNED', 'ACCEPTED', 'IN_PROGRESS'].includes(a.trangThai))
+    .slice()
+    .sort((a, b) => {
+      const pa = URGENT_PRIORITY[a.trangThai] ?? 9
+      const pb = URGENT_PRIORITY[b.trangThai] ?? 9
+      if (pa !== pb) return pa - pb
+      const timeDiff = toMs(b.ngayPhanCong) - toMs(a.ngayPhanCong)
+      if (timeDiff !== 0) return timeDiff
+      return Number(b.maPhanCong || 0) - Number(a.maPhanCong || 0)
+    })
     .slice(0, 8)
 })
 
@@ -85,7 +105,7 @@ const loadPercent = computed(() => Math.min(100, Math.round((counts.value.active
 
 function statusLabel(st) {
   if (st === 'ASSIGNED') return 'Chờ tiếp nhận'
-  if (st === 'ACCEPTED') return 'Đã tiếp nhận'
+  if (st === 'ACCEPTED') return 'Đang thẩm định'
   if (st === 'IN_PROGRESS') return 'Đang thẩm định'
   if (st === 'COMPLETED') return 'Đã hoàn thành'
   return st
@@ -184,7 +204,10 @@ onMounted(loadData)
       />
       <div class="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-border bg-surface p-6">
         <div class="space-y-1">
-          <h2 class="text-base font-bold text-navy">Hoàn thiện hồ sơ & chuyên môn</h2>
+          <h2 class="flex items-center gap-2.5 text-base font-bold leading-snug text-teal-dark">
+            <UserCheck :size="18" class="shrink-0" aria-hidden="true" />
+            Hoàn thiện hồ sơ &amp; chuyên môn
+          </h2>
           <p class="text-sm text-slate-600">
             Cập nhật thông tin kinh nghiệm, chọn chuyên môn chính/phụ và gửi hồ sơ chờ Quản trị viên xác minh.
           </p>
@@ -226,7 +249,7 @@ onMounted(loadData)
               Đang thẩm định
             </span>
             <p class="mt-2.5 text-2xl font-bold text-navy tabular-nums">{{ counts.accepted + counts.inProgress }}</p>
-            <p class="mt-1 text-xs text-slate-500">{{ counts.accepted }} đã nhận · {{ counts.inProgress }} đang duyệt</p>
+            <p class="mt-1 text-xs text-slate-500">Đang trong quá trình kiểm duyệt</p>
           </div>
 
           <div class="p-5">
@@ -257,9 +280,12 @@ onMounted(loadData)
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <!-- Left 8 cols: Priority Task Inbox -->
         <section class="overflow-hidden rounded-2xl border border-border bg-surface lg:col-span-8">
-          <div class="flex items-center justify-between border-b border-border/70 px-6 py-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-teal/5 px-6 py-4">
             <div>
-              <h2 class="text-[15px] font-bold text-navy">Hộp thư nhiệm vụ cần xử lý</h2>
+              <h2 class="flex items-center gap-2.5 text-base font-bold leading-snug text-teal-dark">
+                <ClipboardCheck :size="18" class="shrink-0" aria-hidden="true" />
+                Hộp thư nhiệm vụ cần xử lý
+              </h2>
               <p class="mt-0.5 text-xs text-slate-500">Nhiệm vụ đang mở được sắp xếp theo mức độ ưu tiên và thời hạn.</p>
             </div>
             <RouterLink :to="{ name: 'reviewer-assignments' }" class="text-xs font-semibold text-teal hover:text-teal-dark">
@@ -280,18 +306,18 @@ onMounted(loadData)
                 </span>
                 <div class="min-w-0 space-y-1">
                   <div class="flex flex-wrap items-center gap-2">
-                    <span class="font-mono text-[11px] font-semibold text-slate-500">Mã #{{ task.maPhanCong }}</span>
+                    <span class="rounded bg-subtle px-2 py-0.5 text-[11px] font-semibold text-navy">
+                      {{ task.loaiDoiTuong === 'COURSE' ? 'Khóa học' : 'Tài liệu độc lập' }}
+                    </span>
                     <UiStatusBadge :tone="statusTone(task.trangThai)" :label="statusLabel(task.trangThai)" />
                     <span v-if="task.isOverdueReview" class="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-semibold text-danger">
                       <AlertTriangle :size="11" aria-hidden="true" /> Quá hạn
                     </span>
                   </div>
                   <p class="truncate text-[14px] font-semibold text-navy group-hover:text-teal">
-                    {{ task.tieuDeDoiTuong || `${task.loaiDoiTuong === 'COURSE' ? 'Khóa học' : 'Tài liệu'} #${task.maDoiTuong}` }}
+                    {{ task.tieuDeDoiTuong || (task.loaiDoiTuong === 'COURSE' ? 'Khóa học cần kiểm duyệt' : 'Tài liệu cần kiểm duyệt') }}
                   </p>
                   <p class="flex flex-wrap items-center gap-x-2.5 text-xs text-slate-500 tabular-nums">
-                    <span>Vòng {{ task.soVongKiemDuyet }}</span>
-                    <span>·</span>
                     <span class="inline-flex items-center gap-1">
                       <Clock :size="12" aria-hidden="true" />
                       {{ task.trangThai === 'ASSIGNED'
@@ -321,8 +347,11 @@ onMounted(loadData)
         <div class="space-y-5 lg:col-span-4">
           <!-- Workload Meter -->
           <section class="rounded-2xl border border-border bg-surface p-5 space-y-3">
-            <div class="flex items-center justify-between">
-              <h2 class="text-sm font-bold text-navy">Tải công việc hiện tại</h2>
+            <div class="-mx-5 -mt-5 flex flex-wrap items-center justify-between gap-2 rounded-t-2xl border-b border-border bg-teal/5 px-5 py-3.5">
+              <h2 class="flex items-center gap-2.5 text-base font-bold leading-snug text-teal-dark">
+                <Clock :size="18" class="shrink-0" aria-hidden="true" />
+                Tải công việc hiện tại
+              </h2>
               <span class="text-xs font-semibold text-navy tabular-nums">{{ counts.activeLoad }} / {{ maxLoad }}</span>
             </div>
             <div class="h-2 w-full overflow-hidden rounded-full bg-subtle">
@@ -339,11 +368,11 @@ onMounted(loadData)
 
           <!-- Accountability Standing -->
           <section class="rounded-2xl border border-border bg-surface p-5 space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <span class="inline-flex items-center gap-1.5 text-sm font-bold text-navy">
-                <ShieldAlert :size="15" class="text-teal" aria-hidden="true" />
+            <div class="-mx-5 -mt-5 flex flex-wrap items-center justify-between gap-2 rounded-t-2xl border-b border-border bg-teal/5 px-5 py-3.5">
+              <h2 class="flex items-center gap-2.5 text-base font-bold leading-snug text-teal-dark">
+                <ShieldAlert :size="18" class="shrink-0" aria-hidden="true" />
                 Trách nhiệm & Kỷ luật
-              </span>
+              </h2>
               <UiStatusBadge :tone="disciplineInfo.tone" :label="disciplineInfo.label" />
             </div>
             <p class="text-xs text-slate-600 tabular-nums">
@@ -358,20 +387,10 @@ onMounted(loadData)
             </RouterLink>
           </section>
 
-          <!-- Availability & Notifications Quick Links -->
-          <section class="divide-y divide-border/70 rounded-2xl border border-border bg-surface overflow-hidden">
-            <RouterLink :to="{ name: 'reviewer-availability' }" class="flex items-center justify-between px-5 py-3.5 text-xs hover:bg-subtle/60">
-              <span class="inline-flex items-center gap-2 font-semibold text-navy">
-                <CalendarOff :size="15" class="text-slate-500" aria-hidden="true" />
-                Trạng thái tạm ngừng nhận việc
-              </span>
-              <span class="font-semibold" :class="activePause ? 'text-amber-dark' : 'text-teal'">
-                {{ activePause ? 'Đang tạm ngừng' : 'Sẵn sàng' }}
-              </span>
-            </RouterLink>
+          <section class="rounded-2xl border border-border bg-surface overflow-hidden">
             <RouterLink :to="{ name: 'reviewer-notifications' }" class="flex items-center justify-between px-5 py-3.5 text-xs hover:bg-subtle/60">
-              <span class="inline-flex items-center gap-2 font-semibold text-navy">
-                <Bell :size="15" class="text-slate-500" aria-hidden="true" />
+              <span class="inline-flex items-center gap-2 font-semibold text-teal-dark">
+                <Bell :size="15" aria-hidden="true" />
                 Thông báo chưa đọc
               </span>
               <span class="rounded-full bg-subtle px-2 py-0.5 font-bold text-navy tabular-nums">{{ unreadCount }}</span>

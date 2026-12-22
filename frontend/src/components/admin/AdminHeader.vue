@@ -52,7 +52,7 @@ async function logout() {
   try {
     await logoutAccount()
   } catch {
-    logoutError.value = 'Không thể xác nhận đăng xuất trên Backend; phiên cục bộ đã được xóa.'
+    logoutError.value = 'Phiên trên thiết bị này đã kết thúc. Hệ thống chưa xác nhận đăng xuất.'
   }
   await router.replace({ name: 'login' })
 }

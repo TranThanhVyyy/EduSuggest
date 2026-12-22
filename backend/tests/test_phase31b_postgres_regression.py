@@ -134,9 +134,21 @@ def _create_expert(
 # PRECHECK-07: Full Visibility Workflow Regression on Real PostgreSQL 16
 # =====================================================================
 def test_precheck07_visibility_workflow_and_check_constraint_on_postgres(pg_db: Session):
+    from datetime import UTC, datetime
+    from models import NhaCungCapDanhMuc
+
     cat = pg_db.scalar(select(DanhMuc).limit(1))
     assert cat is not None
-    provider_user, _ = _create_provider(pg_db)
+    provider_user, provider_profile = _create_provider(pg_db)
+    pg_db.add(
+        NhaCungCapDanhMuc(
+            maNhaCungCap=provider_profile.maNhaCungCap,
+            maDanhMuc=cat.maDanhMuc,
+            trangThai="ACTIVE",
+            ngayCapQuyen=datetime.now(UTC).replace(tzinfo=None),
+        )
+    )
+    pg_db.flush()
     expert_user, _ = _create_expert(pg_db, profile_status="VERIFIED")
 
     # 1. PROVIDER creates course (DRAFT / HIDDEN)

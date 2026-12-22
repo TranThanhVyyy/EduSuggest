@@ -108,6 +108,7 @@ def list_user_notifications(
     is_read: bool | None = None,
     limit: int = 50,
     offset: int = 0,
+    source: str | None = None,
 ) -> dict[str, Any]:
     """List authenticated user's own notifications with pagination & unread count."""
     safe_limit = max(1, min(limit, 100))
@@ -115,6 +116,13 @@ def list_user_notifications(
 
     base_cond = [ThongBao.maNguoiNhan == user_id]
     filtered_cond = list(base_cond)
+    source_types = ("PROVIDER_APPLICATION_SUBMITTED", "EXPERT_PROFILE_SUBMITTED")
+    if source == "provider":
+        filtered_cond.append(ThongBao.loaiThongBao == source_types[0])
+    elif source == "expert":
+        filtered_cond.append(ThongBao.loaiThongBao == source_types[1])
+    elif source == "system":
+        filtered_cond.append(ThongBao.loaiThongBao.not_in(source_types))
     if is_read is not None:
         filtered_cond.append(ThongBao.daDoc == is_read)
 
@@ -134,7 +142,7 @@ def list_user_notifications(
         db.scalars(
             select(ThongBao)
             .where(*filtered_cond)
-            .order_by(ThongBao.ngayTao.desc(), ThongBao.maThongBao.desc())
+            .order_by(ThongBao.daDoc.asc(), ThongBao.ngayTao.desc(), ThongBao.maThongBao.desc())
             .offset(safe_offset)
             .limit(safe_limit)
         ).all()
@@ -145,6 +153,7 @@ def list_user_notifications(
         "unreadCount": unread_count,
         "limit": safe_limit,
         "offset": safe_offset,
+        "source": source,
     }
 
 
@@ -185,6 +194,34 @@ def mark_notification_read(
         db.commit()
         db.refresh(notif)
     return notif
+
+
+def mark_assignment_notifications_read(
+    db: Session,
+    *,
+    user_id: int,
+    assignment_id: int,
+    now: datetime | None = None,
+) -> int:
+    """Mark unread notifications linked to a specific assignment as read inside caller's transaction."""
+    ts = now or _utc_now()
+    rows = list(
+        db.scalars(
+            select(ThongBao).where(
+                ThongBao.maNguoiNhan == user_id,
+                ThongBao.daDoc.is_(False),
+            )
+        ).all()
+    )
+    updated = 0
+    target_str = str(assignment_id)
+    for row in rows:
+        payload = row.duLieuLienKet if isinstance(row.duLieuLienKet, dict) else {}
+        if str(payload.get("maPhanCong") or "") == target_str:
+            row.daDoc = True
+            row.ngayDoc = ts
+            updated += 1
+    return updated
 
 
 def mark_all_notifications_read(

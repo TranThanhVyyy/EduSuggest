@@ -16,8 +16,12 @@ const pageSize = 6
 const query = ref(typeof route.query.q === 'string' ? route.query.q : '')
 const category = ref(typeof route.query.category_id === 'string' ? route.query.category_id : '')
 const level = ref('')
-const price = ref('')
-const sortBy = ref('title')
+const price = ref(route.query.price === 'free' || route.query.price === 'paid' ? route.query.price : '')
+const sortBy = ref(
+  ['title', 'newest', 'price-asc', 'price-desc'].includes(String(route.query.sort || ''))
+    ? String(route.query.sort)
+    : 'title',
+)
 const currentPage = ref(1)
 const mobileFilterOpen = ref(false)
 const mobileFilterTriggerRef = ref(null)
@@ -112,6 +116,19 @@ const filteredCourses = computed(() => {
       && (!price.value || (price.value === 'free' ? course.price === 0 : course.price > 0))
   })
   return [...filtered].sort((first, second) => {
+    if (sortBy.value === 'newest') {
+      const getTs = (item) => {
+        const a = item.approvedAt ? Date.parse(item.approvedAt) : NaN
+        const c = item.createdAt ? Date.parse(item.createdAt) : NaN
+        if (!Number.isNaN(a) && !Number.isNaN(c)) return Math.max(a, c)
+        if (!Number.isNaN(a)) return a
+        if (!Number.isNaN(c)) return c
+        return 0
+      }
+      const diff = getTs(second) - getTs(first)
+      if (diff !== 0) return diff
+      return first.title.localeCompare(second.title, 'vi')
+    }
     if (sortBy.value === 'price-asc' || sortBy.value === 'price-desc') {
       const firstHasPrice = first.price != null
       const secondHasPrice = second.price != null
@@ -160,6 +177,12 @@ function removeFilter(key) {
 
 watch(() => route.query.q, (value) => { query.value = typeof value === 'string' ? value : '' })
 watch(() => route.query.category_id, (value) => { category.value = typeof value === 'string' ? value : '' })
+watch(() => route.query.price, (value) => { price.value = value === 'free' || value === 'paid' ? value : '' })
+watch(() => route.query.sort, (value) => {
+  sortBy.value = ['title', 'newest', 'price-asc', 'price-desc'].includes(String(value || ''))
+    ? String(value)
+    : 'title'
+})
 watch([query, category], () => {
   currentPage.value = 1
   clearTimeout(searchTimer)
@@ -176,6 +199,14 @@ function clearFilters() {
   sortBy.value = 'title'
   mobileFilterOpen.value = false
   router.replace({ name: 'course-catalog' })
+}
+
+function handlePageChange(nextPage) {
+  currentPage.value = nextPage
+  nextTick(() => {
+    const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    window.scrollTo({ top: 0, behavior: prefersReducedMotion ? 'auto' : 'smooth' })
+  })
 }
 </script>
 
@@ -308,6 +339,7 @@ function clearFilters() {
             <label class="sr-only" for="course-sort">Sắp xếp khóa học</label>
             <select id="course-sort" v-model="sortBy" class="ui-input text-sm">
               <option value="title">Tên A → Z</option>
+              <option value="newest">Mới nhất</option>
               <option value="price-asc">Học phí thấp → cao</option>
               <option value="price-desc">Học phí cao → thấp</option>
             </select>
@@ -359,9 +391,10 @@ function clearFilters() {
 
           <div v-if="totalPages > 1" class="bento-card overflow-hidden bg-surface p-0">
             <PaginationControls
-              v-model="currentPage"
+              :model-value="currentPage"
               :total-pages="totalPages"
               :total-items="filteredCourses.length"
+              @update:model-value="handlePageChange"
             />
           </div>
         </template>

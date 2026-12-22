@@ -170,6 +170,12 @@ export async function verifyVnpayReturn(queryParams) {
   return data
 }
 
+// Server-to-server VNPay QueryDR verification (never trusts browser Return URL params alone)
+export async function verifyOrderPayment(orderId) {
+  const { data } = await api.post(`/orders/${orderId}/verify-payment`)
+  return data
+}
+
 // USER Payment Incident Report (never asks for card/OTP/password)
 export async function reportPaymentIncident(orderId, payload) {
   const { data } = await api.post(`/orders/${orderId}/incidents`, payload)

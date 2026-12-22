@@ -66,6 +66,8 @@ def pg_engine():
             "c9d0e1f2a3b4",
             "d0e1f2a3b4c5",
             "e1f2a3b4c5d6",
+            "f2a3b4c5d6e7",
+            "b4c5d6e7f8a9",
         }, f"Unexpected revision {rev}"
     from config.schema_guard import verify_database_schema_compatibility
 

@@ -55,6 +55,13 @@ def check_provider_course_similarity(
     user: Annotated[NguoiDung, Depends(require_roles("PROVIDER"))],
     db: Annotated[Session, Depends(get_db)],
 ) -> dict[str, Any]:
+    owner_provider_id = course_similarity_service.resolve_provider_id_for_user(db, user.maNguoiDung)
+    if owner_provider_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài khoản chưa có hồ sơ Nhà phát triển khóa học hợp lệ.",
+        )
+
     exclude_id: int | None = None
     lessons_payload = [l.model_dump() for l in payload.baiHocs]
 
@@ -72,6 +79,7 @@ def check_provider_course_similarity(
         db,
         viewer_role="PROVIDER",
         viewer_user_id=user.maNguoiDung,
+        owner_provider_id=owner_provider_id,
         exclude_course_id=exclude_id,
         title=payload.tieuDe,
         description=payload.moTa,

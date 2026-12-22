@@ -19,6 +19,7 @@ import {
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import UiStatusBadge from '@/components/ui/UiStatusBadge.vue'
+import CourseReviewsPanel from '@/components/shared/CourseReviewsPanel.vue'
 import CourseSimilarityPanel from '@/components/shared/CourseSimilarityPanel.vue'
 import CourseToolsPanel from '@/components/shared/CourseToolsPanel.vue'
 import { fetchExpertCourseSimilarity } from '@/service/learningToolApiService'
@@ -113,7 +114,7 @@ const avgScore = computed(() => {
 
 const ASSIGNMENT_STATUS_LABELS = {
   ASSIGNED: 'Chờ tiếp nhận',
-  ACCEPTED: 'Đã tiếp nhận',
+  ACCEPTED: 'Đang kiểm duyệt',
   IN_PROGRESS: 'Đang thẩm định',
   COMPLETED: 'Đã hoàn thành',
   EXPIRED: 'Hết hạn',
@@ -234,7 +235,9 @@ async function handleAccept() {
   error.value = ''
   try {
     await acceptMyAssignment(assignmentId.value)
-    feedback.value = 'Đã tiếp nhận nhiệm vụ thành công. Nội dung kiểm duyệt đã được mở khóa.'
+    await startMyAssignment(assignmentId.value).catch(() => {})
+    window.dispatchEvent(new CustomEvent('edusuggest:assignments-changed'))
+    feedback.value = 'Đã tiếp nhận và chuyển sang trạng thái đang thẩm định.'
     await loadDetail()
   } catch (err) {
     error.value = extractApiError(err, 'Không thể tiếp nhận nhiệm vụ.')
@@ -272,9 +275,9 @@ async function handleSaveDraft() {
     })
     isDirty.value = false
     lastDraftSavedAt.value = formatDateTimeVi(new Date().toISOString())
-    feedback.value = 'Đã lưu bản nháp đánh giá thành công.'
+    feedback.value = 'Đã lưu tạm nội dung nhận xét thành công.'
   } catch (err) {
-    error.value = extractApiError(err, 'Không thể lưu bản nháp.')
+    error.value = extractApiError(err, 'Không thể lưu tạm nội dung.')
   } finally {
     savingDraft.value = false
   }
@@ -323,7 +326,7 @@ function beforeUnloadHandler(e) {
 
 onBeforeRouteLeave(() => {
   if (isDirty.value) {
-    return window.confirm('Bạn có thay đổi bản nháp chưa lưu. Bạn chắc chắn muốn rời trang?')
+    return window.confirm('Bạn có nội dung nhận xét chưa lưu tạm. Bạn chắc chắn muốn rời trang?')
   }
   return true
 })
@@ -352,16 +355,16 @@ onBeforeUnmount(() => {
         </button>
         <div class="min-w-0">
           <h1 class="truncate font-display text-xl font-bold tracking-tight text-navy sm:text-2xl">
-            {{ detail?.tieuDeDoiTuong || `Nhiệm vụ #${assignmentId}` }}
+            {{ detail?.tieuDeDoiTuong || (isCourse ? 'Khóa học cần kiểm duyệt' : 'Tài liệu cần kiểm duyệt') }}
           </h1>
           <div v-if="detail" class="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-xs text-slate-500 tabular-nums">
-            <span class="font-mono font-semibold text-navy">Mã #{{ assignmentId }}</span>
+            <span class="font-semibold text-navy">{{ isCourse ? 'Khóa học' : 'Tài liệu độc lập' }}</span>
             <span>·</span>
-            <span>{{ isCourse ? 'Khóa học' : 'Tài liệu' }} #{{ detail.maDoiTuong }}</span>
-            <span>·</span>
-            <span>Vòng {{ detail.soVongKiemDuyet }}</span>
-            <span>·</span>
-            <span class="inline-flex items-center gap-1">
+            <span v-if="detail.trangThai === 'COMPLETED'" class="inline-flex items-center gap-1 text-emerald-700 font-medium">
+              <CheckCircle2 :size="12" aria-hidden="true" />
+              Hoàn thành lúc: {{ formatDateTimeVi(detail.ngayHoanThanh) }}
+            </span>
+            <span v-else class="inline-flex items-center gap-1">
               <Clock :size="12" aria-hidden="true" />
               Hạn duyệt: {{ formatDateTimeVi(detail.hanKiemDuyet) }}
             </span>
@@ -428,23 +431,31 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- SLA Metadata Strip -->
-            <div class="grid grid-cols-2 gap-3 rounded-xl border border-border/70 bg-canvas p-3.5 text-xs sm:grid-cols-4">
+            <div class="grid grid-cols-1 gap-3 rounded-xl border border-border/70 bg-canvas p-3.5 text-xs sm:grid-cols-3">
               <div>
                 <span class="text-slate-500">Đối tượng</span>
-                <p class="mt-0.5 font-semibold text-navy">{{ isCourse ? 'Khóa học' : 'Tài liệu' }} #{{ detail.maDoiTuong }}</p>
+                <p class="mt-0.5 font-semibold text-navy">{{ isCourse ? 'Khóa học' : 'Tài liệu độc lập' }}</p>
               </div>
-              <div>
-                <span class="text-slate-500">Vòng thẩm định</span>
-                <p class="mt-0.5 font-semibold text-navy">Vòng {{ detail.soVongKiemDuyet }}</p>
-              </div>
-              <div>
-                <span class="text-slate-500">Hạn tiếp nhận</span>
-                <p class="mt-0.5 font-medium text-ink tabular-nums">{{ formatDateTimeVi(detail.hanTiepNhan) }}</p>
-              </div>
-              <div>
-                <span class="text-slate-500">Hạn kiểm duyệt</span>
-                <p class="mt-0.5 font-medium text-ink tabular-nums">{{ formatDateTimeVi(detail.hanKiemDuyet) }}</p>
-              </div>
+              <template v-if="detail.trangThai === 'COMPLETED'">
+                <div>
+                  <span class="text-slate-500">Đã giao lúc</span>
+                  <p class="mt-0.5 font-medium text-ink tabular-nums">{{ formatDateTimeVi(detail.ngayPhanCong) }}</p>
+                </div>
+                <div>
+                  <span class="text-slate-500">Hoàn thành lúc</span>
+                  <p class="mt-0.5 font-medium text-emerald-700 tabular-nums">{{ formatDateTimeVi(detail.ngayHoanThanh) }}</p>
+                </div>
+              </template>
+              <template v-else>
+                <div>
+                  <span class="text-slate-500">Hạn tiếp nhận</span>
+                  <p class="mt-0.5 font-medium text-ink tabular-nums">{{ formatDateTimeVi(detail.hanTiepNhan) }}</p>
+                </div>
+                <div>
+                  <span class="text-slate-500">Hạn kiểm duyệt</span>
+                  <p class="mt-0.5 font-medium text-ink tabular-nums">{{ formatDateTimeVi(detail.hanKiemDuyet) }}</p>
+                </div>
+              </template>
             </div>
 
             <div v-if="content" class="space-y-5">
@@ -556,7 +567,8 @@ onBeforeUnmount(() => {
                 :loading="similarityLoading"
                 :result="similarityResult"
                 :error="similarityError"
-                title="Phân tích nội dung tương tự hỗ trợ kiểm duyệt (TF-IDF & Cosine)"
+                title="Kiểm tra khóa học trùng lặp"
+                subtitle="Đối chiếu nội dung với các khóa học khác cùng Nhà phát triển để hỗ trợ kiểm duyệt."
               />
 
               <CourseToolsPanel
@@ -578,7 +590,7 @@ onBeforeUnmount(() => {
                     class="flex items-center justify-between gap-2 rounded-xl border border-border bg-canvas px-3.5 py-2.5 text-left text-xs font-semibold text-navy transition-colors hover:border-teal hover:text-teal disabled:opacity-60"
                     @click="openReviewMaterial(material)"
                   >
-                    <span class="truncate">{{ material.tieuDe || `Tài liệu #${material.maTaiLieu}` }}</span>
+                    <span class="truncate">{{ material.tieuDe || 'Tài liệu đính kèm' }}</span>
                     <ExternalLink :size="13" class="shrink-0" aria-hidden="true" />
                   </button>
                 </div>
@@ -602,6 +614,14 @@ onBeforeUnmount(() => {
               </div>
             </div>
           </section>
+
+          <!-- Read-only Learner Reviews Reference (strictly separate from DanhGiaChuyenGia) -->
+          <CourseReviewsPanel
+            v-if="isCourse && detail?.maDoiTuong"
+            :course-id="detail.maDoiTuong"
+            :read-only="true"
+            title="Đánh giá công khai từ học viên (tham khảo)"
+          />
         </div>
 
         <!-- Right 5 cols: Sticky Academic Evaluation & Decision Dock -->
@@ -618,14 +638,20 @@ onBeforeUnmount(() => {
                 Đã lưu {{ lastDraftSavedAt }}
               </span>
               <span v-else-if="isDirty" class="rounded-full bg-amber-light px-2.5 py-1 text-[11px] font-semibold text-amber-dark">
-                Chưa lưu nháp
+                Chưa lưu tạm
               </span>
             </div>
 
             <div v-if="detail.trangThai === 'COMPLETED'" class="space-y-3 text-xs">
               <UiAlert variant="success" title="Nhiệm vụ đã hoàn thành" message="Kết quả kiểm duyệt đã được ghi nhận và khóa chỉnh sửa." />
               <div v-if="detail.ketQuaDanhGia" class="rounded-xl border border-border bg-canvas p-4 space-y-2">
-                <p><strong class="text-navy">Quyết định:</strong> {{ detail.ketQuaDanhGia.trangThai }}</p>
+                <p class="flex items-center gap-2">
+                  <strong class="text-navy">Quyết định:</strong>
+                  <UiStatusBadge
+                    :tone="detail.ketQuaDanhGia.trangThai === 'APPROVED' ? 'success' : detail.ketQuaDanhGia.trangThai === 'NEEDS_REVISION' ? 'warning' : 'danger'"
+                    :label="detail.ketQuaDanhGia.trangThai === 'APPROVED' ? 'Phê duyệt học thuật' : detail.ketQuaDanhGia.trangThai === 'NEEDS_REVISION' ? 'Yêu cầu chỉnh sửa' : detail.ketQuaDanhGia.trangThai === 'REJECTED' ? 'Từ chối nội dung' : detail.ketQuaDanhGia.trangThai"
+                  />
+                </p>
                 <p v-if="detail.ketQuaDanhGia.noiDungDanhGia"><strong class="text-navy">Nhận xét:</strong> {{ detail.ketQuaDanhGia.noiDungDanhGia }}</p>
                 <p v-if="detail.ketQuaDanhGia.ghiChu"><strong class="text-navy">Ghi chú gửi đối tác:</strong> {{ detail.ketQuaDanhGia.ghiChu }}</p>
               </div>
@@ -719,7 +745,7 @@ onBeforeUnmount(() => {
                   @click="handleSaveDraft"
                 >
                   <Save :size="14" aria-hidden="true" />
-                  <span>{{ savingDraft ? 'Đang lưu...' : 'Lưu bản nháp' }}</span>
+                  <span>{{ savingDraft ? 'Đang lưu...' : 'Lưu tạm' }}</span>
                 </button>
 
                 <button

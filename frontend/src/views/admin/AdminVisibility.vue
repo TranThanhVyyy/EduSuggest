@@ -1,6 +1,8 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { Eye, EyeOff, RefreshCw, Search, X } from 'lucide-vue-next'
+import PaginationControls from '@/components/reviewer/PaginationControls.vue'
+import { formatCourseLevel } from '@/utils/courseDisplay'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiEmptyState from '@/components/ui/UiEmptyState.vue'
@@ -44,6 +46,16 @@ const filteredCourses = computed(() => {
 
 const publicCount = computed(() => courses.value.filter((c) => c.trangThaiHienThi === 'VISIBLE').length)
 const hiddenCount = computed(() => courses.value.filter((c) => c.trangThaiHienThi !== 'VISIBLE').length)
+
+const currentPage = ref(1)
+const pageSize = ref(10)
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredCourses.value.length / pageSize.value)))
+const paginatedCourses = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return filteredCourses.value.slice(start, start + pageSize.value)
+})
+watch([search, visibilityFilter, pageSize], () => { currentPage.value = 1 })
+watch(totalPages, (pages) => { if (currentPage.value > pages) currentPage.value = pages })
 
 function formatPrice(value) {
   if (value === null || value === undefined || Number(value) <= 0) return 'Miễn phí'
@@ -194,7 +206,7 @@ onMounted(loadCourses)
           </thead>
           <tbody class="divide-y divide-border/60">
             <tr
-              v-for="course in filteredCourses"
+              v-for="course in paginatedCourses"
               :key="course.maKhoaHoc"
               class="align-middle transition-colors hover:bg-background/70"
             >
@@ -206,9 +218,8 @@ onMounted(loadCourses)
                     class="h-11 w-16 rounded-lg"
                   />
                   <div class="min-w-0">
-                    <div class="flex items-center gap-1.5">
-                      <span class="font-mono text-[11px] text-slate-400">#{{ course.maKhoaHoc }}</span>
-                      <span v-if="course.tenDanhMuc" class="rounded bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-teal-dark">
+                    <div v-if="course.tenDanhMuc" class="flex items-center gap-1.5">
+                      <span class="rounded bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-teal-dark">
                         {{ course.tenDanhMuc }}
                       </span>
                     </div>
@@ -223,7 +234,7 @@ onMounted(loadCourses)
                 <p class="font-semibold text-navy tabular-nums">{{ formatPrice(course.gia) }}</p>
                 <p class="mt-0.5">
                   {{ course.soLuongBaiHoc ?? 0 }} bài học
-                  <span v-if="course.trinhDo"> · {{ course.trinhDo }}</span>
+                  <span v-if="course.trinhDo"> · {{ formatCourseLevel(course.trinhDo) }}</span>
                 </p>
               </td>
               <td class="px-5 py-3.5 whitespace-nowrap">
@@ -257,6 +268,18 @@ onMounted(loadCourses)
             </tr>
           </tbody>
         </table>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-4 py-2">
+        <select v-model.number="pageSize" aria-label="Số dòng mỗi trang" class="ui-input h-8 w-24 text-xs">
+          <option :value="10">10 / trang</option>
+          <option :value="20">20 / trang</option>
+          <option :value="50">50 / trang</option>
+        </select>
+        <PaginationControls
+          v-model="currentPage"
+          :total-pages="totalPages"
+          :total-items="filteredCourses.length"
+        />
       </div>
     </div>
 

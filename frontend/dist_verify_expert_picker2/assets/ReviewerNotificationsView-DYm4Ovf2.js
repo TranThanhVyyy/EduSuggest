@@ -1,0 +1,1 @@
+import{O as e,c as t}from"./runtime-core.esm-bundler-DJwa5f-T.js";import{t as n}from"./NotificationCenterPanel-BDGLRYip.js";var r={__name:`ReviewerNotificationsView`,setup(r){return(r,i)=>(e(),t(n,{role:`EXPERT`}))}};export{r as default};

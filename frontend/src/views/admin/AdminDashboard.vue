@@ -20,14 +20,17 @@ import {
 } from 'lucide-vue-next'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
+import RevenueTrendChart from '@/components/shared/RevenueTrendChart.vue'
 import { authState } from '@/service/authState'
 import api from '@/service/api'
+import { fetchAdminRevenueAnalytics } from '@/service/revenueSharingApiService'
 
 const summary = ref(null)
 const usersList = ref([])
 const coursesList = ref([])
 const categoriesList = ref([])
-const commerceOverview = ref(null)
+const revenueAnalytics = ref(null)
+const revenueError = ref('')
 const pendingApplicationsCount = ref(0)
 const queueStats = ref({ pending: 0, inProgress: 0, failed: 0 })
 const loading = ref(true)
@@ -58,18 +61,13 @@ const approvedVisibleCoursesCount = computed(
 )
 
 const totalRevenueDisplay = computed(() => {
-  const co = commerceOverview.value
-  if (!co) return '—'
-  const live = Number(co.tongDoanhThuThuc ?? co.liveRevenue ?? 0)
-  const sandbox = Number(co.tongDoanhThuThuNghiem ?? co.sandboxRevenue ?? co.tongDoanhThu ?? 0)
-  return formatVnd(live > 0 ? live : sandbox)
+  const totals = revenueAnalytics.value?.tongQuan
+  return totals ? formatVnd(totals.doanhThu) : '—'
 })
 
 const revenueSubtitle = computed(() => {
-  const co = commerceOverview.value
-  if (!co) return 'Thương mại & đơn hàng'
-  const paid = Number(co.soDonHangDaThanhToan ?? co.paidOrders ?? 0)
-  return `${paid.toLocaleString('vi-VN')} đơn đã thanh toán`
+  const totals = revenueAnalytics.value?.tongQuan
+  return totals ? `${totals.soLuot.toLocaleString('vi-VN')} lượt trong báo cáo tổng hợp` : 'Chưa có số liệu tổng hợp'
 })
 
 const ledgerItems = computed(() => {
@@ -93,7 +91,7 @@ const ledgerItems = computed(() => {
     },
     {
       key: 'revenue',
-      label: 'Doanh thu ghi nhận',
+      label: 'Doanh thu tổng hợp',
       value: totalRevenueDisplay.value,
       sub: revenueSubtitle.value,
       dotClass: 'bg-amber',
@@ -170,15 +168,14 @@ const roleSegments = computed(() => {
   })
 })
 
-// Chart 2: Real Course Distribution by Category (Top 6 Horizontal Bars)
-const categoryBars = computed(() => {
+const leadingCategories = computed(() => {
   const nameById = new Map(categoriesList.value.map((c) => [String(c.maDanhMuc), c.tenDanhMuc]))
   const countMap = new Map()
   for (const course of coursesList.value) {
     const key = course.maDanhMuc != null ? String(course.maDanhMuc) : 'none'
     countMap.set(key, (countMap.get(key) || 0) + 1)
   }
-  const items = Array.from(countMap.entries())
+  return Array.from(countMap.entries())
     .map(([key, count]) => ({
       id: key,
       name: key === 'none' ? 'Chưa phân loại' : (nameById.get(key) || `Danh mục #${key}`),
@@ -186,11 +183,6 @@ const categoryBars = computed(() => {
     }))
     .sort((a, b) => b.count - a.count)
     .slice(0, 6)
-  const max = items[0]?.count || 1
-  return items.map((item) => ({
-    ...item,
-    widthPercent: Math.max(8, Math.round((item.count / max) * 100)),
-  }))
 })
 
 const courseStatusBreakdown = computed(() => {
@@ -224,7 +216,7 @@ const operationDirectory = [
   },
   {
     title: 'Kỷ luật & Trách nhiệm chuyên gia',
-    description: 'Theo dõi vi phạm SLA, cảnh báo và trạng thái tạm khóa tài khoản.',
+    description: 'Theo dõi vi phạm thời hạn, cảnh báo và tài khoản bị khóa.',
     route: 'admin-accountability',
     icon: ShieldAlert,
   },
@@ -236,7 +228,7 @@ const operationDirectory = [
   },
   {
     title: 'Kiểm soát hiển thị công khai',
-    description: 'Quản lý trạng thái VISIBLE/HIDDEN cho nội dung đã được thẩm định.',
+    description: 'Quản lý trạng thái công khai hoặc ẩn cho nội dung đã được thẩm định.',
     route: 'admin-visibility',
     icon: Eye,
   },
@@ -248,7 +240,7 @@ const operationDirectory = [
   },
   {
     title: 'Cấu hình phân công tự động',
-    description: 'Tinh chỉnh trọng số chuyên môn, tải tối đa và ngưỡng SLA.',
+    description: 'Điều chỉnh trọng số chuyên môn, số nhiệm vụ tối đa và thời hạn xử lý.',
     route: 'admin-assignment-config',
     icon: Settings2,
   },
@@ -257,15 +249,16 @@ const operationDirectory = [
 async function fetchSummary() {
   loading.value = true
   errorMessage.value = ''
-  const [summaryRes, usersRes, coursesRes, categoriesRes, commerceRes, appsRes, queueRes] =
+  revenueError.value = ''
+  const [summaryRes, usersRes, coursesRes, categoriesRes, appsRes, queueRes, analyticsRes] =
     await Promise.allSettled([
       api.get('/admin/analytics/summary'),
       api.get('/admin/users'),
       api.get('/admin/courses'),
       api.get('/admin/categories'),
-      api.get('/admin/commerce/overview'),
       api.get('/admin/provider-applications'),
-      api.get('/admin/assignment-queue', { params: { limit: 50 } }),
+      api.get('/admin/assignments/queue/health'),
+      fetchAdminRevenueAnalytics('ALL'),
     ])
 
   if (summaryRes.status === 'fulfilled') {
@@ -278,19 +271,23 @@ async function fetchSummary() {
   if (usersRes.status === 'fulfilled') usersList.value = usersRes.value.data || []
   if (coursesRes.status === 'fulfilled') coursesList.value = coursesRes.value.data || []
   if (categoriesRes.status === 'fulfilled') categoriesList.value = categoriesRes.value.data || []
-  if (commerceRes.status === 'fulfilled') commerceOverview.value = commerceRes.value.data || null
+  if (analyticsRes.status === 'fulfilled' && analyticsRes.value) {
+    revenueAnalytics.value = analyticsRes.value
+  } else {
+    revenueError.value = 'Không thể tải thống kê tổng hợp. Hãy bấm Làm mới để thử lại.'
+  }
 
   if (appsRes.status === 'fulfilled') {
     const apps = Array.isArray(appsRes.value.data) ? appsRes.value.data : appsRes.value.data?.items || []
     pendingApplicationsCount.value = apps.filter((a) => (a.trangThai || '').toUpperCase() === 'PENDING').length
   }
 
-  if (queueRes.status === 'fulfilled') {
-    const q = Array.isArray(queueRes.value.data) ? queueRes.value.data : queueRes.value.data?.items || []
+  if (queueRes.status === 'fulfilled' && queueRes.value.data) {
+    const qh = queueRes.value.data
     queueStats.value = {
-      pending: q.filter((j) => j.trangThai === 'PENDING').length,
-      inProgress: q.filter((j) => j.trangThai === 'PROCESSING').length,
-      failed: q.filter((j) => ['FAILED', 'DEAD_LETTER'].includes(j.trangThai)).length,
+      pending: Number(qh.pending || 0) + Number(qh.retrying || 0) + Number(qh.waitingEligible || 0),
+      inProgress: Number(qh.processing || 0),
+      failed: Number(qh.failed || 0) + Number(qh.missingQueueTotal || 0),
     }
   }
 
@@ -308,9 +305,6 @@ onMounted(fetchSummary)
         <h1 class="font-display text-2xl font-bold tracking-tight text-navy sm:text-[30px]">
           {{ adminShortName ? `Trung tâm điều hành · ${adminShortName}` : 'Trung tâm điều hành hệ thống' }}
         </h1>
-        <p class="text-sm text-slate-600">
-          Theo dõi sức khỏe nền tảng, kiểm soát chất lượng đào tạo, điều phối chuyên gia và vận hành thương mại.
-        </p>
       </div>
 
       <div class="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -357,9 +351,9 @@ onMounted(fetchSummary)
         <div class="min-w-0">
           <p class="flex items-center gap-1.5 text-[13px] font-semibold text-navy">
             <AlertTriangle :size="14" class="shrink-0 text-amber-dark" aria-hidden="true" />
-            <span class="truncate">{{ item.label }}</span>
+            <span>{{ item.label }}</span>
           </p>
-          <p class="mt-0.5 truncate text-xs text-slate-600">{{ item.detail }}</p>
+          <p class="mt-0.5 text-xs leading-relaxed text-slate-600">{{ item.detail }}</p>
         </div>
         <ArrowUpRight :size="15" class="shrink-0 text-slate-500 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-navy" aria-hidden="true" />
       </RouterLink>
@@ -376,24 +370,24 @@ onMounted(fetchSummary)
         </div>
       </div>
 
-      <div v-else class="grid grid-cols-2 divide-y divide-border/70 sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+      <div v-else class="grid grid-cols-2 gap-px bg-border sm:grid-cols-4">
         <RouterLink
           v-for="item in ledgerItems"
           :key="item.key"
           :to="item.to"
-          class="group flex flex-col justify-between p-5 transition-colors duration-150 hover:bg-subtle/60"
+          class="group flex min-w-0 flex-col justify-between bg-surface p-4 transition-colors duration-150 hover:bg-background sm:p-5"
         >
           <div class="flex items-center justify-between gap-2">
-            <span class="inline-flex items-center gap-2 text-xs font-medium text-slate-600">
-              <span class="size-2 rounded-full" :class="item.dotClass" aria-hidden="true"></span>
+            <span class="inline-flex items-center gap-2 text-sm font-semibold text-navy">
+              <span class="size-2 shrink-0 rounded-full" :class="item.dotClass" aria-hidden="true"></span>
               {{ item.label }}
             </span>
-            <ChevronRight :size="14" class="text-slate-300 transition-colors group-hover:text-teal" aria-hidden="true" />
+            <ChevronRight :size="14" class="shrink-0 text-muted transition-colors group-hover:text-teal" aria-hidden="true" />
           </div>
           <p class="mt-3 text-2xl font-bold tracking-tight text-navy tabular-nums sm:text-[26px]">
             {{ item.value }}
           </p>
-          <p class="mt-1 truncate text-xs text-slate-500">{{ item.sub }}</p>
+          <p class="mt-1 text-xs leading-relaxed text-muted">{{ item.sub }}</p>
         </RouterLink>
       </div>
     </section>
@@ -404,16 +398,14 @@ onMounted(fetchSummary)
       <div class="space-y-6 lg:col-span-8">
         <!-- Course Publishing & Review Pipeline -->
         <section class="rounded-2xl border border-border bg-surface p-6">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 class="text-[15px] font-bold text-navy">Trạng thái xuất bản & kiểm duyệt khóa học</h2>
-              <p class="mt-0.5 text-xs text-slate-500">
-                Phân bổ thực tế theo vòng đời học thuật trên cơ sở dữ liệu chính thức.
-              </p>
-            </div>
+          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-border pb-3">
+            <h2 class="flex items-center gap-2 text-base font-bold leading-snug text-teal-dark">
+              <ClipboardCheck :size="18" class="shrink-0" aria-hidden="true" />
+              Kiểm duyệt khóa học
+            </h2>
             <RouterLink
               :to="{ name: 'admin-courses' }"
-              class="inline-flex items-center gap-1 text-xs font-semibold text-teal hover:text-teal-dark"
+              class="inline-flex items-center gap-1 text-xs font-semibold text-teal-dark hover:underline"
             >
               <span>Xem tất cả khóa học</span>
               <ChevronRight :size="14" aria-hidden="true" />
@@ -445,40 +437,40 @@ onMounted(fetchSummary)
           </div>
         </section>
 
-        <!-- Top 6 Categories Horizontal Bar Chart -->
         <section class="rounded-2xl border border-border bg-surface p-6">
-          <div class="flex items-center justify-between gap-3">
-            <div>
-              <h2 class="text-[15px] font-bold text-navy">Phân bổ khóa học theo danh mục dẫn đầu</h2>
-              <p class="mt-0.5 text-xs text-slate-500">Top 6 nhóm ngành có số lượng khóa học cao nhất.</p>
-            </div>
+          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-border pb-3">
+            <h2 class="flex items-center gap-2 text-base font-bold leading-snug text-teal-dark">
+              <Tags :size="18" class="shrink-0" aria-hidden="true" />
+              Danh mục có nhiều khóa học nhất
+            </h2>
             <RouterLink
               :to="{ name: 'admin-categories' }"
-              class="inline-flex items-center gap-1 text-xs font-semibold text-teal hover:text-teal-dark"
+              class="inline-flex items-center gap-1 text-xs font-semibold text-teal-dark hover:underline"
             >
               <span>Quản lý danh mục</span>
               <ChevronRight :size="14" aria-hidden="true" />
             </RouterLink>
           </div>
 
-          <div v-if="loading" class="mt-5 space-y-3">
-            <UiSkeleton v-for="i in 5" :key="i" variant="rect" height="26px" rounded="8px" />
+          <div v-if="loading" class="mt-3 grid gap-3 md:grid-cols-2">
+            <UiSkeleton v-for="i in 6" :key="i" variant="rect" height="48px" rounded="8px" />
           </div>
 
-          <div v-else-if="categoryBars.length" class="mt-5 space-y-3.5">
-            <div v-for="bar in categoryBars" :key="bar.id" class="space-y-1.5">
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-medium text-navy truncate pr-3">{{ bar.name }}</span>
-                <span class="font-semibold text-slate-600 tabular-nums shrink-0">{{ bar.count }} khóa học</span>
-              </div>
-              <div class="h-2 w-full overflow-hidden rounded-full bg-subtle">
-                <div
-                  class="h-full rounded-full bg-navy/85 transition-[width] duration-300"
-                  :style="{ width: `${bar.widthPercent}%` }"
-                ></div>
-              </div>
-            </div>
-          </div>
+          <ol v-else-if="leadingCategories.length" class="mt-2 grid gap-x-6 md:grid-cols-2">
+            <li
+              v-for="(category, index) in leadingCategories"
+              :key="category.id"
+              class="flex min-h-14 items-center justify-between gap-3 border-b border-border/70 py-2.5"
+            >
+              <span aria-hidden="true" class="inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-subtle text-xs font-bold tabular-nums text-navy">
+                {{ index + 1 }}
+              </span>
+              <span class="min-w-0 flex-1 break-words text-sm font-semibold leading-snug text-navy">{{ category.name }}</span>
+              <span class="shrink-0 rounded-md bg-subtle px-2.5 py-1 text-xs text-muted">
+                <strong class="text-sm font-bold text-teal-dark tabular-nums">{{ category.count }}</strong> khóa học
+              </span>
+            </li>
+          </ol>
           <p v-else class="mt-4 text-xs text-slate-500">Chưa có dữ liệu phân bổ danh mục.</p>
         </section>
       </div>
@@ -486,11 +478,13 @@ onMounted(fetchSummary)
       <!-- Right 4 cols: Role Architecture Donut + Assignment Queue Pulse -->
       <div class="space-y-6 lg:col-span-4">
         <section class="rounded-2xl border border-border bg-surface p-6">
-          <h2 class="text-[15px] font-bold text-navy">Cơ cấu tài khoản theo vai trò</h2>
-          <p class="mt-0.5 text-xs text-slate-500">Phân tách rõ quyền của người học, nhà phát triển khóa học, chuyên gia và quản trị viên.</p>
+          <h2 class="flex items-center gap-2 border-b border-border pb-3 text-base font-bold leading-snug text-teal-dark">
+            <Users :size="18" class="shrink-0" aria-hidden="true" />
+            Tài khoản theo vai trò
+          </h2>
 
-          <div class="mt-5 flex items-center justify-center">
-            <div class="relative size-36">
+          <div class="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+            <div class="relative size-28 shrink-0">
               <svg viewBox="0 0 120 120" class="size-full -rotate-90" aria-hidden="true">
                 <circle cx="60" cy="60" r="50" fill="none" stroke="#F1F5F4" stroke-width="12" />
                 <circle
@@ -511,31 +505,33 @@ onMounted(fetchSummary)
                 <span class="text-[11px] text-slate-500">Tài khoản</span>
               </div>
             </div>
-          </div>
-
-          <div class="mt-5 divide-y divide-border/60">
-            <RouterLink
-              v-for="seg in roleSegments"
-              :key="`leg-${seg.role}`"
-              :to="{ name: seg.route }"
-              class="flex items-center justify-between py-2 text-xs transition-colors hover:text-teal"
-            >
-              <span class="inline-flex items-center gap-2 font-medium text-navy">
-                <span class="size-2.5 rounded-full" :class="seg.dotClass"></span>
-                {{ seg.label }}
-              </span>
-              <span class="font-semibold text-slate-600 tabular-nums">
-                {{ seg.count }} <span class="font-normal text-slate-400">({{ seg.percent }}%)</span>
-              </span>
-            </RouterLink>
+            <div class="min-w-0 flex-[1_1_10rem] divide-y divide-border/60">
+              <RouterLink
+                v-for="seg in roleSegments"
+                :key="`leg-${seg.role}`"
+                :to="{ name: seg.route }"
+                class="flex items-center justify-between gap-2 py-2.5 text-xs transition-colors hover:text-teal-dark"
+              >
+                <span class="inline-flex items-center gap-2 font-medium text-navy">
+                  <span class="size-2.5 shrink-0 rounded-full" :class="seg.dotClass" aria-hidden="true"></span>
+                  {{ seg.label }}
+                </span>
+                <span class="shrink-0 whitespace-nowrap font-semibold text-slate-600 tabular-nums">
+                  {{ seg.count }} <span class="font-normal text-muted">({{ seg.percent }}%)</span>
+                </span>
+              </RouterLink>
+            </div>
           </div>
         </section>
 
         <!-- Assignment Queue Health -->
         <section class="rounded-2xl border border-border bg-surface p-5 space-y-3">
-          <div class="flex items-center justify-between">
-            <h2 class="text-sm font-bold text-navy">Hàng đợi phân công tự động</h2>
-            <RouterLink :to="{ name: 'admin-review-monitor' }" class="text-xs font-semibold text-teal hover:text-teal-dark">
+          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-border pb-3">
+            <h2 class="flex items-center gap-2 text-base font-bold leading-snug text-teal-dark">
+              <ClipboardList :size="18" class="shrink-0" aria-hidden="true" />
+              Hàng đợi phân công
+            </h2>
+            <RouterLink :to="{ name: 'admin-review-monitor' }" class="text-xs font-semibold text-teal-dark hover:underline">
               Giám sát
             </RouterLink>
           </div>
@@ -559,11 +555,131 @@ onMounted(fetchSummary)
       </div>
     </div>
 
+    <UiAlert v-if="revenueError" variant="danger" title="Không thể tải tổng quan doanh thu" :message="revenueError" />
+    <section v-if="!loading && revenueAnalytics" class="space-y-5">
+      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <article class="rounded-2xl border border-border bg-surface p-5">
+          <p class="text-xs font-semibold text-muted">Tổng doanh thu thống kê</p>
+          <p class="mt-2 text-2xl font-bold text-navy tabular-nums">{{ formatVnd(revenueAnalytics.tongQuan.doanhThu) }}</p>
+          <p class="mt-1 text-xs text-slate-600 tabular-nums">
+            {{ revenueAnalytics.tongQuan.soLuot }} lượt mua khóa học
+          </p>
+        </article>
+        <article class="rounded-2xl border border-border bg-surface p-5">
+          <p class="text-xs font-semibold text-muted">Nhà phát triển khóa học</p>
+          <p class="mt-2 text-2xl font-bold text-teal-dark tabular-nums">{{ formatVnd(revenueAnalytics.tongQuan.phanNhaPhatTrien) }}</p>
+        </article>
+        <article class="rounded-2xl border border-border bg-surface p-5">
+          <p class="text-xs font-semibold text-muted">Chuyên gia kiểm duyệt</p>
+          <p class="mt-2 text-2xl font-bold text-navy tabular-nums">{{ formatVnd(revenueAnalytics.tongQuan.phanChuyenGia) }}</p>
+        </article>
+        <article class="rounded-2xl border border-border bg-surface p-5">
+          <p class="text-xs font-semibold text-muted">Nền tảng EduSuggest-UTE</p>
+          <p class="mt-2 text-2xl font-bold text-navy tabular-nums">{{ formatVnd(revenueAnalytics.tongQuan.phanNenTang) }}</p>
+          <p class="mt-1 text-xs font-medium text-teal-dark">
+            {{ revenueAnalytics.tongQuan.khopPhanChia ? 'Đối chiếu 3 bên khớp 100%' : 'Cần kiểm tra đối chiếu' }}
+          </p>
+        </article>
+      </div>
+
+      <RevenueTrendChart
+        title="Biểu đồ doanh thu toàn nền tảng theo thời gian"
+        subtitle="Số liệu tổng hợp theo ngày, tháng và năm, gồm phần lịch sử ước tính."
+        :series="revenueAnalytics.bieuDo"
+      />
+
+      <div class="grid gap-6 lg:grid-cols-12">
+        <section class="rounded-2xl border border-border bg-surface overflow-hidden lg:col-span-7">
+          <div class="border-b border-border bg-teal/5 px-5 py-3.5">
+            <h2 class="flex items-start gap-2.5 text-base font-bold leading-snug text-teal-dark">
+              <Users :size="18" class="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>Doanh thu theo nhà phát triển khóa học</span>
+            </h2>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-border bg-background/50 text-muted">
+                  <th class="px-5 py-2.5 font-semibold">Nhà phát triển</th>
+                  <th class="px-3 py-2.5 text-right font-semibold">Lượt</th>
+                  <th class="px-3 py-2.5 text-right font-semibold text-teal-dark">Doanh thu</th>
+                  <th class="px-3 py-2.5 text-right font-semibold">Phần nhà phát triển</th>
+                  <th class="px-5 py-2.5 text-right font-semibold">Nền tảng</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border/70">
+                <tr v-for="p in revenueAnalytics.theoNhaPhatTrien" :key="`prov-${p.ma}`">
+                  <td class="px-5 py-2.5 font-semibold text-navy">{{ p.ten }}</td>
+                  <td class="px-3 py-2.5 text-right tabular-nums text-slate-600">{{ p.soLuot }}</td>
+                  <td class="px-3 py-2.5 text-right font-bold tabular-nums text-navy">{{ formatVnd(p.gross) }}</td>
+                  <td class="px-3 py-2.5 text-right tabular-nums text-teal-dark">{{ formatVnd(p.provider) }}</td>
+                  <td class="px-5 py-2.5 text-right tabular-nums text-slate-700">{{ formatVnd(p.platform) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="rounded-2xl border border-border bg-surface overflow-hidden lg:col-span-5">
+          <div class="border-b border-border bg-teal/5 px-5 py-3.5">
+            <h2 class="flex items-start gap-2.5 text-base font-bold leading-snug text-teal-dark">
+              <Tags :size="18" class="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>Doanh thu theo danh mục</span>
+            </h2>
+          </div>
+          <div class="overflow-x-auto max-h-80 overflow-y-auto">
+            <table class="w-full text-left text-xs">
+              <thead>
+                <tr class="border-b border-border bg-background/50 text-muted">
+                  <th class="px-5 py-2.5 font-semibold">Danh mục</th>
+                  <th class="px-3 py-2.5 text-right font-semibold">Lượt</th>
+                  <th class="px-5 py-2.5 text-right font-semibold text-teal-dark">Doanh thu</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-border/70">
+                <tr v-for="cat in revenueAnalytics.theoDanhMuc" :key="`cat-${cat.ma}`">
+                  <td class="px-5 py-2.5 font-medium text-navy">{{ cat.ten }}</td>
+                  <td class="px-3 py-2.5 text-right tabular-nums text-slate-600">{{ cat.soLuot }}</td>
+                  <td class="px-5 py-2.5 text-right font-bold tabular-nums text-navy">{{ formatVnd(cat.gross) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <section v-if="revenueAnalytics.khoaHocBanChay.length" class="rounded-2xl border border-border bg-surface overflow-hidden">
+        <div class="border-b border-border bg-teal/5 px-5 py-3.5">
+          <h2 class="flex items-start gap-2.5 text-base font-bold leading-snug text-teal-dark">
+            <BookOpen :size="18" class="mt-0.5 shrink-0" aria-hidden="true" />
+            <span>Khóa học có doanh thu cao nhất</span>
+          </h2>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-border bg-background/50 text-muted">
+                <th class="px-5 py-2.5 font-semibold">Khóa học</th>
+                <th class="whitespace-nowrap px-3 py-2.5 text-right font-semibold">Lượt mua</th>
+                <th class="whitespace-nowrap px-5 py-2.5 text-right font-semibold text-teal-dark">Doanh thu</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-border/70">
+              <tr v-for="c in revenueAnalytics.khoaHocBanChay" :key="`top-${c.ma}`">
+                <td class="px-5 py-2.5 font-semibold text-navy">{{ c.ten }}</td>
+                <td class="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-teal-dark">{{ c.soLuot }}</td>
+                <td class="whitespace-nowrap px-5 py-2.5 text-right font-bold tabular-nums text-navy">{{ formatVnd(c.gross) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </section>
+
     <!-- Operations Directory (hairline-divided, clean high-density grid) -->
     <section class="rounded-2xl border border-border bg-surface overflow-hidden">
-      <div class="border-b border-border/70 px-6 py-4">
-        <h2 class="text-[15px] font-bold text-navy">Danh mục phân hệ điều hành</h2>
-        <p class="mt-0.5 text-xs text-slate-500">Truy cập nhanh các khu vực quản trị chuyên sâu của EduSuggest-UTE.</p>
+      <div class="border-b border-border bg-subtle/50 px-6 py-4">
+        <h2 class="text-base font-bold leading-snug text-navy">Lối tắt quản trị</h2>
       </div>
       <div class="grid grid-cols-1 divide-y divide-border/70 md:grid-cols-2 md:divide-x md:divide-y">
         <RouterLink
@@ -576,7 +692,7 @@ onMounted(fetchSummary)
             <component :is="op.icon" :size="17" aria-hidden="true" />
           </span>
           <div class="min-w-0 flex-1">
-            <p class="flex items-center justify-between gap-2 text-[13.5px] font-semibold text-navy group-hover:text-teal">
+            <p class="flex items-center justify-between gap-2 text-sm font-semibold text-navy group-hover:text-teal-dark">
               <span>{{ op.title }}</span>
               <ChevronRight :size="14" class="text-slate-300 group-hover:text-teal shrink-0" aria-hidden="true" />
             </p>

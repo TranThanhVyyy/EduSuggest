@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   Clock,
   KeyRound,
-  Plus,
   Save,
   Search,
   Send,
@@ -51,10 +50,17 @@ const specialtyGroup = ref('')
 const user = computed(() => authState.user)
 const mustChangePassword = computed(() => Boolean(user.value?.batBuocDoiMatKhau))
 
+function formatSpecialtyGroupLabel(raw) {
+  const value = String(raw || '').trim()
+  if (!value) return 'Khác'
+  if (value.toUpperCase() === 'OFFICIAL_DATASET') return 'Chuyên môn Công nghệ Thông tin'
+  return value
+}
+
 const groupedSpecialties = computed(() => {
   const groups = new Map()
   for (const item of specialties.value) {
-    const key = item.nhomChuyenMon || 'Khác'
+    const key = formatSpecialtyGroupLabel(item.nhomChuyenMon)
     if (!groups.has(key)) groups.set(key, [])
     groups.get(key).push(item)
   }
@@ -78,6 +84,7 @@ const filteredSpecialtyGroups = computed(() => {
     .map(({ group, items }) => ({
       group,
       items: items.filter((item) => {
+        if (item.maChuyenMon === form.primarySpecialtyId || savedSecondaryIds.value.has(item.maChuyenMon)) return false
         if (!query) return true
         return normalizeSearchValue(`${item.tenChuyenMon} ${item.moTa || ''} ${group}`).includes(query)
       }),
@@ -89,13 +96,22 @@ const visibleSpecialtyCount = computed(() =>
   filteredSpecialtyGroups.value.reduce((total, { items }) => total + items.length, 0),
 )
 
-const selectedPrimarySpecialty = computed(() =>
-  specialties.value.find((item) => item.maChuyenMon === form.primarySpecialtyId) || null,
+const savedPrimarySpecialty = computed(() => profileData.value?.primarySpecialty ?? null)
+const savedSecondaryIds = computed(() =>
+  new Set((profileData.value?.secondarySpecialties || []).map((item) => item.maChuyenMon)),
 )
-
+const primarySpecialtyOptions = computed(() =>
+  specialties.value.filter((item) => !savedSecondaryIds.value.has(item.maChuyenMon)),
+)
+const hasAvailableSecondaries = computed(() =>
+  primarySpecialtyOptions.value.some((item) => item.maChuyenMon !== form.primarySpecialtyId),
+)
 const selectedSecondarySpecialties = computed(() => {
   const selectedIds = new Set(form.secondarySpecialtyIds)
-  return specialties.value.filter((item) => selectedIds.has(item.maChuyenMon))
+  const saved = profileData.value?.secondarySpecialties || []
+  return [...saved, ...specialties.value.filter((item) =>
+    selectedIds.has(item.maChuyenMon) && !savedSecondaryIds.value.has(item.maChuyenMon),
+  )]
 })
 
 const hasSpecialtyFilters = computed(() => Boolean(specialtyQuery.value || specialtyGroup.value))
@@ -136,12 +152,13 @@ const verificationMeta = computed(() => {
 })
 
 function selectPrimary(specialtyId) {
+  if (savedPrimarySpecialty.value || savedSecondaryIds.value.has(specialtyId)) return
   form.primarySpecialtyId = specialtyId
   form.secondarySpecialtyIds = form.secondarySpecialtyIds.filter((id) => id !== specialtyId)
 }
 
 function toggleSecondary(specialtyId) {
-  if (specialtyId === form.primarySpecialtyId) return
+  if (specialtyId === form.primarySpecialtyId || savedSecondaryIds.value.has(specialtyId)) return
   if (form.secondarySpecialtyIds.includes(specialtyId)) {
     form.secondarySpecialtyIds = form.secondarySpecialtyIds.filter((id) => id !== specialtyId)
   } else {
@@ -376,7 +393,7 @@ onMounted(loadProfile)
             Hồ sơ &amp; Chuyên môn
           </h1>
           <p class="mt-1.5 text-sm text-slate-600">
-            Chọn đúng 1 chuyên môn chính, các chuyên môn phụ và mô tả kinh nghiệm để gửi Quản trị viên xác minh.
+            Hoàn thiện chuyên môn và mô tả kinh nghiệm để gửi Quản trị viên xác minh.
           </p>
         </div>
 
@@ -470,7 +487,7 @@ onMounted(loadProfile)
             class="rounded-xl border border-amber/25 bg-amber/5 px-4 py-3 text-xs leading-relaxed text-slate-700"
           >
             <strong class="font-semibold text-navy">Lưu ý xác minh lại:</strong>
-            Nếu bạn thay đổi chuyên môn chính hoặc chuyên môn phụ, hồ sơ sẽ chuyển về trạng thái cần quản trị viên xác minh lại trước khi tiếp tục nhận phân công tự động.
+            Khi lưu chuyên môn phụ mới, hồ sơ cần được quản trị viên xác minh lại trước khi tiếp tục nhận phân công tự động.
           </p>
 
           <p
@@ -487,7 +504,9 @@ onMounted(loadProfile)
                 Chuyên môn kiểm duyệt <span class="text-danger">*</span>
               </legend>
               <p class="mt-1 max-w-3xl text-sm leading-relaxed text-slate-600">
-                Chọn một chuyên môn chính làm thế mạnh ưu tiên và thêm các chuyên môn bạn có thể hỗ trợ thẩm định.
+                {{ savedPrimarySpecialty
+                  ? 'Chuyên môn đã lưu được giữ cố định. Bạn có thể bổ sung chuyên môn phụ.'
+                  : 'Chọn chuyên môn chính lần đầu và thêm chuyên môn phụ phù hợp. Các lựa chọn sẽ được giữ cố định sau khi lưu.' }}
               </p>
             </div>
 
@@ -497,18 +516,28 @@ onMounted(loadProfile)
                   <Target :size="15" class="text-teal" aria-hidden="true" />
                   <span>Chuyên môn chính</span>
                 </p>
-                <p v-if="selectedPrimarySpecialty" class="mt-2 text-sm font-bold text-navy">
-                  {{ selectedPrimarySpecialty.tenChuyenMon }}
+                <p v-if="savedPrimarySpecialty" class="mt-2 text-sm font-bold text-navy">
+                  {{ savedPrimarySpecialty.tenChuyenMon }}
                 </p>
-                <p v-else class="mt-2 text-sm text-slate-500">Chưa chọn chuyên môn chính</p>
+                <label v-else class="mt-2 block">
+                  <span class="sr-only">Chọn chuyên môn chính</span>
+                  <select
+                    class="ui-input min-h-11"
+                    :value="form.primarySpecialtyId ?? ''"
+                    @change="selectPrimary(Number($event.target.value))"
+                  >
+                    <option value="" disabled>Chọn chuyên môn chính</option>
+                    <option v-for="item in primarySpecialtyOptions" :key="item.maChuyenMon" :value="item.maChuyenMon">
+                      {{ item.tenChuyenMon }}
+                    </option>
+                  </select>
+                </label>
               </div>
 
               <div class="border-t border-border p-4 md:border-t-0">
                 <div class="flex items-center justify-between gap-3">
                   <p class="text-xs font-semibold text-slate-500">Chuyên môn phụ</p>
-                  <span class="text-xs font-semibold tabular-nums text-navy">
-                    {{ selectedSecondarySpecialties.length }} đã chọn
-                  </span>
+                  <span class="text-xs font-semibold tabular-nums text-navy">{{ savedSecondaryIds.size }} đã lưu</span>
                 </div>
                 <div v-if="selectedSecondarySpecialties.length" class="mt-2 flex flex-wrap gap-2">
                   <span
@@ -517,7 +546,9 @@ onMounted(loadProfile)
                     class="inline-flex min-h-8 items-center gap-1.5 rounded-full border border-navy/15 bg-surface px-2.5 py-1 text-xs font-medium text-navy"
                   >
                     <span>{{ item.tenChuyenMon }}</span>
+                    <span v-if="!savedSecondaryIds.has(item.maChuyenMon)" class="text-teal-dark">· Chưa lưu</span>
                     <button
+                      v-if="!savedSecondaryIds.has(item.maChuyenMon)"
                       type="button"
                       class="-mr-1 inline-flex size-6 items-center justify-center rounded-full text-slate-500 hover:bg-subtle hover:text-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal"
                       :aria-label="`Bỏ chuyên môn phụ ${item.tenChuyenMon}`"
@@ -531,6 +562,7 @@ onMounted(loadProfile)
               </div>
             </div>
 
+            <h3 class="text-sm font-semibold text-navy">Thêm chuyên môn phụ</h3>
             <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
               <label class="relative block">
                 <span class="sr-only">Tìm chuyên môn</span>
@@ -554,7 +586,7 @@ onMounted(loadProfile)
             </div>
 
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-              <span>Hiển thị {{ visibleSpecialtyCount }} chuyên môn</span>
+              <span aria-live="polite">{{ visibleSpecialtyCount }} lựa chọn</span>
               <button
                 v-if="hasSpecialtyFilters"
                 type="button"
@@ -565,77 +597,34 @@ onMounted(loadProfile)
               </button>
             </div>
 
-            <div v-if="filteredSpecialtyGroups.length" class="space-y-5">
-              <section v-for="grp in filteredSpecialtyGroups" :key="`catalog-${grp.group}`" class="space-y-2.5">
-                <div class="flex items-center justify-between gap-3 border-b border-border/70 pb-2">
-                  <h3 class="text-xs font-bold uppercase tracking-[0.06em] text-slate-500">{{ grp.group }}</h3>
-                  <span class="text-xs tabular-nums text-slate-400">{{ grp.items.length }}</span>
-                </div>
-
-                <div class="grid gap-3 lg:grid-cols-2">
-                  <article
-                    v-for="item in grp.items"
-                    :key="`specialty-${item.maChuyenMon}`"
-                    class="flex min-h-36 flex-col rounded-xl border p-4 transition-colors duration-150"
-                    :class="form.primarySpecialtyId === item.maChuyenMon
-                      ? 'border-teal bg-teal/[0.04]'
-                      : form.secondarySpecialtyIds.includes(item.maChuyenMon)
-                        ? 'border-navy/25 bg-subtle/55'
-                        : 'border-border bg-surface hover:border-slate-300'"
-                  >
-                    <label :for="`primary-specialty-${item.maChuyenMon}`" class="flex cursor-pointer items-start gap-3">
+            <div class="h-80 overflow-y-auto overscroll-y-contain rounded-xl border border-border">
+              <section v-for="grp in filteredSpecialtyGroups" :key="grp.group">
+                <h4 class="sticky top-0 z-10 border-b border-border bg-background px-4 py-2 text-xs font-semibold text-navy">
+                  {{ grp.group }}
+                </h4>
+                <ul class="divide-y divide-border">
+                  <li v-for="item in grp.items" :key="item.maChuyenMon">
+                    <label
+                      class="flex min-h-11 cursor-pointer items-start gap-3 px-4 py-3 hover:bg-background focus-within:bg-background"
+                      :class="{ 'bg-teal/5': form.secondarySpecialtyIds.includes(item.maChuyenMon) }"
+                    >
                       <input
-                        :id="`primary-specialty-${item.maChuyenMon}`"
-                        type="radio"
-                        name="primarySpecialty"
-                        :value="item.maChuyenMon"
-                        :checked="form.primarySpecialtyId === item.maChuyenMon"
+                        type="checkbox"
                         class="mt-0.5 size-4 shrink-0 accent-teal"
-                        @change="selectPrimary(item.maChuyenMon)"
+                        :checked="form.secondarySpecialtyIds.includes(item.maChuyenMon)"
+                        @change="toggleSecondary(item.maChuyenMon)"
                       >
-                      <span class="min-w-0">
-                        <span class="block text-sm font-bold text-navy">{{ item.tenChuyenMon }}</span>
-                        <span v-if="item.moTa" class="mt-1 block text-xs leading-relaxed text-slate-600">
-                          {{ item.moTa }}
-                        </span>
+                      <span class="min-w-0 break-words">
+                        <span class="block text-sm font-semibold text-navy">{{ item.tenChuyenMon }}</span>
+                        <span v-if="item.moTa" class="mt-1 block text-xs leading-relaxed text-muted">{{ item.moTa }}</span>
                       </span>
                     </label>
-
-                    <button
-                      type="button"
-                      class="mt-auto inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal disabled:cursor-default"
-                      :class="form.primarySpecialtyId === item.maChuyenMon
-                        ? 'border-teal/25 bg-teal/10 text-teal-dark'
-                        : form.secondarySpecialtyIds.includes(item.maChuyenMon)
-                          ? 'border-navy/20 bg-navy text-white hover:bg-navy/90'
-                          : 'border-border bg-surface text-navy hover:border-navy/30 hover:bg-subtle'"
-                      :disabled="form.primarySpecialtyId === item.maChuyenMon"
-                      :aria-pressed="form.secondarySpecialtyIds.includes(item.maChuyenMon)"
-                      @click="toggleSecondary(item.maChuyenMon)"
-                    >
-                      <CheckCircle2 v-if="form.primarySpecialtyId === item.maChuyenMon" :size="14" aria-hidden="true" />
-                      <X v-else-if="form.secondarySpecialtyIds.includes(item.maChuyenMon)" :size="14" aria-hidden="true" />
-                      <Plus v-else :size="14" aria-hidden="true" />
-                      <span v-if="form.primarySpecialtyId === item.maChuyenMon">Đang chọn làm chuyên môn chính</span>
-                      <span v-else-if="form.secondarySpecialtyIds.includes(item.maChuyenMon)">Bỏ chuyên môn phụ</span>
-                      <span v-else>Thêm chuyên môn phụ</span>
-                    </button>
-                  </article>
-                </div>
+                  </li>
+                </ul>
               </section>
-            </div>
-
-            <div v-else class="rounded-xl border border-dashed border-border px-5 py-10 text-center">
-              <Search :size="22" class="mx-auto text-slate-400" aria-hidden="true" />
-              <p class="mt-3 text-sm font-semibold text-navy">Không tìm thấy chuyên môn phù hợp</p>
-              <p class="mt-1 text-xs text-slate-500">Thử từ khóa khác hoặc xóa bộ lọc nhóm chuyên môn.</p>
-              <button
-                type="button"
-                class="mt-4 text-sm font-semibold text-teal hover:text-teal-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal"
-                @click="clearSpecialtyFilters"
-              >
-                Xóa bộ lọc
-              </button>
+              <p v-if="!visibleSpecialtyCount" class="px-4 py-5 text-sm text-muted">
+                {{ hasAvailableSecondaries ? 'Không tìm thấy chuyên môn phù hợp với bộ lọc.' : 'Không còn chuyên môn phụ để bổ sung.' }}
+              </p>
             </div>
           </fieldset>
 

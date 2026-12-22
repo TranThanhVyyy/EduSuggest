@@ -1,0 +1,1 @@
+var e={DOCUMENT:`Tài liệu đọc`,SLIDE:`Bài trình chiếu`,CODE:`Mã nguồn`,EXERCISE:`Bài tập`,REFERENCE:`Tài liệu tham khảo`,VIDEO:`Video`};function t(t){return e[String(t||`DOCUMENT`).trim().toUpperCase()]||`Tài liệu đọc`}export{t};

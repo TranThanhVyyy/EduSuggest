@@ -117,9 +117,12 @@ def test_provider_submit_is_processed_by_two_real_worker_processes(tmp_path: Pat
         )
         db.add_all([provider, expert, category, specialty])
         db.flush()
+        from models import NhaCungCapDanhMuc
+
         db.add_all([
             ChuyenMonDanhMuc(maChuyenMon=specialty.maChuyenMon, maDanhMuc=category.maDanhMuc, ngayTao=now),
             ChuyenGiaChuyenMon(maChuyenGia=expert.maChuyenGia, maChuyenMon=specialty.maChuyenMon, laChuyenMonChinh=True, ngayTao=now),
+            NhaCungCapDanhMuc(maNhaCungCap=provider.maNhaCungCap, maDanhMuc=category.maDanhMuc, trangThai="ACTIVE", ngayCapQuyen=now),
         ])
         course = KhoaHoc(
             maNhaCungCap=provider.maNhaCungCap, maDanhMuc=category.maDanhMuc,

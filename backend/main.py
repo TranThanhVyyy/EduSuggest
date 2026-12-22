@@ -15,16 +15,19 @@ from sqlalchemy.exc import SQLAlchemyError
 from api.accountability import router as accountability_router
 from api.assignments import router as assignments_router
 from api.auth import router as auth_router
+from api.google_auth import router as google_auth_router
 from api.availability_notifications import router as availability_notifications_router
 from api.commerce import router as commerce_router
 from api.commerce_admin import router as commerce_admin_router
 from api.course_import import router as course_import_router
+from api.course_reviews import router as course_reviews_router
 from api.course_similarity import router as course_similarity_router
 from api.learning_tools import router as learning_tools_router
 from api.payment_methods import router as payment_methods_router
 from api.quizzes import router as quizzes_router
 from api.recommendations import router as recommendations_router
 from api.revenue_sharing import router as revenue_sharing_router
+from api.user_dashboard import router as user_dashboard_router
 from api.users import router as users_router
 from api.workflows import router as workflows_router
 from config.config import get_settings
@@ -105,6 +108,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "Idempotency-Key"],
 )
 app.include_router(auth_router, prefix=settings.api_prefix)
+app.include_router(google_auth_router, prefix=settings.api_prefix)
 app.include_router(users_router, prefix=settings.api_prefix)
 app.include_router(workflows_router, prefix=settings.api_prefix)
 app.include_router(assignments_router, prefix=settings.api_prefix)
@@ -118,7 +122,22 @@ app.include_router(quizzes_router, prefix=settings.api_prefix)
 app.include_router(learning_tools_router, prefix=settings.api_prefix)
 app.include_router(course_import_router, prefix=settings.api_prefix)
 app.include_router(course_similarity_router, prefix=settings.api_prefix)
+app.include_router(course_reviews_router, prefix=settings.api_prefix)
 app.include_router(revenue_sharing_router, prefix=settings.api_prefix)
+app.include_router(user_dashboard_router, prefix=settings.api_prefix)
+
+from fastapi.responses import JSONResponse
+from service.provider_specialization_service import ProviderCategoryUnauthorizedError
+
+
+@app.exception_handler(ProviderCategoryUnauthorizedError)
+async def _handle_provider_category_unauthorized(
+    _request: Request, exc: ProviderCategoryUnauthorizedError
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=403,
+        content={"detail": str(exc), "code": exc.code},
+    )
 
 _course_media_dir = course_media_directory()
 _course_media_dir.mkdir(parents=True, exist_ok=True)

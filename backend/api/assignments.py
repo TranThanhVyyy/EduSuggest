@@ -313,6 +313,63 @@ def admin_retry_queue_job(
         _handle_workflow_error(exc)
 
 
+@router.get("/admin/assignments/queue/health")
+def admin_get_queue_health(
+    _: NguoiDung = Depends(require_roles("ADMIN")),
+    db: Session = Depends(get_db),
+):
+    return assignment_lifecycle_service.admin_get_queue_health(db)
+
+
+@router.post(
+    "/admin/assignments/queue/recover-course/{course_id}",
+    response_model=AdminQueueJobResponse,
+)
+def admin_recover_course_queue(
+    course_id: int,
+    current_user: NguoiDung = Depends(require_roles("ADMIN")),
+    db: Session = Depends(get_db),
+):
+    try:
+        return assignment_lifecycle_service.admin_recover_course_queue_job(
+            db,
+            admin_user_id=int(current_user.maNguoiDung),
+            course_id=course_id,
+        )
+    except (WorkflowForbiddenError, WorkflowNotFoundError, WorkflowConflictError) as exc:
+        _handle_workflow_error(exc)
+
+
+@router.post("/admin/assignments/queue/request-resubmit/{course_id}")
+def admin_request_course_resubmit(
+    course_id: int,
+    reason: str | None = Query(default=None, max_length=500),
+    current_user: NguoiDung = Depends(require_roles("ADMIN")),
+    db: Session = Depends(get_db),
+):
+    try:
+        return assignment_lifecycle_service.admin_request_course_resubmit(
+            db,
+            admin_user_id=int(current_user.maNguoiDung),
+            course_id=course_id,
+            reason=reason,
+        )
+    except (WorkflowForbiddenError, WorkflowNotFoundError, WorkflowConflictError) as exc:
+        _handle_workflow_error(exc)
+
+
+@router.get("/admin/assignments/candidates")
+def admin_preview_candidates(
+    target_type: str = Query(default="COURSE", pattern="^(COURSE|MATERIAL)$"),
+    target_id: int = Query(..., ge=1),
+    _: NguoiDung = Depends(require_roles("ADMIN")),
+    db: Session = Depends(get_db),
+):
+    return assignment_lifecycle_service.admin_preview_target_candidates(
+        db, target_type=target_type, target_id=target_id
+    )
+
+
 @router.get("/admin/assignments/{assignment_id}", response_model=AdminAssignmentResponse)
 def admin_get_assignment_detail(
     assignment_id: int,

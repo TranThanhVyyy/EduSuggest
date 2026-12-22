@@ -41,11 +41,20 @@ def hash_password(password: str) -> str:
     return _password_hasher.hash(password)
 
 
-def verify_password(password: str, password_hash: str) -> bool:
+def verify_password(password: str, password_hash: str | None) -> bool:
+    if not password_hash:
+        return False
     try:
         return _password_hasher.verify(password_hash, password)
     except VerificationError:
         return False
+
+
+def access_token_key_material(user_id: int, password_hash: str | None) -> str:
+    """Return non-null JWT signing key material for password or Google-only accounts."""
+    if password_hash:
+        return password_hash
+    return f"google-only-account:{int(user_id)}"
 
 
 def verify_unknown_user_password(password: str) -> None:

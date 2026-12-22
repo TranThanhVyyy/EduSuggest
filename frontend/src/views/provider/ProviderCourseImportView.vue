@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   AlertCircle,
@@ -17,8 +17,22 @@ import {
   downloadCourseImportTemplate,
   validateCourseExcelFile,
 } from '@/service/learningToolApiService'
+import { loadProviderCategories } from '@/service/providerApiService'
 
 const router = useRouter()
+
+const authorizedCategories = ref([])
+const loadingCategories = ref(true)
+
+onMounted(async () => {
+  try {
+    authorizedCategories.value = await loadProviderCategories()
+  } catch {
+    authorizedCategories.value = []
+  } finally {
+    loadingCategories.value = false
+  }
+})
 
 const selectedFile = ref(null)
 const downloadingTemplate = ref(false)
@@ -69,21 +83,25 @@ async function handleValidate() {
     const res = await validateCourseExcelFile(selectedFile.value)
     validationResult.value = res
     if (res?.valid && res?.preview?.khoaHoc) {
-      similarityLoading.value = true
-      try {
-        const kh = res.preview.khoaHoc
-        similarityResult.value = await checkProviderCourseSimilarity({
-          tieuDe: kh.tieuDe,
-          moTa: kh.moTa,
-          mucTieu: kh.mucTieu,
-          kienThucTienQuyet: kh.kienThucTienQuyet,
-          ketQuaDatDuoc: kh.ketQuaDatDuoc,
-          baiHocs: (res.preview.baiHocs || []).map((l) => ({ tieuDe: l.tieuDe, noiDung: l.noiDung })),
-        })
-      } catch (simErr) {
-        similarityError.value = simErr?.response?.data?.detail || 'Không thể kiểm tra độ tương đồng lúc này.'
-      } finally {
-        similarityLoading.value = false
+      if (res.similarity) {
+        similarityResult.value = res.similarity
+      } else {
+        similarityLoading.value = true
+        try {
+          const kh = res.preview.khoaHoc
+          similarityResult.value = await checkProviderCourseSimilarity({
+            tieuDe: kh.tieuDe,
+            moTa: kh.moTa,
+            mucTieu: kh.mucTieu,
+            kienThucTienQuyet: kh.kienThucTienQuyet,
+            ketQuaDatDuoc: kh.ketQuaDatDuoc,
+            baiHocs: (res.preview.baiHocs || []).map((l) => ({ tieuDe: l.tieuDe, noiDung: l.noiDung })),
+          })
+        } catch (simErr) {
+          similarityError.value = simErr?.response?.data?.detail || 'Không thể kiểm tra khóa học trùng lặp lúc này.'
+        } finally {
+          similarityLoading.value = false
+        }
       }
     }
   } catch (err) {
@@ -125,7 +143,7 @@ async function handleCommit() {
         </button>
         <h1 class="text-xl font-bold text-navy">Nhập khóa học từ Excel (.xlsx)</h1>
         <p class="mt-1 text-xs text-slate-600">
-          Nhập cấu trúc khóa học, bài học, câu hỏi kiểm tra và công cụ hỗ trợ thành bản nháp (DRAFT). Video MP4, phụ đề và tài liệu được tải lên riêng ở màn hình quản lý bài học.
+          Nhập cấu trúc khóa học, bài học, câu hỏi kiểm tra và công cụ hỗ trợ thành bản nháp. Video MP4, phụ đề và tài liệu được tải lên riêng ở màn hình quản lý bài học.
         </p>
       </div>
       <button
@@ -247,12 +265,28 @@ async function handleCommit() {
         </div>
       </div>
 
+      <UiAlert
+        v-if="!loadingCategories && !authorizedCategories.length"
+        variant="warning"
+        title="Chưa có lĩnh vực chuyên môn được cấp quyền"
+        message="Bạn cần đăng ký và được Quản trị viên phê duyệt ít nhất một lĩnh vực chuyên môn trong Hồ sơ Nhà phát triển khóa học trước khi nhập khóa học từ Excel."
+      />
+
+      <div
+        v-else-if="authorizedCategories.length"
+        class="rounded-xl border border-teal/20 bg-teal/5 px-4 py-3 text-xs text-slate-700"
+      >
+        <span class="font-bold text-navy">Lĩnh vực bạn được phép nhập Excel:</span>
+        <span class="ml-1.5">{{ authorizedCategories.map((c) => c.name).join(', ') }}</span>
+      </div>
+
       <CourseSimilarityPanel
         v-if="similarityLoading || similarityResult || similarityError"
         :loading="similarityLoading"
         :result="similarityResult"
         :error="similarityError"
-        title="Cảnh báo khóa học tương tự trước khi Import (TF-IDF & Cosine)"
+        title="Kiểm tra khóa học trùng lặp"
+        subtitle="Đối chiếu nội dung tệp Excel với các khóa học bạn đã tạo để tránh đăng tải trùng lặp."
       />
 
       <div v-if="validationResult.preview?.baiHocs?.length" class="space-y-1.5">

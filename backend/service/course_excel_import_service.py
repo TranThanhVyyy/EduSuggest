@@ -243,6 +243,8 @@ def validate_excel_course_workbook(
     user_id: int,
     file_bytes: bytes,
     filename: str,
+    *,
+    include_similarity: bool = True,
 ) -> dict[str, Any]:
     _inspect_xlsx_security(file_bytes, filename)
     errors: list[dict[str, Any]] = []
@@ -294,6 +296,17 @@ def validate_excel_course_workbook(
             cat_id = None
         if cat_id is None or cat_id not in valid_cat_ids:
             errors.append({"sheet": "KhoaHoc", "row": r_idx, "column": "maDanhMuc", "message": f"Mã danh mục '{cat_raw}' không tồn tại trong hệ thống."})
+        else:
+            from service import provider_specialization_service
+
+            prov_row = provider_specialization_service.get_provider_by_user_id(db, user_id)
+            if prov_row is None:
+                raise WorkflowForbiddenError("Tài khoản chưa có hồ sơ Nhà phát triển khóa học hợp lệ.")
+            provider_specialization_service.require_provider_category_authorized(
+                db,
+                provider_id=int(prov_row.maNhaCungCap),
+                category_id=int(cat_id),
+            )
 
         gia_raw = r.get("gia", "0") or "0"
         gia_val = Decimal("0")
@@ -492,10 +505,31 @@ def validate_excel_course_workbook(
 
     idem_key = hashlib.sha256(f"{user_id}:".encode() + file_bytes).hexdigest()[:32]
 
+    similarity_result: dict[str, Any] | None = None
+    if include_similarity and len(errors) == 0 and course_preview is not None:
+        from service import course_similarity_service
+
+        similarity_result = course_similarity_service.evaluate_course_similarity(
+            db,
+            viewer_role="PROVIDER",
+            viewer_user_id=user_id,
+            title=course_preview["tieuDe"],
+            description=course_preview["moTa"],
+            objectives=course_preview["mucTieu"],
+            prerequisites=course_preview["kienThucTienQuyet"],
+            outcomes=course_preview["ketQuaDatDuoc"],
+            lessons=[
+                {"tieuDe": l["tieuDe"], "noiDung": l["noiDung"]}
+                for l in lessons_preview
+            ],
+            top_k=5,
+        )
+
     return {
         "valid": len(errors) == 0,
         "errors": errors,
         "idempotencyKey": idem_key,
+        "similarity": similarity_result,
         "preview": {
             "khoaHoc": course_preview,
             "soBaiHoc": len(lessons_preview),
@@ -515,7 +549,9 @@ def commit_excel_course_import(
     filename: str,
     idempotency_key: str | None = None,
 ) -> dict[str, Any]:
-    validated = validate_excel_course_workbook(db, user_id, file_bytes, filename)
+    validated = validate_excel_course_workbook(
+        db, user_id, file_bytes, filename, include_similarity=False
+    )
     if not validated["valid"]:
         raise WorkflowConflictError(
             f"Tệp Excel còn {len(validated['errors'])} lỗi dữ liệu. Vui lòng kiểm tra và sửa trước khi xác nhận import."
@@ -535,7 +571,7 @@ def commit_excel_course_import(
                 return {**cached["response"], "idempotentReplay": True}
 
     provider = db.execute(
-        text('SELECT "maNhaCungCap" FROM "NhaCungCapKhoaHoc" WHERE "maNguoiDung" = :uid'),
+        text('SELECT "maNhaCungCap" FROM "NhaCungCapKhoaHoc" WHERE "maNguoiDung" = :uid FOR UPDATE'),
         {"uid": user_id},
     ).mappings().first()
     if not provider:
@@ -544,6 +580,14 @@ def commit_excel_course_import(
 
     preview = validated["preview"]
     kh = preview["khoaHoc"]
+    from service import provider_specialization_service
+
+    provider_specialization_service.require_provider_category_authorized(
+        db,
+        provider_id=provider_id,
+        category_id=int(kh["maDanhMuc"]),
+        lock_provider=True,
+    )
     now = _now()
 
     try:
@@ -684,6 +728,13 @@ def commit_excel_course_import(
     except Exception:
         db.rollback()
         raise
+
+    try:
+        from service import course_similarity_service
+
+        course_similarity_service.invalidate_similarity_cache(provider_id=provider_id)
+    except Exception:
+        pass
 
     response_payload = {
         "maKhoaHoc": course_id,

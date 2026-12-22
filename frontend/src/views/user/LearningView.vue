@@ -18,12 +18,15 @@ import {
   PlayCircle,
   RefreshCw,
   Sparkles,
-  Video,
   X,
 } from 'lucide-vue-next'
 import { useRoute } from 'vue-router'
+import CourseReviewsPanel from '@/components/shared/CourseReviewsPanel.vue'
 import CourseToolsPanel from '@/components/shared/CourseToolsPanel.vue'
+import LessonProgressItem from '@/components/user/LessonProgressItem.vue'
 import MaterialCard from '@/components/user/MaterialCard.vue'
+import VideoPlayerContainer from '@/components/user/VideoPlayerContainer.vue'
+import { resolveLessonDisplayState } from '@/utils/lessonProgress'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiEmptyState from '@/components/ui/UiEmptyState.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
@@ -67,11 +70,19 @@ let ytPollTimer = null
 let lastSavedAtMs = 0
 let lastSavedSeconds = -1
 
-const ytHostRef = ref(null)
-const html5VideoRef = ref(null)
+const playerContainerRef = ref(null)
 const currentPlaybackSeconds = ref(0)
 const detectedDurationSeconds = ref(0)
 const isSavingProgress = ref(false)
+const youtubeError = ref('')
+
+function getHtml5VideoEl() {
+  return playerContainerRef.value?.getVideoElement?.() || null
+}
+
+function getYoutubeHostEl() {
+  return playerContainerRef.value?.getYoutubeHostElement?.() || null
+}
 
 function formatTimeMMSS(totalSeconds) {
   if (totalSeconds === null || totalSeconds === undefined || Number.isNaN(Number(totalSeconds))) return '00:00'
@@ -98,6 +109,10 @@ const activeLesson = computed(() => {
   return course.value.lessons[activeLessonIndex.value] || course.value.lessons[0]
 })
 
+const activeLessonDisplay = computed(() => (
+  resolveLessonDisplayState(activeLesson.value, detectedDurationSeconds.value)
+))
+
 const hasNextLesson = computed(() => {
   if (!course.value?.lessons?.length) return false
   return activeLessonIndex.value < course.value.lessons.length - 1
@@ -110,11 +125,8 @@ const showDesktopSidebar = computed(() => sidebarOpen.value && !theaterMode.valu
 const directLessonMaterials = computed(() => activeLesson.value?.materials || [])
 
 const internalVideoStreamUrl = ref('')
-const internalVideoSubtitles = ref([])
-const activeSubtitleLang = ref('')
 const internalVideoLoading = ref(false)
 const internalVideoError = ref('')
-const playbackRate = ref(1)
 let ticketRefreshTimer = null
 let ticketRecoveryAttempted = false
 const quizState = ref({ hasQuiz: false, yeuCauKiemTra: false, passed: false, quiz: null, attempts: [] })
@@ -126,10 +138,32 @@ const quizLastResult = ref(null)
 
 const hasAnyVideo = computed(() => Boolean(activeLesson.value?.hasInternalVideo || safeVideoUrl.value))
 
-function setVideoPlaybackRate(rate) {
-  playbackRate.value = rate
-  if (html5VideoRef.value) {
-    html5VideoRef.value.playbackRate = rate
+const videoPlayerMode = computed(() => {
+  if (activeLesson.value?.hasInternalVideo) return 'internal'
+  if (safeYoutubeVideoId.value) return 'youtube'
+  if (isDirectHtml5Video.value) return 'direct'
+  if (safeVideoUrl.value) return 'external'
+  return ''
+})
+
+const videoPlayerLoading = computed(() => (
+  videoPlayerMode.value === 'internal' ? internalVideoLoading.value : false
+))
+
+const videoPlayerError = computed(() => {
+  if (videoPlayerMode.value === 'internal') return internalVideoError.value
+  if (videoPlayerMode.value === 'youtube') return youtubeError.value
+  return ''
+})
+
+function retryActiveVideo() {
+  const courseId = String(route.params.courseId || '')
+  const lessonId = activeLesson.value?.id
+  if (videoPlayerMode.value === 'internal' && courseId && lessonId) {
+    loadInternalVideoTicket(courseId, lessonId)
+  } else if (videoPlayerMode.value === 'youtube') {
+    youtubeError.value = ''
+    initYoutubePlayer()
   }
 }
 
@@ -140,40 +174,25 @@ function clearTicketRefreshTimer() {
   }
 }
 
-function applySubtitleTrackSelection(lang) {
-  activeSubtitleLang.value = lang
-  const video = html5VideoRef.value
-  if (!video?.textTracks) return
-  for (let i = 0; i < video.textTracks.length; i += 1) {
-    const track = video.textTracks[i]
-    track.mode = lang && track.language === lang ? 'showing' : 'hidden'
-  }
-}
-
 async function loadInternalVideoTicket(courseId, lessonId, { preservePosition = false } = {}) {
   clearTicketRefreshTimer()
   if (!preservePosition) {
     internalVideoStreamUrl.value = ''
-    internalVideoSubtitles.value = []
-    activeSubtitleLang.value = ''
     ticketRecoveryAttempted = false
   }
   internalVideoError.value = ''
   if (!activeLesson.value?.hasInternalVideo || !courseId || !lessonId) return
   if (!preservePosition) internalVideoLoading.value = true
+  const currentVideoEl = getHtml5VideoEl()
   const savedPos = preservePosition
-    ? Math.floor(Number(html5VideoRef.value?.currentTime || currentPlaybackSeconds.value || 0))
+    ? Math.floor(Number(currentVideoEl?.currentTime || currentPlaybackSeconds.value || 0))
     : 0
-  const wasPlaying = preservePosition && html5VideoRef.value ? !html5VideoRef.value.paused : false
+  const savedRate = preservePosition && currentVideoEl ? (currentVideoEl.playbackRate || 1) : 1
+  const wasPlaying = preservePosition && currentVideoEl ? !currentVideoEl.paused : false
   try {
     const ticket = await fetchLearnerVideoStreamTicket(courseId, lessonId)
     if (String(activeLesson.value?.id) !== String(lessonId)) return
     internalVideoStreamUrl.value = ticket.streamUrl
-    internalVideoSubtitles.value = ticket.subtitles || []
-    if (!preservePosition && internalVideoSubtitles.value.length > 0) {
-      const vi = internalVideoSubtitles.value.find((s) => s.lang === 'vi')
-      activeSubtitleLang.value = vi ? 'vi' : internalVideoSubtitles.value[0].lang
-    }
     if (ticket.videoDurationSeconds) {
       activeLesson.value.videoDurationSeconds = ticket.videoDurationSeconds
     }
@@ -182,10 +201,11 @@ async function loadInternalVideoTicket(courseId, lessonId, { preservePosition = 
     }
     if (preservePosition && savedPos > 0) {
       await nextTick()
-      if (html5VideoRef.value) {
-        html5VideoRef.value.currentTime = savedPos
-        html5VideoRef.value.playbackRate = playbackRate.value
-        if (wasPlaying) html5VideoRef.value.play?.().catch(() => {})
+      const refreshedEl = getHtml5VideoEl()
+      if (refreshedEl) {
+        refreshedEl.currentTime = savedPos
+        refreshedEl.playbackRate = savedRate
+        if (wasPlaying) refreshedEl.play?.().catch(() => {})
       }
     }
     // Proactively refresh short-lived stream ticket 60s before expiry without losing position
@@ -263,8 +283,13 @@ async function handleQuizSubmit() {
     }))
     const res = await submitLessonQuiz(courseId, lesson.id, answers)
     quizLastResult.value = res
+    lesson.quizAttemptCount = (lesson.quizAttemptCount || 0) + 1
     if (res.datYeuCau) {
       quizState.value.passed = true
+      lesson.quizPassed = true
+      lesson.quizStatus = 'PASSED'
+    } else if (!lesson.quizPassed) {
+      lesson.quizStatus = 'FAILED'
     }
     if (res.baiHocHoanThanh) {
       lesson.completed = true
@@ -420,13 +445,22 @@ async function persistVideoProgress({ positionSeconds, durationSeconds = null, e
 
 async function initYoutubePlayer() {
   destroyYoutubePlayer()
+  youtubeError.value = ''
   const videoId = safeYoutubeVideoId.value
   const lesson = activeLesson.value
   if (!videoId || !lesson) return
   await nextTick()
-  if (!ytHostRef.value) return
-  const YT = await loadYouTubeApi()
-  if (!ytHostRef.value || safeYoutubeVideoId.value !== videoId) return
+  const ytHost = getYoutubeHostEl()
+  if (!ytHost) return
+  let YT
+  try {
+    YT = await loadYouTubeApi()
+  } catch {
+    youtubeError.value = 'Không thể tải trình phát video bài giảng. Vui lòng thử lại.'
+    return
+  }
+  const activeHost = getYoutubeHostEl()
+  if (!activeHost || safeYoutubeVideoId.value !== videoId) return
 
   const startSec = lesson.lastWatchSeconds && lesson.lastWatchSeconds > 0 ? Math.floor(lesson.lastWatchSeconds) : 0
   currentPlaybackSeconds.value = startSec
@@ -434,12 +468,15 @@ async function initYoutubePlayer() {
   lastSavedSeconds = startSec
   lastSavedAtMs = 0
 
-  ytPlayer = new YT.Player(ytHostRef.value, {
+  ytPlayer = new YT.Player(activeHost, {
     host: 'https://www.youtube-nocookie.com',
     videoId,
     playerVars: {
       rel: 0,
-      modestbranding: 1,
+      iv_load_policy: 3,
+      cc_load_policy: 0,
+      fs: 1,
+      playsinline: 1,
       start: startSec,
       origin: window.location.origin,
     },
@@ -447,6 +484,9 @@ async function initYoutubePlayer() {
       onReady: (event) => {
         const dur = Math.floor(Number(event.target.getDuration?.() || 0))
         if (dur > 0) detectedDurationSeconds.value = dur
+      },
+      onError: () => {
+        youtubeError.value = 'Không thể phát video bài giảng này lúc này. Vui lòng thử tải lại.'
       },
       onStateChange: (event) => {
         const state = event.data
@@ -490,18 +530,23 @@ function handleHtml5Loaded(event) {
 
 function handleHtml5TimeUpdate(event) {
   const el = event.target
+  if (!el || el.readyState < 1) return
   const cur = Math.floor(Number(el.currentTime || 0))
   const dur = Math.floor(Number(el.duration || 0))
   currentPlaybackSeconds.value = cur
   if (dur > 0) detectedDurationSeconds.value = dur
-  persistVideoProgress({ positionSeconds: cur, durationSeconds: dur })
+  if (cur > 0 || (activeLesson.value?.lastWatchSeconds ?? 0) > 0) {
+    persistVideoProgress({ positionSeconds: cur, durationSeconds: dur })
+  }
 }
 
 function handleHtml5PauseOrSeek(event) {
   const el = event.target
+  if (!el || el.readyState < 1) return
   const cur = Math.floor(Number(el.currentTime || 0))
   const dur = Math.floor(Number(el.duration || 0))
   currentPlaybackSeconds.value = cur
+  if (dur > 0) detectedDurationSeconds.value = dur
   persistVideoProgress({ positionSeconds: cur, durationSeconds: dur, force: true })
 }
 
@@ -523,9 +568,12 @@ function flushActiveVideoOnLeave() {
     } catch {
       // ignore
     }
-  } else if (html5VideoRef.value) {
-    pos = Math.floor(Number(html5VideoRef.value.currentTime || pos))
-    dur = Math.floor(Number(html5VideoRef.value.duration || dur || 0)) || dur
+  } else {
+    const videoEl = getHtml5VideoEl()
+    if (videoEl) {
+      pos = Math.floor(Number(videoEl.currentTime || pos))
+      dur = Math.floor(Number(videoEl.duration || dur || 0)) || dur
+    }
   }
   if (pos > 0) {
     persistVideoProgress({ positionSeconds: pos, durationSeconds: dur, force: true, keepalive: true })
@@ -545,6 +593,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   flushActiveVideoOnLeave()
+  clearTicketRefreshTimer()
   destroyYoutubePlayer()
   document.removeEventListener('visibilitychange', handleVisibilityChange)
   window.removeEventListener('pagehide', flushActiveVideoOnLeave)
@@ -638,9 +687,17 @@ async function loadCourse(courseId) {
     progress.value = currentProgress
 
     if (learning.lessons?.length) {
-      const firstIncompleteIdx = learning.lessons.findIndex((l) => !l.completed)
-      if (firstIncompleteIdx >= 0) {
-        activeLessonIndex.value = firstIncompleteIdx
+      const requestedLessonId = route.query?.lessonId ? String(route.query.lessonId) : ''
+      const requestedIdx = requestedLessonId
+        ? learning.lessons.findIndex((l) => String(l.id) === requestedLessonId)
+        : -1
+      if (requestedIdx >= 0) {
+        activeLessonIndex.value = requestedIdx
+      } else {
+        const firstIncompleteIdx = learning.lessons.findIndex((l) => !l.completed)
+        if (firstIncompleteIdx >= 0) {
+          activeLessonIndex.value = firstIncompleteIdx
+        }
       }
     }
   } catch (cause) {
@@ -714,11 +771,14 @@ watch(
       }
       if (!isLoading && activeLesson.value?.hasInternalVideo) {
         destroyYoutubePlayer()
+        youtubeError.value = ''
         loadInternalVideoTicket(courseId, lessonId)
       } else if (!isLoading && youtubeId) {
+        clearTicketRefreshTimer()
         internalVideoStreamUrl.value = ''
         initYoutubePlayer()
       } else {
+        clearTicketRefreshTimer()
         internalVideoStreamUrl.value = ''
         destroyYoutubePlayer()
       }
@@ -734,9 +794,9 @@ watch(
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div class="space-y-4">
     <!-- Compact Learning Header -->
-    <header class="flex flex-col gap-4 border-b border-border pb-4 sm:flex-row sm:items-center sm:justify-between">
+    <header class="flex flex-col gap-3 border-b border-border pb-3 sm:flex-row sm:items-center sm:justify-between">
       <div class="flex min-w-0 items-center gap-3">
         <RouterLink
           :to="{ name: 'learning-progress' }"
@@ -747,9 +807,6 @@ watch(
         </RouterLink>
 
         <div class="min-w-0">
-          <span class="block text-[11px] font-semibold uppercase tracking-wider text-teal">
-            Phòng học tập trung
-          </span>
           <h1 class="line-clamp-1 text-base font-bold text-navy sm:text-lg">
             {{ course?.course?.title || 'Đang tải khóa học…' }}
           </h1>
@@ -859,12 +916,12 @@ watch(
     <div
       v-else-if="course"
       :class="[
-        'grid gap-6 items-start transition-all',
+        'grid gap-5 items-start',
         showDesktopSidebar ? 'lg:grid-cols-[minmax(0,1fr)_320px]' : 'grid-cols-1',
       ]"
     >
       <!-- CENTER LEARNING CONTENT -->
-      <main :class="['min-w-0 space-y-6', theaterMode ? 'mx-auto w-full max-w-5xl' : '']">
+      <main :class="['min-w-0 space-y-5', theaterMode ? 'mx-auto w-full max-w-5xl' : '']">
         <UiAlert
           v-if="actionError"
           variant="danger"
@@ -873,9 +930,9 @@ watch(
           @dismiss="actionError = ''"
         />
 
-        <div v-if="activeLesson" class="bento-card space-y-6 bg-surface p-5 sm:p-8">
+        <div v-if="activeLesson" class="bento-card space-y-4 bg-surface p-4 sm:p-6">
           <!-- Active Lesson Header -->
-          <div class="border-b border-border pb-4">
+          <div class="space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-teal">
                 <PlayCircle :size="14" aria-hidden="true" />
@@ -883,252 +940,98 @@ watch(
               </span>
 
               <span
+                data-testid="active-lesson-status-badge"
                 class="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-semibold"
-                :class="activeLesson.completed
+                :class="activeLessonDisplay.statusTone === 'completed'
                   ? 'border-emerald-200 bg-emerald-50 text-success'
-                  : activeLesson.learningStatus === 'PENDING_QUIZ'
+                  : activeLessonDisplay.statusTone === 'warning'
                     ? 'border-amber-200 bg-amber-50 text-amber-dark'
-                    : activeLesson.learningStatus === 'IN_PROGRESS'
+                    : activeLessonDisplay.statusTone === 'active'
                       ? 'border-teal/30 bg-teal/5 text-teal-dark'
                       : 'border-border bg-subtle text-slate-600'"
               >
-                <Check v-if="activeLesson.completed" :size="12" aria-hidden="true" />
-                <span>{{ lessonStatusLabel(activeLesson) }}</span>
+                <Check v-if="activeLessonDisplay.isCompleted" :size="12" aria-hidden="true" />
+                <span>{{ activeLessonDisplay.statusLabel }}</span>
               </span>
             </div>
 
-            <h2 class="mt-2 text-xl font-bold text-navy sm:text-2xl">
+            <h2 class="text-lg font-bold leading-snug text-navy sm:text-xl">
               {{ activeLesson.title }}
             </h2>
 
-            <!-- Per-Lesson Video Progress Strip (ONLY shown for video lessons) -->
+            <!-- Unified Per-Lesson Video Progress Strip (identical for MP4 & YouTube) -->
             <div
               v-if="hasAnyVideo"
-              class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background/80 px-3.5 py-2.5 text-xs"
+              class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background/70 px-3 py-2 text-xs"
+              data-testid="lesson-video-progress-strip"
             >
-              <div class="flex flex-wrap items-center gap-2.5 text-slate-600 tabular-nums">
+              <div class="flex flex-wrap items-center gap-2 text-slate-600 tabular-nums">
                 <span class="inline-flex items-center gap-1 font-semibold text-navy">
                   <Clock :size="13" class="text-teal" aria-hidden="true" />
                   <span>{{ formatTimeMMSS(currentPlaybackSeconds) }}</span>
                   <span v-if="activeVideoDuration" class="text-slate-400">/ {{ formatTimeMMSS(activeVideoDuration) }}</span>
-                  <span v-else class="text-slate-400">· Chưa có tổng thời lượng</span>
+                  <span v-else class="text-slate-400">· Chưa xác định thời lượng</span>
                 </span>
                 <span v-if="activeLesson.lastWatchSeconds > 0" class="text-[11px] text-teal-dark">
                   · Tiếp tục từ {{ formatTimeMMSS(activeLesson.lastWatchSeconds) }}
                 </span>
                 <span
-                  v-else-if="!(activeLesson.furthestWatchSeconds > 0) && !activeLesson.completed"
+                  v-else-if="activeLessonDisplay.isNotStarted"
                   class="text-[11px] text-slate-500"
                 >
-                  · Chưa có thông tin tiến độ video
+                  · Chưa bắt đầu xem
                 </span>
               </div>
 
               <div
-                v-if="activeLesson.videoPercentage !== null && activeLesson.videoPercentage !== undefined"
-                class="flex items-center gap-2.5"
-                title="Tính theo vị trí xa nhất đã đạt trong video, không phải tổng thời gian xem thực tế"
+                v-if="activeLessonDisplay.percent !== null"
+                class="flex items-center gap-2"
+                title="Tính theo vị trí xa nhất đã xem trong video, không phải tổng thời gian xem thực tế"
               >
-                <span class="hidden text-[11px] text-slate-500 sm:inline">Vị trí đã học:</span>
-                <div class="h-1.5 w-24 overflow-hidden rounded-full bg-border sm:w-28">
+                <span class="hidden text-[11px] text-slate-500 sm:inline">Vị trí xa nhất:</span>
+                <div class="h-1 w-24 overflow-hidden rounded-full bg-slate-200/90 sm:w-28">
                   <div
-                    class="h-full rounded-full bg-teal transition-all duration-300"
-                    :style="{ width: `${Math.max(0, Math.min(100, Number(activeLesson.videoPercentage) || 0))}%` }"
+                    :class="[
+                      'h-full rounded-full transition-[width] duration-300',
+                      activeLessonDisplay.percent > 0 ? 'bg-teal' : 'bg-slate-300',
+                    ]"
+                    :style="{ width: `${activeLessonDisplay.percent}%` }"
                   />
                 </div>
-                <span class="font-bold text-navy tabular-nums">
-                  {{ Math.max(0, Math.min(100, Math.round(Number(activeLesson.videoPercentage) || 0))) }}%
+                <span
+                  data-testid="active-lesson-video-percent"
+                  :class="[
+                    'font-bold tabular-nums',
+                    activeLessonDisplay.roundedPercent > 0 ? 'text-navy' : 'text-slate-500',
+                  ]"
+                >
+                  {{ activeLessonDisplay.roundedPercent }}%
                 </span>
               </div>
               <span v-else class="text-[11px] text-slate-500">
-                Hãy bắt đầu học
+                Chưa xác định thời lượng video
               </span>
             </div>
           </div>
 
-          <!-- Safe Video Player (Native Private HTML5 Streaming -> Legacy YouTube/External Fallback) -->
-          <div v-if="hasAnyVideo" class="space-y-2.5">
-            <!-- Native EduSuggest-UTE Private HTML5 Video Player (HTTP Range Streaming, Zero YouTube) -->
-            <div
-              v-if="activeLesson.hasInternalVideo"
-              :key="`native-vid-${activeLesson.id}`"
-              class="space-y-2.5"
-            >
-              <div class="overflow-hidden rounded-xl border border-border bg-navy aspect-video">
-                <div
-                  v-if="internalVideoLoading"
-                  class="flex h-full w-full items-center justify-center text-xs text-slate-300"
-                >
-                  Đang tải luồng phát video bài giảng…
-                </div>
-                <div
-                  v-else-if="internalVideoError"
-                  class="flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center text-xs text-rose-200"
-                >
-                  <span>{{ internalVideoError }}</span>
-                  <button
-                    type="button"
-                    class="ui-button ui-button--secondary ui-button--sm"
-                    @click="loadInternalVideoTicket(route.params.courseId, activeLesson.id)"
-                  >
-                    Thử tải lại video
-                  </button>
-                </div>
-                <video
-                  v-else-if="internalVideoStreamUrl"
-                  ref="html5VideoRef"
-                  :src="internalVideoStreamUrl"
-                  controls
-                  controlslist="nodownload"
-                  crossorigin="anonymous"
-                  preload="metadata"
-                  playsinline
-                  class="h-full w-full bg-black"
-                  @loadedmetadata="(e) => { handleHtml5Loaded(e); applySubtitleTrackSelection(activeSubtitleLang) }"
-                  @timeupdate="handleHtml5TimeUpdate"
-                  @pause="handleHtml5PauseOrSeek"
-                  @seeked="handleHtml5PauseOrSeek"
-                  @ended="handleHtml5Ended"
-                  @error="handleHtml5VideoError"
-                >
-                  <track
-                    v-for="sub in internalVideoSubtitles"
-                    :key="sub.lang"
-                    kind="subtitles"
-                    :src="sub.url"
-                    :srclang="sub.lang"
-                    :label="sub.label"
-                    :default="sub.lang === activeSubtitleLang"
-                  >
-                </video>
-              </div>
-
-              <!-- Playback Speed, Subtitles & Verified Attribution Bar -->
-              <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/80 bg-subtle/40 px-3.5 py-2 text-xs">
-                <div class="flex flex-wrap items-center gap-3">
-                  <div class="flex items-center gap-1.5">
-                    <span class="font-medium text-slate-600">Tốc độ:</span>
-                    <button
-                      v-for="r in [0.75, 1, 1.25, 1.5, 2]"
-                      :key="r"
-                      type="button"
-                      :class="[
-                        'rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors',
-                        playbackRate === r ? 'bg-navy text-white' : 'bg-surface text-slate-600 hover:bg-border/60',
-                      ]"
-                      @click="setVideoPlaybackRate(r)"
-                    >
-                      {{ r }}x
-                    </button>
-                  </div>
-
-                  <div v-if="internalVideoSubtitles.length" class="flex items-center gap-1.5">
-                    <span class="font-medium text-slate-600">Phụ đề:</span>
-                    <button
-                      type="button"
-                      :class="[
-                        'rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors',
-                        !activeSubtitleLang ? 'bg-navy text-white' : 'bg-surface text-slate-600 hover:bg-border/60',
-                      ]"
-                      @click="applySubtitleTrackSelection('')"
-                    >
-                      Tắt
-                    </button>
-                    <button
-                      v-for="sub in internalVideoSubtitles"
-                      :key="sub.lang"
-                      type="button"
-                      :class="[
-                        'rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors',
-                        activeSubtitleLang === sub.lang ? 'bg-teal text-white' : 'bg-surface text-slate-600 hover:bg-border/60',
-                      ]"
-                      @click="applySubtitleTrackSelection(sub.lang)"
-                    >
-                      {{ sub.label }}
-                    </button>
-                  </div>
-                </div>
-
-                <div v-if="activeLesson.videoAttribution" class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
-                  <span class="font-semibold text-navy">Nguồn:</span>
-                  <span>{{ activeLesson.videoAttribution.author }}</span>
-                  <span v-if="activeLesson.videoAttribution.organization">({{ activeLesson.videoAttribution.organization }})</span>
-                  <span v-if="activeLesson.videoAttribution.license" class="rounded bg-teal/10 px-1.5 py-0.5 font-semibold text-teal-dark">
-                    {{ activeLesson.videoAttribution.license }}
-                  </span>
-                  <a
-                    v-if="activeLesson.videoAttribution.sourcePage"
-                    :href="activeLesson.videoAttribution.sourcePage"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="inline-flex items-center gap-0.5 font-semibold text-teal hover:underline"
-                  >
-                    <span>Trang nguồn</span>
-                    <ExternalLink :size="11" aria-hidden="true" />
-                  </a>
-                </div>
-              </div>
-            </div>
-
-            <div
-              v-else-if="safeYoutubeVideoId"
-              :key="`yt-wrap-${activeLesson.id}`"
-              class="overflow-hidden rounded-xl border border-border bg-navy aspect-video"
-            >
-              <div ref="ytHostRef" class="h-full w-full" />
-            </div>
-
-            <div
-              v-else-if="isDirectHtml5Video"
-              class="overflow-hidden rounded-xl border border-border bg-navy aspect-video"
-            >
-              <video
-                ref="html5VideoRef"
-                :src="safeVideoUrl"
-                controls
-                playsinline
-                class="h-full w-full"
-                @loadedmetadata="handleHtml5Loaded"
-                @timeupdate="handleHtml5TimeUpdate"
-                @pause="handleHtml5PauseOrSeek"
-                @seeked="handleHtml5PauseOrSeek"
-                @ended="handleHtml5Ended"
-              />
-            </div>
-
-            <div
-              v-else
-              class="overflow-hidden rounded-xl border border-border bg-navy p-6 text-center text-white sm:p-8"
-            >
-              <Video :size="44" class="mx-auto mb-3 text-teal" aria-hidden="true" />
-              <h3 class="mb-2 text-base font-bold text-white">Video bài giảng trực tuyến</h3>
-              <p class="mx-auto mb-4 max-w-md text-xs text-slate-300">
-                Mở liên kết nguồn bên dưới để xem video bài giảng trực tiếp tại trang phát hành.
-              </p>
-              <a
-                :href="safeVideoUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="ui-button ui-button--secondary inline-flex items-center gap-2"
-              >
-                <span>Mở bài giảng video tại nguồn</span>
-                <ExternalLink :size="14" aria-hidden="true" />
-              </a>
-            </div>
-
-            <div v-if="safeYoutubeVideoId" class="flex items-center justify-between gap-2 text-xs text-muted">
-             
-              <a
-                :href="safeVideoUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-flex shrink-0 items-center gap-1 font-semibold text-teal hover:underline"
-              >
-                <span>Mở tại nguồn</span>
-                <ExternalLink :size="12" aria-hidden="true" />
-              </a>
-            </div>
-          </div>
+          <!-- Unified Video Player Container (Internal MP4 & YouTube) -->
+          <VideoPlayerContainer
+            v-if="hasAnyVideo && videoPlayerMode"
+            ref="playerContainerRef"
+            :mode="videoPlayerMode"
+            :lesson-key="activeLesson.id"
+            :loading="videoPlayerLoading"
+            :error="videoPlayerError"
+            :stream-url="internalVideoStreamUrl"
+            :direct-url="safeVideoUrl"
+            @retry="retryActiveVideo"
+            @loadedmetadata="handleHtml5Loaded"
+            @timeupdate="handleHtml5TimeUpdate"
+            @pause="handleHtml5PauseOrSeek"
+            @seeked="handleHtml5PauseOrSeek"
+            @ended="handleHtml5Ended"
+            @error="handleHtml5VideoError"
+          />
 
           <!-- Lesson Sub-Tabs: Content vs Learning Materials -->
           <div class="border-b border-border" role="tablist" aria-label="Nội dung và tài liệu bài học">
@@ -1182,6 +1085,45 @@ watch(
             </div>
 
             <CourseToolsPanel v-if="course?.id" :course-id="course.id" />
+
+            <!-- License & Attribution Metadata (kept cleanly in lesson content for CC compliance) -->
+            <div
+              v-if="activeLesson.videoAttribution"
+              class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-lg border border-border/80 bg-background/60 px-3.5 py-2.5 text-xs text-slate-600"
+              data-testid="lesson-attribution-info"
+            >
+              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span class="font-semibold text-navy">Thông tin học liệu:</span>
+                <span>{{ activeLesson.videoAttribution.author }}</span>
+                <span v-if="activeLesson.videoAttribution.organization" class="text-slate-500">
+                  · {{ activeLesson.videoAttribution.organization }}
+                </span>
+                <span
+                  v-if="activeLesson.videoAttribution.license"
+                  class="rounded border border-teal/20 bg-teal/5 px-1.5 py-0.5 text-[11px] font-semibold text-teal-dark"
+                >
+                  {{ activeLesson.videoAttribution.license }}
+                </span>
+              </div>
+              <a
+                v-if="activeLesson.videoAttribution.sourcePage"
+                :href="activeLesson.videoAttribution.sourcePage"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex shrink-0 items-center gap-1 font-semibold text-teal hover:underline"
+              >
+                <span>Trang học liệu gốc</span>
+                <ExternalLink :size="11" aria-hidden="true" />
+              </a>
+            </div>
+
+            <!-- Notice when lesson requires quiz but no approved quiz is ready yet -->
+            <UiAlert
+              v-if="activeLesson.requiresQuiz && !quizLoading && (!quizState.hasQuiz || !quizState.quiz)"
+              variant="warning"
+              title="Bài kiểm tra chưa sẵn sàng"
+              message="Bài học này yêu cầu vượt qua bài kiểm tra bắt buộc, nhưng đề kiểm tra hiện chưa được Chuyên gia kiểm duyệt phê duyệt."
+            />
 
             <!-- M2 Mandatory Quiz Assessment Panel -->
             <section
@@ -1335,7 +1277,7 @@ watch(
                   :key="mat.id"
                   type="button"
                   :disabled="openingMaterialId === String(mat.id)"
-                  class="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface p-2.5 text-xs font-medium text-ink transition-colors hover:border-teal hover:text-teal"
+                  class="flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-border bg-surface p-2.5 text-left text-xs font-medium text-ink transition-colors hover:border-teal hover:text-teal"
                   @click="openLessonMaterial(mat)"
                 >
                   <span class="truncate">{{ mat.title }}</span>
@@ -1452,15 +1394,16 @@ watch(
               type="button"
               :class="[
                 'ui-button ui-button--sm inline-flex items-center gap-1.5',
-                activeLesson.completed ? 'ui-button--outline' : 'ui-button--secondary',
+                activeLesson.completed || activeLesson.requiresQuiz ? 'ui-button--outline' : 'ui-button--secondary',
               ]"
-              :disabled="activeLesson.completed || savingLesson === activeLesson.id"
+              :disabled="activeLesson.completed || activeLesson.requiresQuiz || savingLesson === activeLesson.id"
+              :title="activeLesson.requiresQuiz && !activeLesson.completed ? 'Cần hoàn thành bài kiểm tra bắt buộc để ghi nhận hoàn thành bài học' : undefined"
               @click="completeLesson(activeLesson)"
             >
               <CheckCircle2 v-if="activeLesson.completed" :size="15" class="text-success" aria-hidden="true" />
               <RefreshCw v-else-if="savingLesson === activeLesson.id" :size="15" class="animate-spin" aria-hidden="true" />
               <Check v-else :size="15" aria-hidden="true" />
-              <span>{{ activeLesson.completed ? 'Đã hoàn thành' : (savingLesson === activeLesson.id ? 'Đang lưu…' : 'Đánh dấu hoàn thành') }}</span>
+              <span>{{ activeLesson.completed ? 'Đã hoàn thành' : (activeLesson.requiresQuiz ? 'Hoàn thành qua bài kiểm tra' : (savingLesson === activeLesson.id ? 'Đang lưu…' : 'Đánh dấu hoàn thành')) }}</span>
             </button>
 
             <button
@@ -1475,8 +1418,11 @@ watch(
           </div>
         </div>
 
+        <!-- Course Reviews & Ratings in Learning Room (GĐ7.6) -->
+        <CourseReviewsPanel v-if="course?.maKhoaHoc || course?.id || route.params.courseId" :course-id="course?.maKhoaHoc || course?.id || route.params.courseId" />
+
         <UiEmptyState
-          v-else
+          v-if="!activeLesson"
           title="Khóa học chưa có bài học"
           description="Nhà phát triển khóa học chưa cập nhật nội dung bài học cho khóa học này."
         />
@@ -1497,8 +1443,8 @@ watch(
             <h3 class="text-xs font-bold uppercase tracking-wider text-navy">
               Chương trình học
             </h3>
-            <span class="text-[11px] text-muted">
-              {{ course.lessons.length }} bài học
+            <span class="text-[11px] text-muted tabular-nums">
+              {{ progress?.completedLessons || 0 }}/{{ course.lessons.length }} bài hoàn thành · {{ progress?.percentage || 0 }}%
             </span>
           </div>
 
@@ -1513,56 +1459,14 @@ watch(
           </button>
         </div>
 
-        <ol class="max-h-[60vh] space-y-1.5 overflow-y-auto">
+        <ol class="max-h-[60vh] space-y-1.5 overflow-y-auto" data-testid="curriculum-list">
           <li v-for="(lesson, index) in course.lessons" :key="lesson.id">
-            <button
-              type="button"
-              :class="[
-                'flex w-full items-start gap-2.5 rounded-lg border p-2.5 text-left text-xs transition-all',
-                activeLessonIndex === index
-                  ? 'border-teal/30 bg-teal/10 font-bold text-teal-dark shadow-sm'
-                  : 'border-transparent font-medium text-ink hover:bg-subtle',
-              ]"
-              @click="selectLesson(index)"
-            >
-              <span
-                v-if="lesson.completed"
-                class="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"
-                title="Đã hoàn thành"
-              >
-                <Check :size="11" aria-hidden="true" />
-              </span>
-              <span
-                v-else
-                :class="[
-                  'mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold',
-                  activeLessonIndex === index ? 'bg-teal text-white' : 'bg-subtle text-muted',
-                ]"
-              >
-                {{ index + 1 }}
-              </span>
-
-              <span class="min-w-0 flex-1 space-y-1">
-                <span class="block line-clamp-2 leading-snug">
-                  {{ lesson.title }}
-                </span>
-                <span class="flex items-center justify-between gap-2 text-[10px] font-medium text-slate-500">
-                  <span>{{ lessonStatusLabel(lesson) }}</span>
-                  <span v-if="lesson.videoUrl && lesson.videoPercentage !== null" class="font-semibold text-teal-dark tabular-nums">
-                    {{ Math.round(lesson.videoPercentage) }}%
-                  </span>
-                </span>
-                <span
-                  v-if="lesson.videoUrl && lesson.videoPercentage !== null"
-                  class="block h-1 w-full overflow-hidden rounded-full bg-border/80"
-                >
-                  <span
-                    class="block h-full rounded-full bg-teal"
-                    :style="{ width: `${Math.min(100, lesson.videoPercentage)}%` }"
-                  />
-                </span>
-              </span>
-            </button>
+            <LessonProgressItem
+              :lesson="lesson"
+              :index="index"
+              :active="activeLessonIndex === index"
+              @select="selectLesson"
+            />
           </li>
         </ol>
       </aside>

@@ -9,6 +9,7 @@ import {
   LayoutGrid,
   PanelLeftClose,
   PanelLeftOpen,
+  Star,
   UserRound,
   X,
 } from 'lucide-vue-next'
@@ -52,6 +53,7 @@ const navGroups = [
       { label: 'Khóa học', routeName: 'provider-courses', icon: BookOpen },
       { label: 'Tài liệu học tập', routeName: 'provider-materials-manage', icon: FileText },
       { label: 'Doanh thu & Bán hàng', routeName: 'provider-sales', icon: ClipboardCheck },
+      { label: 'Đánh giá học viên', routeName: 'provider-course-reviews', icon: Star },
     ],
   },
   {

@@ -93,9 +93,9 @@ const availablePaymentMethods = computed(() => {
   if (commerceState.mockPaymentEnabled) {
     list.push({
       code: 'MOCK_SANDBOX',
-      title: 'Thanh toán mô phỏng (Sandbox)',
+      title: 'Thanh toán mô phỏng',
       badge: 'Nội bộ kiểm thử',
-      description: 'Dành riêng cho môi trường kiểm thử — không thu tiền thật, không yêu cầu thông tin thẻ ngân hàng hay CVV.',
+      description: 'Dùng để kiểm tra quy trình đặt hàng mà không cần thông tin thẻ.',
     })
   }
   if (commerceState.vnpaySandboxEnabled) {
@@ -526,7 +526,7 @@ onMounted(() => {
 
           <div v-if="commerceState.vnpaySandboxEnabled || commerceState.paymentMode === 'SANDBOX'" class="flex items-center gap-2 text-xs text-muted">
             <ShieldCheck :size="15" class="shrink-0 text-teal" aria-hidden="true" />
-            <span>Giao dịch thử nghiệm qua VNPAY — không thu tiền thật.</span>
+            <span>Thanh toán</span>
           </div>
         </div>
       </aside>

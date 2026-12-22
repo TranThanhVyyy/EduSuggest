@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ArrowRight, Eye, EyeOff, KeyRound, Save } from 'lucide-vue-next'
 import { RouterLink } from 'vue-router'
 import ToastMessage from '@/components/reviewer/ToastMessage.vue'
+import LinkedAuthMethodsPanel from '@/components/shared/LinkedAuthMethodsPanel.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import { authState, setCurrentUser } from '@/service/authState'
 import { changePassword, loadCurrentUser } from '@/service/authService'
@@ -241,6 +242,8 @@ onMounted(loadProfileAndApplication)
           </UiButton>
         </form>
       </section>
+
+      <LinkedAuthMethodsPanel />
 
       <section class="border-t border-border pt-6">
         <p class="ui-eyebrow">Nhà phát triển khóa học</p>

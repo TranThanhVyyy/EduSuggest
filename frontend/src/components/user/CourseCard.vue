@@ -196,7 +196,6 @@ function formatPrice(price) {
 
       <!-- Compact Metadata -->
       <div
-        v-if="cleanProvider || cleanDuration || (course.rating !== null && course.rating !== undefined)"
         class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted"
       >
         <span v-if="cleanProvider" class="inline-flex items-center gap-1 font-medium text-ink">
@@ -210,12 +209,19 @@ function formatPrice(price) {
         </span>
 
         <span
-          v-if="course.rating !== null && course.rating !== undefined"
-          class="inline-flex items-center gap-1 font-semibold text-ink"
+          v-if="course.reviewCount > 0 && course.rating !== null && course.rating !== undefined"
+          class="inline-flex items-center gap-1 font-semibold text-ink tabular-nums"
         >
           <Star :size="13" class="shrink-0 fill-amber text-amber" aria-hidden="true" />
-          <span>{{ course.rating }}</span>
-          <span v-if="course.reviewCount" class="font-normal text-muted">({{ course.reviewCount }})</span>
+          <span>{{ Number(course.rating).toFixed(1) }}</span>
+          <span class="font-normal text-muted">({{ course.reviewCount }})</span>
+        </span>
+        <span
+          v-else
+          class="inline-flex items-center gap-1 text-[11px] font-medium text-muted"
+        >
+          <Star :size="12" class="shrink-0 text-slate-300" aria-hidden="true" />
+          <span>Chưa có đánh giá</span>
         </span>
       </div>
 

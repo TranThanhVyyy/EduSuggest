@@ -1,7 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { Bell, ChevronDown, ChevronRight, LogOut, Menu, UserRound } from 'lucide-vue-next'
+import { ChevronDown, ChevronRight, LogOut, Menu, UserRound } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
+import NotificationBellDropdown from '@/components/shared/NotificationBellDropdown.vue'
 import { authState } from '@/service/authState'
 import { logoutAccount } from '@/service/authService'
 
@@ -9,14 +10,11 @@ const emit = defineEmits(['toggle-navigation'])
 const route = useRoute()
 const router = useRouter()
 
-const notificationsOpen = ref(false)
 const accountOpen = ref(false)
-const notificationsRef = ref(null)
 const accountRef = ref(null)
 const logoutError = ref('')
 
 const pageTitle = computed(() => route.meta.title || 'Tổng quan')
-const notifications = ref([])
 const fullName = computed(() => authState.user?.hoTen || 'Nhà phát triển khóa học')
 const initials = computed(() => {
   const words = fullName.value.trim().split(/\s+/).filter(Boolean)
@@ -26,9 +24,6 @@ const initials = computed(() => {
 })
 
 function handlePointerDown(event) {
-  if (notificationsOpen.value && notificationsRef.value && !notificationsRef.value.contains(event.target)) {
-    notificationsOpen.value = false
-  }
   if (accountOpen.value && accountRef.value && !accountRef.value.contains(event.target)) {
     accountOpen.value = false
   }
@@ -36,7 +31,6 @@ function handlePointerDown(event) {
 
 function handleKeydown(event) {
   if (event.key === 'Escape') {
-    notificationsOpen.value = false
     accountOpen.value = false
   }
 }
@@ -91,40 +85,7 @@ async function logout() {
 
       <!-- Right: Notifications + Compact Account Pill -->
       <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
-        <div ref="notificationsRef" class="relative">
-          <button
-            type="button"
-            class="relative flex size-9 items-center justify-center rounded-lg text-slate-500 transition-colors duration-150 hover:bg-subtle hover:text-navy focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal"
-            aria-label="Thông báo kiểm duyệt"
-            :aria-expanded="notificationsOpen"
-            @click="notificationsOpen = !notificationsOpen; accountOpen = false"
-          >
-            <Bell :size="18" aria-hidden="true" />
-            <span
-              v-if="notifications.length"
-              class="absolute right-2 top-2 size-1.5 rounded-full bg-amber"
-              aria-label="Có thông báo mới"
-            ></span>
-          </button>
-
-          <Transition name="es-popover">
-            <div
-              v-if="notificationsOpen"
-              class="absolute right-0 top-11 z-40 w-[min(88vw,320px)] origin-top-right rounded-xl border border-border bg-surface p-4 shadow-lg"
-            >
-              <p class="text-sm font-semibold text-navy">Thông báo kiểm duyệt</p>
-              <ul v-if="notifications.length" class="mt-2.5 divide-y divide-border/60">
-                <li v-for="notification in notifications" :key="notification.id" class="py-2.5">
-                  <p class="text-sm font-medium text-navy">{{ notification.title }}</p>
-                  <p class="mt-0.5 text-xs text-slate-600">{{ notification.detail }}</p>
-                </li>
-              </ul>
-              <p v-else class="mt-2 text-xs leading-relaxed text-slate-500">
-                Chưa có thông báo mới. Phản hồi từ Chuyên gia kiểm duyệt sẽ hiển thị tại đây.
-              </p>
-            </div>
-          </Transition>
-        </div>
+        <NotificationBellDropdown role="PROVIDER" />
 
         <div class="h-5 w-px bg-border/80 hidden sm:block" aria-hidden="true"></div>
 

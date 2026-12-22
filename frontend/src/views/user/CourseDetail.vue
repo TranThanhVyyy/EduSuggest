@@ -15,6 +15,7 @@ import {
   LogIn,
   PlayCircle,
   RefreshCw,
+  Share2,
   ShieldCheck,
   ShoppingCart,
   Sparkles,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import CourseCard from '@/components/user/CourseCard.vue'
+import CourseReviewsPanel from '@/components/shared/CourseReviewsPanel.vue'
 import CourseToolsPanel from '@/components/shared/CourseToolsPanel.vue'
 import MaterialCard from '@/components/user/MaterialCard.vue'
 import UiStatusBadge from '@/components/ui/UiStatusBadge.vue'
@@ -92,6 +94,74 @@ const enrollmentSuccess = ref('')
 
 const cartActionLoading = ref(false)
 const wishlistActionLoading = ref(false)
+const shareCopied = ref(false)
+const shareFeedback = ref('')
+let shareFeedbackTimer = null
+
+function getPublicShareUrl() {
+  if (!course.value?.id) return ''
+  return `${window.location.origin}/courses/${encodeURIComponent(course.value.id)}`
+}
+
+async function handleShareCourse() {
+  const shareUrl = getPublicShareUrl()
+  if (!shareUrl) return
+  shareFeedback.value = ''
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({
+        title: course.value.title || 'Khóa học EduSuggest-UTE',
+        text: `Khám phá khóa học "${course.value.title}" trên EduSuggest-UTE`,
+        url: shareUrl,
+      })
+      shareCopied.value = true
+      shareFeedback.value = 'Đã mở hộp thoại chia sẻ khóa học.'
+      clearTimeout(shareFeedbackTimer)
+      shareFeedbackTimer = setTimeout(() => {
+        shareCopied.value = false
+        shareFeedback.value = ''
+      }, 3000)
+      return
+    } catch (error) {
+      if (error?.name === 'AbortError') return
+    }
+  }
+
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(shareUrl)
+    } else {
+      const textarea = document.createElement('textarea')
+      textarea.value = shareUrl
+      textarea.setAttribute('readonly', '')
+      textarea.style.position = 'fixed'
+      textarea.style.opacity = '0'
+      document.body.appendChild(textarea)
+      textarea.select()
+      document.execCommand('copy')
+      document.body.removeChild(textarea)
+    }
+    shareCopied.value = true
+    shareFeedback.value = 'Đã sao chép liên kết khóa học.'
+    clearTimeout(shareFeedbackTimer)
+    shareFeedbackTimer = setTimeout(() => {
+      shareCopied.value = false
+      shareFeedback.value = ''
+    }, 3000)
+  } catch {
+    shareFeedback.value = 'Không thể tự động sao chép. Vui lòng sao chép từ thanh địa chỉ trình duyệt.'
+  }
+}
+
+function onReviewsUpdated(summary) {
+  if (!course.value || !summary) return
+  course.value = {
+    ...course.value,
+    rating: summary.diemDanhGiaTrungBinh ?? summary.rating ?? null,
+    reviewCount: Number(summary.soLuotDanhGia ?? summary.reviewCount ?? 0),
+  }
+}
 
 const numericCoursePrice = computed(() => {
   if (course.value?.price === null || course.value?.price === undefined || course.value?.price === '') {
@@ -368,20 +438,52 @@ watch(() => route.params.id, (id) => {
       <main class="min-w-0 space-y-8">
         <!-- Header Info -->
         <header class="space-y-3">
-          <div class="flex flex-wrap items-center gap-2">
-            <span
-              v-if="course.category"
-              class="inline-flex items-center rounded-md bg-navy px-2.5 py-0.5 text-xs font-semibold text-white"
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span
+                v-if="course.category"
+                class="inline-flex items-center rounded-md bg-navy px-2.5 py-0.5 text-xs font-semibold text-white"
+              >
+                {{ course.category }}
+              </span>
+              <span
+                v-if="displayLevel"
+                class="inline-flex items-center rounded-md bg-subtle px-2.5 py-0.5 text-xs font-medium text-ink border border-border"
+              >
+                {{ displayLevel }}
+              </span>
+              <span
+                v-if="course.reviewCount > 0 && course.rating != null"
+                class="inline-flex items-center gap-1 rounded-md border border-amber/30 bg-amber/10 px-2.5 py-0.5 text-xs font-semibold text-amber-dark tabular-nums"
+              >
+                <Star :size="12" class="fill-amber text-amber" aria-hidden="true" />
+                <span>{{ Number(course.rating).toFixed(1) }}</span>
+                <span class="font-normal text-muted">({{ course.reviewCount }} đánh giá)</span>
+              </span>
+              <span
+                v-else
+                class="inline-flex items-center gap-1 rounded-md border border-border bg-subtle px-2.5 py-0.5 text-xs text-muted"
+              >
+                <Star :size="12" class="text-slate-300" aria-hidden="true" />
+                <span>Chưa có đánh giá</span>
+              </span>
+            </div>
+
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-navy transition-colors hover:border-teal hover:text-teal focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal/40"
+              aria-label="Chia sẻ khóa học"
+              @click="handleShareCourse"
             >
-              {{ course.category }}
-            </span>
-            <span
-              v-if="displayLevel"
-              class="inline-flex items-center rounded-md bg-subtle px-2.5 py-0.5 text-xs font-medium text-ink border border-border"
-            >
-              {{ displayLevel }}
-            </span>
+              <Check v-if="shareCopied" :size="14" class="text-teal" aria-hidden="true" />
+              <Share2 v-else :size="14" aria-hidden="true" />
+              <span>{{ shareCopied ? 'Đã sao chép' : 'Chia sẻ' }}</span>
+            </button>
           </div>
+
+          <p v-if="shareFeedback" role="status" class="text-xs font-medium text-teal-dark">
+            {{ shareFeedback }}
+          </p>
 
           <h1 class="ui-page-title text-navy">
             {{ course.title }}
@@ -472,17 +574,17 @@ watch(() => route.params.id, (id) => {
                   <li
                     v-for="mat in lesson.materials"
                     :key="mat.id"
-                    class="flex items-center justify-between text-xs"
+                    class="flex items-center justify-between gap-2 text-xs min-w-0"
                   >
-                    <span class="flex items-center gap-1.5 text-ink">
-                      <FileText :size="13" class="text-teal" aria-hidden="true" />
-                      <span class="truncate max-w-[240px]">{{ mat.title }}</span>
+                    <span class="flex min-w-0 flex-1 items-center gap-1.5 text-ink">
+                      <FileText :size="13" class="shrink-0 text-teal" aria-hidden="true" />
+                      <span class="truncate">{{ mat.title }}</span>
                     </span>
                     <button
                       v-if="mat.url"
                       type="button"
                       :disabled="openingMaterialId === String(mat.id)"
-                      class="text-teal font-medium hover:underline inline-flex items-center gap-1"
+                      class="shrink-0 text-teal font-medium hover:underline inline-flex items-center gap-1"
                       @click="openCourseMaterial(mat)"
                     >
                       <span>{{ openingMaterialId === String(mat.id) ? 'Đang mở…' : 'Mở tài liệu' }}</span>
@@ -531,6 +633,13 @@ watch(() => route.params.id, (id) => {
             </div>
           </div>
         </section>
+
+        <!-- Learner Course Reviews & Ratings (GĐ7.6) -->
+        <CourseReviewsPanel
+          v-if="course?.id"
+          :course-id="course.id"
+          @updated="onReviewsUpdated"
+        />
 
         <!-- Related Learning Materials Section -->
         <section aria-label="Tài liệu học tập liên quan" class="space-y-4 border-t border-border pt-6">

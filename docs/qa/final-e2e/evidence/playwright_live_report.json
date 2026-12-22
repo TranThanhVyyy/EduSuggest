@@ -1,0 +1,333 @@
+{
+  "public_routes": [
+    {
+      "name": "home",
+      "path": "/",
+      "finalUrl": "http://localhost:5173/",
+      "bodyChars": 3835,
+      "horizontalOverflow": false,
+      "status": "PASS"
+    },
+    {
+      "name": "courses",
+      "path": "/courses",
+      "finalUrl": "http://localhost:5173/courses",
+      "bodyChars": 1970,
+      "horizontalOverflow": false,
+      "status": "PASS"
+    },
+    {
+      "name": "course_191",
+      "path": "/courses/191",
+      "finalUrl": "http://localhost:5173/courses/191",
+      "bodyChars": 2538,
+      "horizontalOverflow": false,
+      "status": "PASS"
+    },
+    {
+      "name": "course_136",
+      "path": "/courses/136",
+      "finalUrl": "http://localhost:5173/courses/136",
+      "bodyChars": 1974,
+      "horizontalOverflow": false,
+      "status": "PASS"
+    },
+    {
+      "name": "course_27",
+      "path": "/courses/27",
+      "finalUrl": "http://localhost:5173/courses/27",
+      "bodyChars": 2499,
+      "horizontalOverflow": false,
+      "status": "PASS"
+    },
+    {
+      "name": "materials",
+      "path": "/materials",
+      "finalUrl": "http://localhost:5173/materials",
+      "bodyChars": 2713,
+      "horizontalOverflow": false,
+      "status": "PASS"
+    },
+    {
+      "name": "login",
+      "path": "/login",
+      "finalUrl": "http://localhost:5173/login",
+      "bodyChars": 463,
+      "horizontalOverflow": false,
+      "status": "PASS"
+    },
+    {
+      "name": "register",
+      "path": "/register",
+      "finalUrl": "http://localhost:5173/register",
+      "bodyChars": 561,
+      "horizontalOverflow": false,
+      "status": "PASS"
+    }
+  ],
+  "route_guards": [
+    {
+      "name": "user_dashboard",
+      "requested": "/dashboard",
+      "finalUrl": "http://localhost:5173/login?redirect=/dashboard",
+      "status": "PASS"
+    },
+    {
+      "name": "user_cart",
+      "requested": "/cart",
+      "finalUrl": "http://localhost:5173/login?redirect=/cart",
+      "status": "PASS"
+    },
+    {
+      "name": "user_learning_191",
+      "requested": "/learning/191",
+      "finalUrl": "http://localhost:5173/login?redirect=/learning/191",
+      "status": "PASS"
+    },
+    {
+      "name": "provider_root",
+      "requested": "/provider",
+      "finalUrl": "http://localhost:5173/login?redirect=/provider/dashboard",
+      "status": "PASS"
+    },
+    {
+      "name": "provider_sales",
+      "requested": "/provider/sales",
+      "finalUrl": "http://localhost:5173/login?redirect=/provider/sales",
+      "status": "PASS"
+    },
+    {
+      "name": "reviewer_root",
+      "requested": "/reviewer",
+      "finalUrl": "http://localhost:5173/login?redirect=/reviewer/dashboard",
+      "status": "PASS"
+    },
+    {
+      "name": "reviewer_commissions",
+      "requested": "/reviewer/commissions",
+      "finalUrl": "http://localhost:5173/login?redirect=/reviewer/commissions",
+      "status": "PASS"
+    },
+    {
+      "name": "admin_root",
+      "requested": "/admin",
+      "finalUrl": "http://localhost:5173/login?redirect=/admin/dashboard",
+      "status": "PASS"
+    },
+    {
+      "name": "admin_commerce",
+      "requested": "/admin/commerce",
+      "finalUrl": "http://localhost:5173/login?redirect=/admin/commerce",
+      "status": "PASS"
+    },
+    {
+      "name": "admin_reviews",
+      "requested": "/admin/reviews",
+      "finalUrl": "http://localhost:5173/login?redirect=/admin/reviews",
+      "status": "PASS"
+    }
+  ],
+  "responsive_matrix": [
+    {
+      "viewport": "320x640",
+      "path": "/",
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "320x640",
+      "path": "/courses",
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "320x640",
+      "path": "/courses/191",
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "320x640",
+      "path": "/login",
+      "scrollWidth": 320,
+      "innerWidth": 320,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "375x812",
+      "path": "/",
+      "scrollWidth": 375,
+      "innerWidth": 375,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "375x812",
+      "path": "/courses",
+      "scrollWidth": 375,
+      "innerWidth": 375,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "375x812",
+      "path": "/courses/191",
+      "scrollWidth": 375,
+      "innerWidth": 375,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "375x812",
+      "path": "/login",
+      "scrollWidth": 375,
+      "innerWidth": 375,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "768x1024",
+      "path": "/",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "768x1024",
+      "path": "/courses",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "768x1024",
+      "path": "/courses/191",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "768x1024",
+      "path": "/login",
+      "scrollWidth": 768,
+      "innerWidth": 768,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "1024x768",
+      "path": "/",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "1024x768",
+      "path": "/courses",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "1024x768",
+      "path": "/courses/191",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "1024x768",
+      "path": "/login",
+      "scrollWidth": 1024,
+      "innerWidth": 1024,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "1440x900",
+      "path": "/",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "1440x900",
+      "path": "/courses",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "1440x900",
+      "path": "/courses/191",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "1440x900",
+      "path": "/login",
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "1920x1080",
+      "path": "/",
+      "scrollWidth": 1920,
+      "innerWidth": 1920,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "1920x1080",
+      "path": "/courses",
+      "scrollWidth": 1920,
+      "innerWidth": 1920,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "1920x1080",
+      "path": "/courses/191",
+      "scrollWidth": 1920,
+      "innerWidth": 1920,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": "1920x1080",
+      "path": "/login",
+      "scrollWidth": 1920,
+      "innerWidth": 1920,
+      "overflow": false,
+      "status": "PASS"
+    }
+  ],
+  "interactive_checks": [
+    {
+      "check": "courses_search_postgresql",
+      "status": "PASS"
+    }
+  ],
+  "console_errors": [],
+  "page_errors": [],
+  "http_500": []
+}

@@ -123,7 +123,7 @@ async function confirmCancel() {
   try {
     await cancelMyAvailabilityRequest(cancelTarget.value.maYeuCau, cancelReason.value.trim())
     cancelOpen.value = false
-    feedback.value = `Đã hủy yêu cầu tạm ngừng #${cancelTarget.value.maYeuCau}.`
+    feedback.value = 'Đã hủy yêu cầu tạm ngừng nhận nhiệm vụ.'
     await loadData()
   } catch (err) {
     cancelError.value = extractApiError(err, 'Không thể hủy yêu cầu tạm ngừng.')
@@ -231,7 +231,7 @@ onMounted(loadData)
         </thead>
         <tbody class="divide-y divide-border/70">
           <tr v-for="req in items" :key="req.maYeuCau" class="hover:bg-subtle/40">
-            <td class="px-4 py-3 font-mono font-bold text-navy">#{{ req.maYeuCau }}</td>
+            <td class="px-4 py-3 font-semibold text-navy">Yêu cầu tạm ngừng</td>
             <td class="px-4 py-3 tabular-nums">
               <p class="font-medium text-navy">{{ formatDateTimeVi(req.ngayBatDau) }}</p>
               <p class="text-muted">→ {{ formatDateTimeVi(req.ngayKetThuc) }}</p>
@@ -268,7 +268,7 @@ onMounted(loadData)
     <!-- Cancel Modal -->
     <div v-if="cancelOpen && cancelTarget" class="fixed inset-0 z-50 flex items-center justify-center bg-navy/40 p-4 backdrop-blur-[2px]">
       <div class="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-2xl" role="dialog" aria-modal="true" aria-label="Hủy yêu cầu tạm ngừng">
-        <h2 class="text-base font-bold text-navy">Hủy yêu cầu tạm ngừng #{{ cancelTarget.maYeuCau }}</h2>
+        <h2 class="text-base font-bold text-navy">Hủy yêu cầu tạm ngừng</h2>
         <UiAlert v-if="cancelError" class="mt-3" variant="danger" :message="cancelError" />
         <label class="mt-4 block text-xs font-semibold text-navy">
           Lý do hủy <span class="text-danger">*</span>

@@ -1,0 +1,1 @@
+import{O as e,c as t}from"./runtime-core.esm-bundler-DJwa5f-T.js";import n from"./ReviewerAssignmentsView-ZifmJ0Fm.js";var r={__name:`PendingCourses`,setup(r){return(r,i)=>(e(),t(n,{"default-target-type":`COURSE`}))}};export{r as default};

@@ -25,7 +25,6 @@ const form = reactive({
   khoangThongKeGio: 168,
   nguongCanhBao: 2,
   nguongKhoaTaiKhoan: 4,
-  thoiGianTamNgungToiDaNgay: 30,
   tinhViPhamHetHan: true,
   tuDongKhoa: true,
   uuTienTuyetDoiChuyenMonChinh: false,
@@ -39,7 +38,6 @@ function applyConfig(cfg) {
   form.khoangThongKeGio = Number(cfg.khoangThongKeGio)
   form.nguongCanhBao = Number(cfg.nguongCanhBao)
   form.nguongKhoaTaiKhoan = Number(cfg.nguongKhoaTaiKhoan)
-  form.thoiGianTamNgungToiDaNgay = Number(cfg.thoiGianTamNgungToiDaNgay)
   form.tinhViPhamHetHan = Boolean(cfg.tinhViPhamHetHan)
   form.tuDongKhoa = Boolean(cfg.tuDongKhoa)
   form.uuTienTuyetDoiChuyenMonChinh = Boolean(cfg.uuTienTuyetDoiChuyenMonChinh)
@@ -95,7 +93,7 @@ onMounted(loadData)
         <p class="text-xs font-semibold uppercase tracking-wider text-teal">Tham số vận hành</p>
         <h1 class="mt-1 text-2xl font-bold tracking-tight text-navy">Cấu hình hệ thống phân công</h1>
         <p class="mt-1 text-sm text-muted">
-          Quản lý tập trung bảng <code>CauHinhPhanCong</code>. Cập nhật không tự động khóa hàng loạt hoặc sửa đổi dữ liệu lịch sử.
+          Cập nhật không tự động khóa hàng loạt hoặc sửa đổi dữ liệu lịch sử.
           <span v-if="lastUpdated" class="ml-1 tabular-nums">(Lưu gần nhất: {{ formatDateTimeVi(lastUpdated) }})</span>
         </p>
       </div>
@@ -120,7 +118,7 @@ onMounted(loadData)
       <section class="rounded-xl border border-border bg-surface p-5 space-y-4">
         <div class="flex items-center gap-2 border-b border-border/70 pb-3">
           <Settings2 :size="16" class="text-teal" aria-hidden="true" />
-          <h2 class="text-sm font-bold text-navy">Tải công việc, thời hạn & tạm ngừng</h2>
+          <h2 class="text-sm font-bold text-navy">Tải công việc và thời hạn</h2>
         </div>
 
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -139,10 +137,6 @@ onMounted(loadData)
           <label class="block text-xs font-semibold text-navy">
             Tái phân công tối đa (lần)
             <input v-model.number="form.soLanTaiPhanCongToiDa" type="number" min="1" max="20" required class="mt-1.5 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm tabular-nums focus:border-teal focus:outline-none" />
-          </label>
-          <label class="block text-xs font-semibold text-navy">
-            Tạm ngừng tối đa (ngày)
-            <input v-model.number="form.thoiGianTamNgungToiDaNgay" type="number" min="1" max="180" required class="mt-1.5 w-full rounded-lg border border-border bg-canvas px-3 py-2 text-sm tabular-nums focus:border-teal focus:outline-none" />
           </label>
         </div>
       </section>
@@ -174,7 +168,7 @@ onMounted(loadData)
         <h2 class="border-b border-border/70 pb-3 text-sm font-bold text-navy">Chính sách tự động</h2>
         <label class="flex items-start gap-3 rounded-lg border border-border/80 bg-canvas p-3 text-xs">
           <input v-model="form.tinhViPhamHetHan" type="checkbox" class="mt-0.5 size-4 rounded border-border text-teal focus:ring-teal" />
-          <span><strong class="text-navy">Tính vi phạm khi hết hạn tiếp nhận</strong><br /><span class="text-muted">Ghi nhận vi phạm EXPIRED_ACCEPTANCE khi chuyên gia bỏ lỡ hạn tiếp nhận.</span></span>
+          <span><strong class="text-navy">Tính vi phạm khi hết hạn tiếp nhận</strong><br /><span class="text-muted">Ghi nhận vi phạm khi chuyên gia bỏ lỡ hạn tiếp nhận.</span></span>
         </label>
         <label class="flex items-start gap-3 rounded-lg border border-border/80 bg-canvas p-3 text-xs">
           <input v-model="form.tuDongKhoa" type="checkbox" class="mt-0.5 size-4 rounded border-border text-teal focus:ring-teal" />

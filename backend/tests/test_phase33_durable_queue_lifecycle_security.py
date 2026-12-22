@@ -274,8 +274,19 @@ def test_full_api_workflow_e2e_and_sec02_closure_on_postgres(pg_db: Session, ena
     now = _now_utc()
     admin_u = _mk_user(pg_db, "ADMIN")
     normal_u = _mk_user(pg_db, "USER")
-    prov_u, _ = _mk_provider(pg_db)
+    from models import NhaCungCapDanhMuc
+
+    prov_u, prov_profile = _mk_provider(pg_db)
     cat, spec = _mk_cat_and_spec(pg_db, "E2E")
+    pg_db.add(
+        NhaCungCapDanhMuc(
+            maNhaCungCap=prov_profile.maNhaCungCap,
+            maDanhMuc=cat.maDanhMuc,
+            trangThai="ACTIVE",
+            ngayCapQuyen=now,
+        )
+    )
+    pg_db.flush()
 
     exp_a_u, exp_a = _mk_expert(pg_db, spec, years=9)
     exp_b_u, exp_b = _mk_expert(pg_db, spec, years=5)
@@ -490,6 +501,15 @@ def test_full_api_workflow_e2e_and_sec02_closure_on_postgres(pg_db: Session, ena
 
     # 9. WAITING_ELIGIBLE wake-up when ADMIN verifies a new expert
     cat_wait, spec_wait = _mk_cat_and_spec(pg_db, "Wait")
+    pg_db.add(
+        NhaCungCapDanhMuc(
+            maNhaCungCap=prov_profile.maNhaCungCap,
+            maDanhMuc=cat_wait.maDanhMuc,
+            trangThai="ACTIVE",
+            ngayCapQuyen=now,
+        )
+    )
+    pg_db.flush()
     c_wait = workflow_service.create_provider_course(
         pg_db,
         prov_u.maNguoiDung,
