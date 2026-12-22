@@ -274,6 +274,23 @@ def get_my_order_detail(
     return _run_commerce(order_payment_service.get_my_order_detail, db, user, order_id)
 
 
+@router.post("/orders/{order_id}/verify-payment", response_model=OrderResponse)
+def verify_my_order_payment(
+    order_id: int,
+    request: Request,
+    user: Annotated[NguoiDung, Depends(require_roles("USER"))],
+    db: Annotated[Session, Depends(get_db)],
+) -> OrderResponse:
+    client_ip = (request.client.host if request.client else "127.0.0.1") or "127.0.0.1"
+    return _run_commerce(
+        order_payment_service.sync_vnpay_order_via_querydr,
+        db,
+        user,
+        order_id,
+        client_ip=client_ip,
+    )
+
+
 @router.get("/orders/{order_id}/status", response_model=OrderStatusResponse)
 def get_my_order_status(
     order_id: int,

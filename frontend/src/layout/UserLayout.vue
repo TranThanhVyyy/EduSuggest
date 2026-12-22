@@ -1,4 +1,5 @@
 <script setup>
+import FloatingZaloSupport from '@/components/user/FloatingZaloSupport.vue'
 import UserFooter from '@/components/user/UserFooter.vue'
 import UserHeader from '@/components/user/UserHeader.vue'
 </script>
@@ -10,5 +11,6 @@ import UserHeader from '@/components/user/UserHeader.vue'
       <RouterView />
     </main>
     <UserFooter />
+    <FloatingZaloSupport />
   </div>
 </template>

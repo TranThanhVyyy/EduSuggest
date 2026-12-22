@@ -29,7 +29,7 @@ const DISCIPLINE_META = {
 }
 
 const VIOLATION_STATUS_META = {
-  PENDING_REVIEW: { label: 'Chờ ADMIN xem xét', tone: 'warning' },
+  PENDING_REVIEW: { label: 'Chờ Quản trị viên xem xét', tone: 'warning' },
   CONFIRMED: { label: 'Đã xác nhận vi phạm', tone: 'danger' },
   EXEMPTED: { label: 'Đã miễn trừ', tone: 'success' },
 }
@@ -84,7 +84,7 @@ onMounted(loadData)
       v-if="policy"
       variant="info"
       title="Chính sách kỷ luật hiện hành"
-      :message="`Cửa sổ thống kê: ${policy.windowHours} giờ liên tục · Cảnh báo từ ${policy.warningThreshold} vi phạm · Cảnh báo cuối ở ${policy.finalWarningThreshold} vi phạm · Tự động khóa từ ${policy.lockThreshold} vi phạm CONFIRMED (chỉ ADMIN có quyền mở khóa). Việc đánh giá REJECTED hoặc NEEDS_REVISION cho khóa học KHÔNG phải vi phạm kỷ luật.`"
+      :message="`Cửa sổ thống kê: ${policy.windowHours} giờ liên tục · Cảnh báo từ ${policy.warningThreshold} vi phạm · Cảnh báo cuối ở ${policy.finalWarningThreshold} vi phạm · Tự động khóa từ ${policy.lockThreshold} vi phạm đã xác nhận (chỉ Quản trị viên có quyền mở khóa). Việc đánh giá Từ chối hoặc Yêu cầu chỉnh sửa cho khóa học KHÔNG phải vi phạm kỷ luật.`"
     />
 
     <div v-if="loading" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -94,7 +94,7 @@ onMounted(loadData)
     <template v-else-if="summary">
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <UiStatCard
-          title="Vi phạm CONFIRMED"
+          title="Vi phạm đã xác nhận"
           :value="`${summary.confirmedViolationsInWindow} / ${summary.lockThreshold}`"
           :description="`Trong cửa sổ ${summary.windowHours} giờ`"
           :icon="ShieldAlert"
@@ -112,12 +112,12 @@ onMounted(loadData)
         <UiStatCard
           title="Chờ ADMIN xem xét"
           :value="summary.pendingReviewCount"
-          description="Trạng thái PENDING_REVIEW"
+          description="Đang chờ Quản trị viên xử lý"
           size="sm"
         />
         <UiStatCard
           title="Chu kỳ kỷ luật"
-          :value="`Chu kỳ #${summary.currentCycle}`"
+          :value="`Chu kỳ ${summary.currentCycle}`"
           :description="DISCIPLINE_META[summary.disciplineLevel]?.label || summary.disciplineLevel"
           size="sm"
         />
@@ -139,8 +139,8 @@ onMounted(loadData)
         >
           <option value="">Tất cả trạng thái</option>
           <option value="PENDING_REVIEW">Chờ xem xét</option>
-          <option value="CONFIRMED">Đã xác nhận (CONFIRMED)</option>
-          <option value="EXEMPTED">Đã miễn trừ (EXEMPTED)</option>
+          <option value="CONFIRMED">Đã xác nhận</option>
+          <option value="EXEMPTED">Đã miễn trừ</option>
         </select>
       </div>
 
@@ -164,13 +164,13 @@ onMounted(loadData)
           </thead>
           <tbody class="divide-y divide-border/70">
             <tr v-for="vp in violations" :key="vp.maViPham" class="hover:bg-subtle/40">
-              <td class="px-4 py-3 font-mono font-bold text-navy">Vi phạm #{{ vp.maViPham }} · Mã #{{ vp.maPhanCong }}</td>
+              <td class="px-4 py-3 font-semibold text-navy">Ghi nhận vi phạm</td>
               <td class="px-4 py-3 max-w-sm">
                 <p class="font-semibold text-navy">{{ vp.loaiViPham }}</p>
                 <p v-if="vp.maLyDoTuChoi" class="font-mono text-[11px] text-muted">{{ vp.maLyDoTuChoi }}</p>
                 <p v-if="vp.lyDo" class="mt-0.5 text-slate-600">{{ vp.lyDo }}</p>
               </td>
-              <td class="px-4 py-3 font-mono text-navy">#{{ vp.chuKyKyLuatSo }}</td>
+              <td class="px-4 py-3 text-navy">Chu kỳ {{ vp.chuKyKyLuatSo }}</td>
               <td class="px-4 py-3 tabular-nums text-ink">{{ formatDateTimeVi(vp.ngayViPham) }}</td>
               <td class="px-4 py-3">
                 <UiStatusBadge

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   CheckCircle2,
   Edit3,
@@ -12,6 +12,7 @@ import {
   Users,
   X,
 } from 'lucide-vue-next'
+import PaginationControls from '@/components/reviewer/PaginationControls.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
@@ -52,6 +53,13 @@ const form = reactive({
   danhMucIds: [],
 })
 
+function formatGroupLabel(raw) {
+  const val = String(raw || '').trim()
+  if (!val) return 'Khác'
+  if (val.toUpperCase() === 'OFFICIAL_DATASET') return 'Chuyên môn Công nghệ Thông tin'
+  return val
+}
+
 const availableGroups = computed(() => {
   const set = new Set(SUGGESTED_GROUPS)
   for (const item of specialties.value) {
@@ -76,6 +84,16 @@ const filteredSpecialties = computed(() => {
 const activeCount = computed(
   () => specialties.value.filter((item) => item.trangThai === 'ACTIVE').length,
 )
+
+const currentPage = ref(1)
+const pageSize = ref(10)
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredSpecialties.value.length / pageSize.value)))
+const paginatedSpecialties = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return filteredSpecialties.value.slice(start, start + pageSize.value)
+})
+watch([searchQuery, selectedGroup, selectedStatus, pageSize], () => { currentPage.value = 1 })
+watch(totalPages, (pages) => { if (currentPage.value > pages) currentPage.value = pages })
 
 function unwrapError(error, fallback) {
   return error.response?.data?.detail || fallback
@@ -286,7 +304,7 @@ onBeforeUnmount(() => {
         <select v-model="selectedGroup" class="ui-input h-9 w-52 text-xs">
           <option value="">Tất cả nhóm chuyên môn</option>
           <option v-for="group in availableGroups" :key="group" :value="group">
-            {{ group }}
+            {{ formatGroupLabel(group) }}
           </option>
         </select>
 
@@ -342,7 +360,7 @@ onBeforeUnmount(() => {
           </thead>
           <tbody class="divide-y divide-border/60">
             <tr
-              v-for="item in filteredSpecialties"
+              v-for="item in paginatedSpecialties"
               :key="item.maChuyenMon"
               class="align-middle transition-colors hover:bg-background/70"
             >
@@ -355,7 +373,7 @@ onBeforeUnmount(() => {
               <td class="whitespace-nowrap px-5 py-3.5">
                 <span class="inline-flex items-center gap-1 rounded-lg bg-subtle px-2.5 py-1 text-xs font-medium text-navy">
                   <Layers :size="12" class="text-slate-400" aria-hidden="true" />
-                  <span>{{ item.nhomChuyenMon }}</span>
+                  <span>{{ formatGroupLabel(item.nhomChuyenMon) }}</span>
                 </span>
               </td>
               <td class="px-5 py-3.5">
@@ -418,6 +436,18 @@ onBeforeUnmount(() => {
             </tr>
           </tbody>
         </table>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-4 py-2">
+        <select v-model.number="pageSize" aria-label="Số dòng mỗi trang" class="ui-input h-8 w-24 text-xs">
+          <option :value="10">10 / trang</option>
+          <option :value="20">20 / trang</option>
+          <option :value="50">50 / trang</option>
+        </select>
+        <PaginationControls
+          v-model="currentPage"
+          :total-pages="totalPages"
+          :total-items="filteredSpecialties.length"
+        />
       </div>
     </div>
 

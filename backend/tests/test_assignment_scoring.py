@@ -197,29 +197,28 @@ def test_19_and_20_consistent_rounding_and_explanation_matches_total():
         s.specialtyScore + s.workloadScore + s.experienceScore + s.fairnessScore
         == s.totalScore
     )
-    assert "81.71/100" in s.explanationText
+    assert "Khớp chuyên môn chính" in s.explanationText
     assert "2/5" in s.explanationText
+    assert "/100" not in s.explanationText
     jsonb = s.to_jsonb()
     assert jsonb["scoringVersion"] == SCORING_VERSION
     assert jsonb["totalScore"] == 81.71
 
 
-def test_21_secondary_beats_primary_when_default_mode_and_total_higher():
+def test_21_priority_tiering_ranks_primary_before_secondary():
     primary_busy = _cand(
         expert_id=1, match_type="PRIMARY", active=4, max_assign=5, years=2, last_assigned=NOW
-    )  # 50 + 6 + 2 + 0 = 58.00
+    )
     secondary_free = _cand(
         expert_id=2, match_type="SECONDARY", active=0, max_assign=5, years=10, last_assigned=None
-    )  # 35 + 30 + 10 + 10 = 85.00
+    )
 
     ranked = rank_candidates_pure(
         [primary_busy, secondary_free],
         evaluated_at=NOW,
         absolute_primary_priority=False,
     )
-    assert [r.maChuyenGia for r in ranked] == [2, 1]
-    assert ranked[0].score.totalScore == Decimal("85.00")
-    assert ranked[1].score.totalScore == Decimal("58.00")
+    assert [r.maChuyenGia for r in ranked] == [1, 2]
 
 
 def test_22_absolute_primary_priority_ranks_primary_first_without_changing_score():
@@ -264,7 +263,7 @@ def test_24_ranking_independent_of_query_order():
     ]
     r_fwd = [r.maChuyenGia for r in rank_candidates_pure(cands, evaluated_at=NOW)]
     r_rev = [r.maChuyenGia for r in rank_candidates_pure(list(reversed(cands)), evaluated_at=NOW)]
-    assert r_fwd == r_rev == [10, 20, 30]
+    assert r_fwd == r_rev == [20, 30, 10]
 
 
 def test_25_empty_candidate_list_returns_empty():

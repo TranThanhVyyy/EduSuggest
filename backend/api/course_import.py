@@ -21,8 +21,16 @@ router = APIRouter(tags=["course-import"])
 
 
 def _handle(fn, *args, **kwargs):
+    from fastapi.responses import JSONResponse
+    from service.provider_specialization_service import ProviderCategoryUnauthorizedError
+
     try:
         return fn(*args, **kwargs)
+    except ProviderCategoryUnauthorizedError as exc:
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={"detail": str(exc), "code": exc.code},
+        )
     except WorkflowNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except WorkflowForbiddenError as exc:
@@ -38,7 +46,7 @@ def get_public_catalog_summary(db: Annotated[Session, Depends(get_db)]) -> dict[
         SELECT
             (SELECT COUNT(*) FROM "DanhMuc") AS "totalCategories",
             (SELECT COUNT(*) FROM "KhoaHoc" WHERE "trangThaiDuyet" = 'APPROVED' AND "trangThaiHienThi" = 'VISIBLE') AS "visibleCourses",
-            (SELECT COUNT(*) FROM "TaiLieu" WHERE "trangThaiDuyet" = 'APPROVED' AND "trangThaiHienThi" = 'VISIBLE') AS "visibleMaterials"
+            (SELECT COUNT(*) FROM "TaiLieu" WHERE "trangThaiDuyet" = 'APPROVED' AND "trangThaiHienThi" = 'VISIBLE' AND "maKhoaHoc" IS NULL AND "maBaiHoc" IS NULL) AS "visibleMaterials"
     """)).mappings().first()
     return {
         "totalCategories": int(row["totalCategories"] or 0),

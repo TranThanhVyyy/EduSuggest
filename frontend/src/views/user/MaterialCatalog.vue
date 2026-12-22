@@ -158,7 +158,7 @@ function resetFilters() {
           <p class="ui-eyebrow">Thư viện mở EduSuggest-UTE</p>
           <h1 class="ui-page-title mt-2">Tài liệu học tập chuyên khảo</h1>
           <p class="mt-2 max-w-2xl text-sm leading-relaxed text-muted">
-            Khám phá tài liệu độc lập và học liệu chuyên sâu được kiểm duyệt bởi các chuyên gia học thuật.
+            Khám phá thư viện tài liệu độc lập miễn phí đã được chuyên gia học thuật kiểm duyệt. Tài liệu đính kèm bài học sẽ mở khi bạn đăng ký khóa học tương ứng.
           </p>
         </div>
         <button

@@ -226,15 +226,19 @@ def list_recommendation_courses(db: Session) -> list[KhoaHoc]:
     return list(db.scalars(statement).unique().all())
 
 
-def get_recommendation_course(db: Session, course_id: int) -> KhoaHoc | None:
+def get_recommendation_course(
+    db: Session, course_id: int, *, include_hidden_approved: bool = False
+) -> KhoaHoc | None:
+    filters = [
+        KhoaHoc.maKhoaHoc == course_id,
+        KhoaHoc.trangThaiDuyet == "APPROVED",
+    ]
+    if not include_hidden_approved:
+        filters.append(KhoaHoc.trangThaiHienThi == "VISIBLE")
     statement = (
         select(KhoaHoc)
         .options(*_recommendation_course_options())
-        .where(
-            KhoaHoc.maKhoaHoc == course_id,
-            KhoaHoc.trangThaiDuyet == "APPROVED",
-            KhoaHoc.trangThaiHienThi == "VISIBLE",
-        )
+        .where(*filters)
     )
     return db.scalars(statement).unique().first()
 
@@ -307,7 +311,6 @@ def list_recommendation_materials_for_enrolled_course(
             DangKyKhoaHoc.trangThaiQuyenHoc == "ACTIVE",
             KhoaHoc.maKhoaHoc == course_id,
             KhoaHoc.trangThaiDuyet == "APPROVED",
-            KhoaHoc.trangThaiHienThi == "VISIBLE",
             TaiLieu.trangThaiDuyet == "APPROVED",
             TaiLieu.trangThaiHienThi == "VISIBLE",
         )
@@ -485,6 +488,8 @@ def list_public_materials(
     base_filters = [
         TaiLieu.trangThaiDuyet == "APPROVED",
         TaiLieu.trangThaiHienThi == "VISIBLE",
+        TaiLieu.maKhoaHoc.is_(None),
+        TaiLieu.maBaiHoc.is_(None),
     ]
     if query:
         base_filters.append(
@@ -514,15 +519,21 @@ def list_public_materials(
     return items, total
 
 
-def get_public_material(db: Session, material_id: int) -> TaiLieu | None:
+def get_public_material(
+    db: Session, material_id: int, *, standalone_only: bool = False
+) -> TaiLieu | None:
+    filters = [
+        TaiLieu.maTaiLieu == material_id,
+        TaiLieu.trangThaiDuyet == "APPROVED",
+        TaiLieu.trangThaiHienThi == "VISIBLE",
+    ]
+    if standalone_only:
+        filters.append(TaiLieu.maKhoaHoc.is_(None))
+        filters.append(TaiLieu.maBaiHoc.is_(None))
     statement = (
         select(TaiLieu)
         .options(*_material_options())
-        .where(
-            TaiLieu.maTaiLieu == material_id,
-            TaiLieu.trangThaiDuyet == "APPROVED",
-            TaiLieu.trangThaiHienThi == "VISIBLE",
-        )
+        .where(*filters)
     )
     return db.scalars(statement).first()
 
@@ -572,6 +583,8 @@ def list_standalone_recommendation_materials(db: Session) -> list[TaiLieu]:
         .where(
             TaiLieu.trangThaiDuyet == "APPROVED",
             TaiLieu.trangThaiHienThi == "VISIBLE",
+            TaiLieu.maKhoaHoc.is_(None),
+            TaiLieu.maBaiHoc.is_(None),
         )
         .order_by(TaiLieu.maTaiLieu.asc())
     )

@@ -216,6 +216,12 @@ const routes = [
         component: () => import('@/views/admin/AdminToolsView.vue'),
         meta: { title: 'Công cụ học tập', adminSection: 'Nội dung & Kiểm duyệt', requiresRole: 'ADMIN' },
       },
+      {
+        path: 'course-reviews',
+        name: 'admin-course-reviews',
+        component: () => import('@/views/admin/AdminCourseReviewsView.vue'),
+        meta: { title: 'Quản lý đánh giá khóa học', adminSection: 'Nội dung & Kiểm duyệt', requiresRole: 'ADMIN' },
+      },
       ...[
         ['users', 'admin-users', 'Tài khoản', 'users'],
         ['reviewers', 'admin-reviewers', 'Chuyên gia', 'reviewers'],
@@ -291,9 +297,7 @@ const routes = [
       },
       {
         path: 'availability',
-        name: 'admin-availability',
-        component: () => import('@/views/admin/AdminAvailabilityView.vue'),
-        meta: { title: 'Yêu cầu tạm ngừng', adminSection: 'Điều hành chuyên gia', requiresRole: 'ADMIN' },
+        redirect: { name: 'admin-expert-overview' },
       },
       {
         path: 'assignment-config',
@@ -370,9 +374,7 @@ const routes = [
       },
       {
         path: 'availability',
-        name: 'reviewer-availability',
-        component: () => import('@/views/reviewer/ReviewerAvailabilityView.vue'),
-        meta: { title: 'Tạm ngừng nhận nhiệm vụ', requiresRole: 'EXPERT' },
+        redirect: { name: 'reviewer-dashboard' },
       },
       {
         path: 'notifications',
@@ -457,6 +459,12 @@ const routes = [
         name: 'provider-sales',
         component: () => import('@/views/provider/ProviderSalesView.vue'),
         meta: { title: 'Doanh thu & Bán hàng', providerSection: 'Biên soạn', requiresRole: 'PROVIDER' },
+      },
+      {
+        path: 'course-reviews',
+        name: 'provider-course-reviews',
+        component: () => import('@/views/provider/ProviderCourseReviewsView.vue'),
+        meta: { title: 'Đánh giá học viên', providerSection: 'Biên soạn', requiresRole: 'PROVIDER' },
       },
       {
         path: 'profile',

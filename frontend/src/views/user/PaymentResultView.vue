@@ -26,6 +26,7 @@ import {
   formatVnd,
   generateIdempotencyKey,
   initiatePayment,
+  verifyOrderPayment,
   verifyVnpayReturn,
 } from '@/service/commerceApiService'
 import { fetchMyEnrollments } from '@/service/userApiService'
@@ -159,7 +160,8 @@ async function refreshUserEnrollments() {
   }
 }
 
-async function fetchStatusFromServer({ isPoll = false } = {}) {
+async function fetchStatusFromServer({ isPoll = false, forceVerify = false } = {}) {
+  let verifiedVnpayReturn = false
   if (!isPoll && hasVnpayReturnParams.value && !resolvedOrderId.value) {
     loading.value = true
     errorMessage.value = ''
@@ -175,6 +177,7 @@ async function fetchStatusFromServer({ isPoll = false } = {}) {
         loading.value = false
         return
       }
+      verifiedVnpayReturn = true
       if (verify.maDonHang) {
         resolvedOrderId.value = Number(verify.maDonHang)
       }
@@ -196,7 +199,19 @@ async function fetchStatusFromServer({ isPoll = false } = {}) {
   errorMessage.value = ''
 
   try {
-    const data = await fetchOrderDetail(orderId.value)
+    let data = await fetchOrderDetail(orderId.value)
+    // When order is still PENDING (e.g. localhost IPN unreachable), trigger server-to-server VNPay QueryDR
+    if (
+      data.trangThai === 'PENDING' &&
+      !vnpayCancelledByUser.value &&
+      (verifiedVnpayReturn || forceVerify || (!isPoll && pollAttempts.value === 0))
+    ) {
+      try {
+        data = await verifyOrderPayment(orderId.value)
+      } catch {
+        // Non-blocking fallback to current authoritative DB state
+      }
+    }
     order.value = data
 
     if (data.trangThai === 'PAID') {
@@ -463,7 +478,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="ui-button ui-button--primary inline-flex items-center gap-1.5"
-              @click="fetchStatusFromServer()"
+              @click="fetchStatusFromServer({ forceVerify: true })"
             >
               <RefreshCw :size="14" aria-hidden="true" />
               <span>Kiểm tra lại trạng thái</span>

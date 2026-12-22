@@ -1,46 +1,40 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
-import { Coins, ReceiptText, RefreshCw, ShieldCheck } from 'lucide-vue-next'
+import { onMounted, ref } from 'vue'
+import { Coins, ReceiptText, RefreshCw } from 'lucide-vue-next'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiEmptyState from '@/components/ui/UiEmptyState.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
-import { commerceErrorMessage, formatVnd } from '@/service/commerceApiService'
+import RevenueTrendChart from '@/components/shared/RevenueTrendChart.vue'
+import { commerceErrorMessage, formatCurrencyVnd } from '@/service/commerceApiService'
 import {
   fetchExpertCommissionByCourse,
   fetchExpertCommissionLedger,
   fetchExpertCommissionSummary,
+  fetchExpertRevenueAnalytics,
 } from '@/service/revenueSharingApiService'
 
-const env = ref('SANDBOX')
+const COMMISSION_ENV = 'SANDBOX'
 const dateFrom = ref('')
 const dateTo = ref('')
 const loading = ref(true)
 const errorMessage = ref('')
 
 const summary = ref(null)
+const analytics = ref(null)
 const byCourse = ref([])
 const ledgerData = ref({ total: 0, page: 1, pageSize: 20, items: [] })
 
 function buildParams() {
-  const params = { env: env.value }
+  const params = { env: COMMISSION_ENV }
   if (dateFrom.value) params.from = `${dateFrom.value}T00:00:00`
   if (dateTo.value) params.to = `${dateTo.value}T23:59:59`
   return params
 }
 
+import { formatDateTimeVi } from '@/service/adminPhase3ApiService'
+
 function formatDateTime(iso) {
-  if (!iso) return '—'
-  try {
-    return new Date(iso).toLocaleString('vi-VN', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  } catch {
-    return iso
-  }
+  return formatDateTimeVi(iso)
 }
 
 async function loadData(page = 1) {
@@ -48,24 +42,22 @@ async function loadData(page = 1) {
   errorMessage.value = ''
   try {
     const params = buildParams()
-    const [sum, courses, ledger] = await Promise.all([
+    const [sum, courses, ledger, an] = await Promise.all([
       fetchExpertCommissionSummary(params),
       fetchExpertCommissionByCourse(params),
       fetchExpertCommissionLedger({ ...params, page, pageSize: 20 }),
+      fetchExpertRevenueAnalytics('ALL').catch(() => null),
     ])
     summary.value = sum
     byCourse.value = Array.isArray(courses) ? courses : []
     ledgerData.value = ledger || { total: 0, page: 1, pageSize: 20, items: [] }
+    analytics.value = an
   } catch (error) {
     errorMessage.value = commerceErrorMessage(error, 'Không thể tải dữ liệu thu nhập kiểm duyệt.')
   } finally {
     loading.value = false
   }
 }
-
-watch(env, () => {
-  loadData(1)
-})
 
 onMounted(() => {
   loadData(1)
@@ -83,33 +75,6 @@ onMounted(() => {
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <div
-          class="inline-flex rounded-xl border border-border bg-subtle/70 p-1"
-          role="group"
-          aria-label="Môi trường thanh toán"
-        >
-          <button
-            type="button"
-            :class="[
-              'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
-              env === 'SANDBOX' ? 'bg-navy text-white' : 'text-slate-600 hover:text-navy',
-            ]"
-            @click="env = 'SANDBOX'"
-          >
-            Thử nghiệm (SANDBOX)
-          </button>
-          <button
-            type="button"
-            :class="[
-              'rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
-              env === 'LIVE' ? 'bg-teal-dark text-white' : 'text-slate-600 hover:text-navy',
-            ]"
-            @click="env = 'LIVE'"
-          >
-            Giao dịch thực (LIVE)
-          </button>
-        </div>
-
         <button
           type="button"
           class="ui-button ui-button--outline ui-button--sm inline-flex items-center gap-1.5 active:scale-[0.97]"
@@ -121,24 +86,6 @@ onMounted(() => {
         </button>
       </div>
     </header>
-
-    <!-- Environment Notice -->
-    <div
-      :class="[
-        'flex items-start gap-3 rounded-xl border px-4 py-3 text-xs',
-        env === 'SANDBOX'
-          ? 'border-amber/40 bg-amber/10 text-amber-dark'
-          : 'border-teal/30 bg-teal/5 text-teal-dark',
-      ]"
-    >
-      <ShieldCheck :size="16" class="mt-0.5 shrink-0" aria-hidden="true" />
-      <p>
-        {{
-          summary?.ghiChuMoiTruong ||
-          'Số liệu môi trường thử nghiệm (VNPAY Sandbox) chỉ phục vụ kiểm chứng nghiệp vụ, không phải số dư tiền thật và không thể rút.'
-        }}
-      </p>
-    </div>
 
     <!-- Date Filter -->
     <section class="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-surface p-4">
@@ -194,10 +141,10 @@ onMounted(() => {
         <article class="rounded-2xl border border-border bg-surface p-5">
           <p class="text-xs font-semibold text-muted">Tổng hoa hồng thuần</p>
           <p class="mt-2 text-2xl font-bold text-navy tabular-nums">
-            {{ formatVnd(summary.tongHoaHongThuan) }}
+            {{ formatCurrencyVnd(summary.tongHoaHongThuan) }}
           </p>
           <p class="mt-1 text-xs text-slate-600 tabular-nums">
-            Ghi nhận gộp: {{ formatVnd(summary.tongHoaHongGop) }}
+            Ghi nhận gộp: {{ formatCurrencyVnd(summary.tongHoaHongGop) }}
           </p>
         </article>
 
@@ -222,12 +169,47 @@ onMounted(() => {
         <article class="rounded-2xl border border-border bg-surface p-5">
           <p class="text-xs font-semibold text-muted">Điều chỉnh hoàn tiền</p>
           <p class="mt-2 text-2xl font-bold text-amber-dark tabular-nums">
-            {{ formatVnd(summary.dieuChinhHoanTien) }}
+            {{ formatCurrencyVnd(summary.dieuChinhHoanTien) }}
           </p>
           <p class="mt-1 text-xs text-slate-600 tabular-nums">
             {{ summary.soButToanDieuChinh }} bút toán đảo ngược
           </p>
         </article>
+      </section>
+
+      <!-- Unified Expert Analytics Summary & Chart -->
+      <section v-if="analytics" class="space-y-4">
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <article class="rounded-2xl border border-border bg-surface p-5">
+            <p class="text-xs font-semibold text-muted">Khóa học đã kiểm duyệt</p>
+            <p class="mt-2 text-2xl font-bold text-navy tabular-nums">{{ analytics.tongQuan.soKhoaHocDaKiemDuyet }}</p>
+            <p class="mt-1 text-xs text-slate-600 tabular-nums">
+              Đủ điều kiện hoa hồng: {{ analytics.tongQuan.soKhoaHocDuDieuKienHoaHong }} khóa
+            </p>
+          </article>
+          <article class="rounded-2xl border border-border bg-surface p-5">
+            <p class="text-xs font-semibold text-muted">Lượt mua khóa đủ điều kiện</p>
+            <p class="mt-2 text-2xl font-bold text-teal-dark tabular-nums">{{ analytics.tongQuan.soLuotMuaDuDieuKien }}</p>
+            <p class="mt-1 text-xs text-slate-600">Theo số liệu tổng hợp</p>
+          </article>
+          <article class="rounded-2xl border border-border bg-surface p-5">
+            <p class="text-xs font-semibold text-muted">Hoa hồng đã xác nhận</p>
+            <p class="mt-2 text-2xl font-bold text-navy tabular-nums">{{ formatCurrencyVnd(analytics.tongQuan.hoaHongXacNhan) }}</p>
+            <p class="mt-1 text-xs text-slate-600">Theo bản ghi phân chia doanh thu</p>
+          </article>
+          <article class="rounded-2xl border border-border bg-surface p-5">
+            <p class="text-xs font-semibold text-muted">Hoa hồng quy đổi lịch sử</p>
+            <p class="mt-2 text-2xl font-bold text-slate-700 tabular-nums">{{ formatCurrencyVnd(analytics.tongQuan.hoaHongLichSu) }}</p>
+            <p class="mt-1 text-xs text-slate-500">Chỉ ghi nhận khi có quyền hưởng hợp lệ</p>
+          </article>
+        </div>
+
+        <RevenueTrendChart
+          title="Biểu đồ thu nhập kiểm duyệt theo thời gian"
+          subtitle="Chỉ tính trên các khóa học có quyền hưởng hoa hồng hợp lệ."
+          :series="analytics.bieuDo"
+          empty-text="Chưa phát sinh hoa hồng trong số liệu tổng hợp."
+        />
       </section>
 
       <!-- By-Course Earnings Table -->
@@ -262,11 +244,11 @@ onMounted(() => {
               <tr v-for="c in byCourse" :key="c.maKhoaHoc">
                 <td class="py-3 pr-4 font-medium text-navy">{{ c.tieuDeKhoaHoc }}</td>
                 <td class="py-3 pr-4 tabular-nums text-navy">{{ c.soLuotBanHopLe }}</td>
-                <td class="py-3 pr-4 tabular-nums text-slate-700">{{ formatVnd(c.doanhThuCoSo) }}</td>
+                <td class="py-3 pr-4 tabular-nums text-slate-700">{{ formatCurrencyVnd(c.doanhThuCoSo) }}</td>
                 <td class="py-3 pr-4 tabular-nums text-slate-700">{{ c.tyLeApDungGanNhat }}%</td>
-                <td class="py-3 pr-4 tabular-nums text-amber-dark">{{ formatVnd(c.dieuChinhHoanTien) }}</td>
+                <td class="py-3 pr-4 tabular-nums text-amber-dark">{{ formatCurrencyVnd(c.dieuChinhHoanTien) }}</td>
                 <td class="py-3 text-right font-bold text-teal-dark tabular-nums">
-                  {{ formatVnd(c.hoaHongThuan) }}
+                  {{ formatCurrencyVnd(c.hoaHongThuan) }}
                 </td>
               </tr>
             </tbody>
@@ -322,14 +304,14 @@ onMounted(() => {
                 <td class="py-3 pr-4 tabular-nums text-slate-600">
                   v{{ row.phienBanChinhSach }} ({{ row.tyLeApDung }}%)
                 </td>
-                <td class="py-3 pr-4 tabular-nums text-slate-700">{{ formatVnd(row.soTienCoSo) }}</td>
+                <td class="py-3 pr-4 tabular-nums text-slate-700">{{ formatCurrencyVnd(row.soTienCoSo) }}</td>
                 <td
                   :class="[
                     'py-3 pr-4 text-right font-bold tabular-nums',
                     Number(row.soTienPhanChia) >= 0 ? 'text-teal-dark' : 'text-amber-dark',
                   ]"
                 >
-                  {{ formatVnd(row.soTienPhanChia) }}
+                  {{ formatCurrencyVnd(row.soTienPhanChia) }}
                 </td>
                 <td class="py-3 text-muted tabular-nums">{{ formatDateTime(row.ngayTao) }}</td>
               </tr>

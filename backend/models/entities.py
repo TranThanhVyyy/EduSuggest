@@ -55,7 +55,8 @@ class NguoiDung(Base):
         back_populates="nguoiDung"
     )
     donXinNhaCungCaps: Mapped[list[DonXinNhaCungCap]] = relationship(
-        back_populates="nguoiDung"
+        back_populates="nguoiDung",
+        foreign_keys="DonXinNhaCungCap.maNguoiDung",
     )
     chuyenGias: Mapped[list[ChuyenGia]] = relationship(
         back_populates="nguoiDung",
@@ -96,6 +97,10 @@ class NhaCungCapKhoaHoc(Base):
     )
     khoaHocs: Mapped[list[KhoaHoc]] = relationship(back_populates="nhaCungCap")
     taiLieus: Mapped[list[TaiLieu]] = relationship(back_populates="nhaCungCap")
+    danhMucQuyen: Mapped[list[NhaCungCapDanhMuc]] = relationship(
+        back_populates="nhaCungCap",
+        cascade="all, delete-orphan",
+    )
 
 
 class DonXinNhaCungCap(Base):
@@ -110,6 +115,17 @@ class DonXinNhaCungCap(Base):
     lyDoDangKy: Mapped[str] = mapped_column(Text, nullable=False)
     chuyenMon: Mapped[str | None] = mapped_column(String(255), nullable=True)
     gioiThieu: Mapped[str | None] = mapped_column(Text, nullable=True)
+    loaiDon: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default="INITIAL",
+        server_default="INITIAL",
+        index=True,
+    )
+    linkMinhChung: Mapped[str | None] = mapped_column(Text, nullable=True)
+    maNguoiXuLy: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("NguoiDung.maNguoiDung", ondelete="SET NULL"), nullable=True
+    )
     trangThai: Mapped[str] = mapped_column(
         String(50),
         nullable=False,
@@ -121,7 +137,73 @@ class DonXinNhaCungCap(Base):
     ngayGui: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     ngayXuLy: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
-    nguoiDung: Mapped[NguoiDung] = relationship(back_populates="donXinNhaCungCaps")
+    nguoiDung: Mapped[NguoiDung] = relationship(
+        back_populates="donXinNhaCungCaps",
+        foreign_keys=[maNguoiDung],
+    )
+    chiTietDanhMucs: Mapped[list[DonXinNhaCungCapDanhMuc]] = relationship(
+        back_populates="donXin",
+        cascade="all, delete-orphan",
+    )
+
+
+class DonXinNhaCungCapDanhMuc(Base):
+    __tablename__ = "DonXinNhaCungCapDanhMuc"
+    __table_args__ = (
+        UniqueConstraint("maDon", "maDanhMuc", name="uq_DonXinNhaCungCapDanhMuc_don_dm"),
+    )
+
+    maChiTiet: Mapped[int] = mapped_column(Integer, primary_key=True)
+    maDon: Mapped[int] = mapped_column(
+        Integer, ForeignKey("DonXinNhaCungCap.maDon", ondelete="CASCADE"), nullable=False, index=True
+    )
+    maDanhMuc: Mapped[int] = mapped_column(
+        Integer, ForeignKey("DanhMuc.maDanhMuc", ondelete="RESTRICT"), nullable=False
+    )
+    trangThai: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="PENDING", server_default="PENDING"
+    )
+    lyDoTuChoi: Mapped[str | None] = mapped_column(Text, nullable=True)
+    maNguoiXuLy: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("NguoiDung.maNguoiDung", ondelete="SET NULL"), nullable=True
+    )
+    ngayXuLy: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    donXin: Mapped[DonXinNhaCungCap] = relationship(back_populates="chiTietDanhMucs")
+    danhMuc: Mapped[DanhMuc] = relationship()
+
+
+class NhaCungCapDanhMuc(Base):
+    __tablename__ = "NhaCungCapDanhMuc"
+    __table_args__ = (
+        UniqueConstraint("maNhaCungCap", "maDanhMuc", name="uq_NhaCungCapDanhMuc_ncc_dm"),
+    )
+
+    maQuyenDanhMuc: Mapped[int] = mapped_column(Integer, primary_key=True)
+    maNhaCungCap: Mapped[int] = mapped_column(
+        Integer, ForeignKey("NhaCungCapKhoaHoc.maNhaCungCap", ondelete="CASCADE"), nullable=False
+    )
+    maDanhMuc: Mapped[int] = mapped_column(
+        Integer, ForeignKey("DanhMuc.maDanhMuc", ondelete="RESTRICT"), nullable=False
+    )
+    trangThai: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="ACTIVE", server_default="ACTIVE"
+    )
+    maDonNguon: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("DonXinNhaCungCap.maDon", ondelete="SET NULL"), nullable=True
+    )
+    maNguoiCapQuyen: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("NguoiDung.maNguoiDung", ondelete="SET NULL"), nullable=True
+    )
+    ngayCapQuyen: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    maNguoiThuHoi: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("NguoiDung.maNguoiDung", ondelete="SET NULL"), nullable=True
+    )
+    ngayThuHoi: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    lyDoThuHoi: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    nhaCungCap: Mapped[NhaCungCapKhoaHoc] = relationship(back_populates="danhMucQuyen")
+    danhMuc: Mapped[DanhMuc] = relationship()
 
 
 class DanhMuc(Base):
@@ -1621,3 +1703,89 @@ class PhanChiaDoanhThu(Base):
     chinhSach: Mapped[ChinhSachHoaHong] = relationship(foreign_keys=lambda: [PhanChiaDoanhThu.maChinhSach])
     quyenHuong: Mapped[QuyenHuongHoaHong | None] = relationship(foreign_keys=lambda: [PhanChiaDoanhThu.maQuyenHuong])
     nguoiHuong: Mapped[NguoiDung | None] = relationship(foreign_keys=lambda: [PhanChiaDoanhThu.maNguoiHuong])
+
+
+class DanhGiaKhoaHoc(Base):
+    """GĐ7.6 Learner Course Reviews & Ratings (strictly separate from DanhGiaChuyenGia)."""
+
+    __tablename__ = "DanhGiaKhoaHoc"
+    __table_args__ = (
+        UniqueConstraint("maNguoiDung", "maKhoaHoc", name="uq_DanhGiaKhoaHoc_user_course"),
+        CheckConstraint('"soSao" >= 1 AND "soSao" <= 5', name="ck_DanhGiaKhoaHoc_soSao_range"),
+        CheckConstraint(
+            "\"trangThai\" IN ('VISIBLE', 'REMOVED', 'HIDDEN')",
+            name="ck_DanhGiaKhoaHoc_trangThai",
+        ),
+        Index("ix_DanhGiaKhoaHoc_course_status_created", "maKhoaHoc", "trangThai", "ngayTao"),
+        Index("ix_DanhGiaKhoaHoc_status_created", "trangThai", "ngayTao"),
+        Index("ix_DanhGiaKhoaHoc_user", "maNguoiDung"),
+    )
+
+    maDanhGia: Mapped[int] = mapped_column(Integer, primary_key=True)
+    maNguoiDung: Mapped[int] = mapped_column(
+        Integer, ForeignKey("NguoiDung.maNguoiDung", ondelete="RESTRICT"), nullable=False
+    )
+    maKhoaHoc: Mapped[int] = mapped_column(
+        Integer, ForeignKey("KhoaHoc.maKhoaHoc", ondelete="RESTRICT"), nullable=False
+    )
+    soSao: Mapped[int] = mapped_column(Integer, nullable=False)
+    noiDung: Mapped[str | None] = mapped_column(Text, nullable=True)
+    trangThai: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="VISIBLE", server_default=text("'VISIBLE'")
+    )
+    phanHoiNhaPhatTrien: Mapped[str | None] = mapped_column(Text, nullable=True)
+    maNguoiPhanHoi: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("NguoiDung.maNguoiDung", ondelete="SET NULL"), nullable=True
+    )
+    ngayPhanHoi: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    lyDoAn: Mapped[str | None] = mapped_column(Text, nullable=True)
+    maNguoiXuLy: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("NguoiDung.maNguoiDung", ondelete="SET NULL"), nullable=True
+    )
+    ngayXuLy: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    ngayTao: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=text("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")
+    )
+    ngayCapNhat: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=text("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')")
+    )
+
+    nguoiDung: Mapped[NguoiDung] = relationship(foreign_keys=lambda: [DanhGiaKhoaHoc.maNguoiDung])
+    khoaHoc: Mapped[KhoaHoc] = relationship(foreign_keys=lambda: [DanhGiaKhoaHoc.maKhoaHoc])
+    nguoiPhanHoi: Mapped[NguoiDung | None] = relationship(foreign_keys=lambda: [DanhGiaKhoaHoc.maNguoiPhanHoi])
+    nguoiXuLy: Mapped[NguoiDung | None] = relationship(foreign_keys=lambda: [DanhGiaKhoaHoc.maNguoiXuLy])
+
+
+class TaiKhoanLienKet(Base):
+    __tablename__ = "TaiKhoanLienKet"
+    __table_args__ = (
+        CheckConstraint(
+            '"nhaCungCapXacThuc" IN (\'GOOGLE\')',
+            name="ck_TaiKhoanLienKet_nhaCungCap",
+        ),
+        UniqueConstraint(
+            "nhaCungCapXacThuc",
+            "dinhDanhBenNgoai",
+            name="uq_TaiKhoanLienKet_provider_sub",
+        ),
+        UniqueConstraint(
+            "maNguoiDung",
+            "nhaCungCapXacThuc",
+            name="uq_TaiKhoanLienKet_user_provider",
+        ),
+        Index("ix_TaiKhoanLienKet_maNguoiDung", "maNguoiDung"),
+        Index("ix_TaiKhoanLienKet_emailLienKet", "emailLienKet"),
+    )
+
+    maLienKet: Mapped[int] = mapped_column(Integer, primary_key=True)
+    maNguoiDung: Mapped[int] = mapped_column(
+        Integer, ForeignKey("NguoiDung.maNguoiDung", ondelete="CASCADE"), nullable=False
+    )
+    nhaCungCapXacThuc: Mapped[str] = mapped_column(String(32), nullable=False)
+    dinhDanhBenNgoai: Mapped[str] = mapped_column(String(255), nullable=False)
+    emailLienKet: Mapped[str] = mapped_column(String(255), nullable=False)
+    ngayLienKet: Mapped[datetime] = mapped_column(
+        DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP")
+    )
+
+    nguoiDung: Mapped[NguoiDung] = relationship(foreign_keys=lambda: [TaiKhoanLienKet.maNguoiDung])

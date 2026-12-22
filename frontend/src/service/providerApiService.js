@@ -31,10 +31,11 @@ function optionalNumber(value) {
 }
 
 export function mapProviderReview(review) {
+  const status = statusToUi[review.trangThai] || review.trangThai || ''
   return {
     ...review,
-    status: statusToUi[review.trangThai] || review.trangThai || '',
-    action: statusToUi[review.trangThai] || review.trangThai || 'Nhận xét',
+    status,
+    action: PROVIDER_STATUS_LABELS[status] || status || 'Nhận xét',
     feedback: review.ghiChu || review.noiDungDanhGia || '',
     createdAt: review.ngayTao || '',
   }
@@ -66,7 +67,7 @@ export function mapProviderCourse(course) {
     coverImageUrl: resolveMediaUrl(course.hinhAnh),
     rawCoverImageUrl: course.hinhAnh || '',
     categoryId: course.maDanhMuc == null ? '' : String(course.maDanhMuc),
-    category: course.maDanhMuc == null ? '' : `Mã danh mục ${course.maDanhMuc}`,
+    category: course.tenDanhMuc || (course.maDanhMuc == null ? '' : `Mã danh mục ${course.maDanhMuc}`),
     shortDescription: course.moTa || '',
     description: course.moTa || '',
     objectives: course.mucTieu || '',
@@ -79,13 +80,17 @@ export function mapProviderCourse(course) {
     price: course.gia,
     lessonCount: course.soLuongBaiHoc ?? lessons.length,
     buyerCount: Number(course.soNguoiMua ?? 0),
+    studentCount: Number(course.soHocVien ?? course.soNguoiMua ?? 0),
+    courseRevenue: Number(course.doanhThuKhoaHoc ?? 0),
     status: statusToUi[reviewStatus] || 'Draft',
     trangThaiDuyet: reviewStatus,
     visibility: course.trangThaiHienThi,
-    submittedAt: '',
+    submittedAt: course.ngayTaoHangDoi || course.ngayDuyet || '',
+    reviewedAt: course.ngayDuyet || '',
     updatedAt: course.ngayCapNhat || course.ngayTao || '',
     createdAt: course.ngayTao || '',
-    reviewerName: '',
+    reviewerName: course.chuyenGiaPhanCong || '',
+    assignmentStatus: course.trangThaiPhanCong || '',
     reviewFeedback: course.lyDoTuChoi || '',
     // The current schema has lessons but no chapter entity. Keep them in a single
     // display group; this group is never sent to or persisted by the backend.
@@ -100,6 +105,7 @@ export function mapProviderMaterial(material) {
     courseId: material.maKhoaHoc != null ? String(material.maKhoaHoc) : null,
     lessonId: material.maBaiHoc != null ? String(material.maBaiHoc) : null,
     categoryId: material.maDanhMuc != null ? Number(material.maDanhMuc) : null,
+    categoryName: material.tenDanhMuc || '',
     title: material.tieuDe || '',
     description: material.moTa || '',
     documentType: material.loai || 'DOCUMENT',
@@ -132,9 +138,32 @@ export async function updateProviderProfile(values) {
   return data
 }
 
+let _allCategoriesCache = null
+
+export async function loadAllCategories() {
+  if (_allCategoriesCache) return _allCategoriesCache
+  const { data } = await api.get('/categories')
+  _allCategoriesCache = (Array.isArray(data) ? data : []).map((category) => ({
+    id: String(category.maDanhMuc),
+    name: category.tenDanhMuc || `Danh mục ${category.maDanhMuc}`,
+    description: category.moTa || '',
+  }))
+  return _allCategoriesCache
+}
+
 export async function loadProviderCourses() {
-  const { data } = await api.get('/provider/courses')
-  return data.map(mapProviderCourse)
+  const [{ data }, allCats] = await Promise.all([
+    api.get('/provider/courses'),
+    loadAllCategories().catch(() => []),
+  ])
+  const catMap = new Map(allCats.map((c) => [String(c.id), c.name]))
+  return data.map((course) => {
+    const mapped = mapProviderCourse(course)
+    return {
+      ...mapped,
+      category: catMap.get(String(mapped.categoryId)) || mapped.category,
+    }
+  })
 }
 
 export async function loadProviderCategories() {
@@ -147,8 +176,16 @@ export async function loadProviderCategories() {
 }
 
 export async function loadProviderCourse(courseId) {
-  const { data } = await api.get(`/provider/courses/${courseId}`)
-  return mapProviderCourse(data)
+  const [{ data }, allCats] = await Promise.all([
+    api.get(`/provider/courses/${courseId}`),
+    loadAllCategories().catch(() => []),
+  ])
+  const mapped = mapProviderCourse(data)
+  const catName = allCats.find((c) => String(c.id) === String(mapped.categoryId))?.name
+  return {
+    ...mapped,
+    category: catName || mapped.category,
+  }
 }
 
 export async function createProviderCourseRecord(values) {
@@ -211,6 +248,11 @@ export async function deleteProviderCourseRecord(courseId) {
 
 export async function submitProviderCourseRecord(courseId) {
   const { data } = await api.post(`/provider/courses/${courseId}/submit`)
+  return mapProviderCourse(data)
+}
+
+export async function reopenProviderCourseForRevision(courseId) {
+  const { data } = await api.post(`/provider/courses/${courseId}/reopen-for-revision`)
   return mapProviderCourse(data)
 }
 

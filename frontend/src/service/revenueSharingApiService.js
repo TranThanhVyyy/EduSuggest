@@ -34,3 +34,18 @@ export async function fetchAdminRevenueReconciliation(params = {}) {
   const { data } = await api.get('/admin/revenue/reconciliation', { params })
   return data
 }
+
+export async function fetchProviderRevenueAnalytics(source = 'ALL') {
+  const { data } = await api.get('/provider/analytics/revenue', { params: { source } })
+  return data
+}
+
+export async function fetchExpertRevenueAnalytics(source = 'ALL') {
+  const { data } = await api.get('/expert/analytics/revenue', { params: { source } })
+  return data
+}
+
+export async function fetchAdminRevenueAnalytics(source = 'ALL') {
+  const { data } = await api.get('/admin/analytics/revenue', { params: { source } })
+  return data
+}

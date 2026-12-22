@@ -166,6 +166,7 @@ def _combine_field_vectors(
 @dataclass(frozen=True)
 class _CorpusCourseDoc:
     course_id: int
+    provider_id: int
     provider_user_id: int | None
     title: str
     category_name: str | None
@@ -183,6 +184,7 @@ class _CorpusCourseDoc:
 
 @dataclass(frozen=True)
 class _SimilarityCorpusCacheEntry:
+    owner_provider_id: int
     fingerprint: str
     idf: dict[str, float]
     default_idf: float
@@ -191,7 +193,7 @@ class _SimilarityCorpusCacheEntry:
 
 
 _CACHE_LOCK = threading.RLock()
-_MAX_CACHED_DATABASES = 8
+_MAX_CACHED_ENTRIES = 64
 _SIMILARITY_CACHE: dict[str, _SimilarityCorpusCacheEntry] = {}
 _CACHE_STATS: dict[str, int] = {"hits": 0, "misses": 0}
 
@@ -201,14 +203,23 @@ def get_similarity_cache_stats() -> dict[str, int]:
         return {**_CACHE_STATS, "entries": len(_SIMILARITY_CACHE)}
 
 
-def invalidate_similarity_cache(db_name: str | None = None) -> None:
+def _cache_key(db_key: str, owner_provider_id: int) -> str:
+    return f"{db_key}:provider:{owner_provider_id}"
+
+
+def invalidate_similarity_cache(
+    db_name: str | None = None,
+    provider_id: int | None = None,
+) -> None:
     with _CACHE_LOCK:
-        if db_name is None:
+        if db_name is None and provider_id is None:
             _SIMILARITY_CACHE.clear()
-        else:
-            for k in list(_SIMILARITY_CACHE.keys()):
-                if k == db_name or k.endswith(f"/{db_name}"):
-                    _SIMILARITY_CACHE.pop(k, None)
+            return
+        for k in list(_SIMILARITY_CACHE.keys()):
+            db_match = db_name is None or k.startswith(f"{db_name}:") or k == db_name
+            prov_match = provider_id is None or k.endswith(f":provider:{provider_id}")
+            if db_match and prov_match:
+                _SIMILARITY_CACHE.pop(k, None)
 
 
 def _current_db_key(db: Session) -> str:
@@ -219,56 +230,80 @@ def _current_db_key(db: Session) -> str:
     return db_name
 
 
-def _compute_corpus_fingerprint(db: Session) -> str:
-    row = db.execute(text("""
-        SELECT
-            COALESCE(md5(string_agg(
-                k."maKhoaHoc"::text || '|' ||
-                COALESCE(k."tieuDe", '') || '|' ||
-                COALESCE(k."moTa", '') || '|' ||
-                COALESCE(k."mucTieu", '') || '|' ||
-                COALESCE(k."kienThucTienQuyet", '') || '|' ||
-                COALESCE(k."ketQuaDatDuoc", '') || '|' ||
-                COALESCE(k."trangThaiDuyet", '') || '|' ||
-                COALESCE(k."trangThaiHienThi", '')
-            , E'\n' ORDER BY k."maKhoaHoc")), 'empty') AS course_hash,
-            COALESCE((
-                SELECT md5(string_agg(
-                    b."maBaiHoc"::text || '|' || b."maKhoaHoc"::text || '|' ||
-                    COALESCE(b."tieuDe", '') || '|' || LEFT(COALESCE(b."noiDung", ''), 300)
-                , E'\n' ORDER BY b."maBaiHoc"))
-                FROM "BaiHoc" b
-            ), 'empty') AS lesson_hash
-        FROM "KhoaHoc" k
-    """)).mappings().first()
+def resolve_provider_id_for_user(db: Session, user_id: int) -> int | None:
+    row = db.execute(
+        text('SELECT "maNhaCungCap" FROM "NhaCungCapKhoaHoc" WHERE "maNguoiDung" = :uid'),
+        {"uid": user_id},
+    ).scalar()
+    return int(row) if row is not None else None
+
+
+def _compute_corpus_fingerprint(db: Session, owner_provider_id: int) -> str:
+    row = db.execute(
+        text("""
+            SELECT
+                COALESCE(md5(string_agg(
+                    k."maKhoaHoc"::text || '|' ||
+                    COALESCE(k."tieuDe", '') || '|' ||
+                    COALESCE(k."moTa", '') || '|' ||
+                    COALESCE(k."mucTieu", '') || '|' ||
+                    COALESCE(k."kienThucTienQuyet", '') || '|' ||
+                    COALESCE(k."ketQuaDatDuoc", '') || '|' ||
+                    COALESCE(k."trangThaiDuyet", '') || '|' ||
+                    COALESCE(k."trangThaiHienThi", '')
+                , E'\n' ORDER BY k."maKhoaHoc")), 'empty') AS course_hash,
+                COALESCE((
+                    SELECT md5(string_agg(
+                        b."maBaiHoc"::text || '|' || b."maKhoaHoc"::text || '|' ||
+                        COALESCE(b."tieuDe", '') || '|' || LEFT(COALESCE(b."noiDung", ''), 300)
+                    , E'\n' ORDER BY b."maBaiHoc"))
+                    FROM "BaiHoc" b
+                    JOIN "KhoaHoc" k2 ON k2."maKhoaHoc" = b."maKhoaHoc"
+                    WHERE k2."maNhaCungCap" = :pid
+                ), 'empty') AS lesson_hash
+            FROM "KhoaHoc" k
+            WHERE k."maNhaCungCap" = :pid
+        """),
+        {"pid": owner_provider_id},
+    ).mappings().first()
     return f"{row['course_hash']}:{row['lesson_hash']}"
 
 
-def _load_or_build_corpus(db: Session) -> _SimilarityCorpusCacheEntry:
+def _load_or_build_corpus(db: Session, owner_provider_id: int) -> _SimilarityCorpusCacheEntry:
     db_key = _current_db_key(db)
-    fingerprint = _compute_corpus_fingerprint(db)
+    ckey = _cache_key(db_key, owner_provider_id)
+    fingerprint = _compute_corpus_fingerprint(db, owner_provider_id)
     with _CACHE_LOCK:
-        entry = _SIMILARITY_CACHE.get(db_key)
+        entry = _SIMILARITY_CACHE.get(ckey)
         if entry is not None and entry.fingerprint == fingerprint:
             _CACHE_STATS["hits"] += 1
             return entry
 
-    course_rows = db.execute(text("""
-        SELECT k."maKhoaHoc", ncc."maNguoiDung" AS "providerUserId",
-               k."tieuDe", k."moTa", k."mucTieu", k."kienThucTienQuyet", k."ketQuaDatDuoc",
-               k."trinhDo", k."trangThaiDuyet", k."trangThaiHienThi",
-               dm."tenDanhMuc"
-        FROM "KhoaHoc" k
-        LEFT JOIN "NhaCungCapKhoaHoc" ncc ON ncc."maNhaCungCap" = k."maNhaCungCap"
-        LEFT JOIN "DanhMuc" dm ON dm."maDanhMuc" = k."maDanhMuc"
-        ORDER BY k."maKhoaHoc" ASC
-    """)).mappings().all()
+    course_rows = db.execute(
+        text("""
+            SELECT k."maKhoaHoc", k."maNhaCungCap", ncc."maNguoiDung" AS "providerUserId",
+                   k."tieuDe", k."moTa", k."mucTieu", k."kienThucTienQuyet", k."ketQuaDatDuoc",
+                   k."trinhDo", k."trangThaiDuyet", k."trangThaiHienThi",
+                   dm."tenDanhMuc"
+            FROM "KhoaHoc" k
+            LEFT JOIN "NhaCungCapKhoaHoc" ncc ON ncc."maNhaCungCap" = k."maNhaCungCap"
+            LEFT JOIN "DanhMuc" dm ON dm."maDanhMuc" = k."maDanhMuc"
+            WHERE k."maNhaCungCap" = :pid
+            ORDER BY k."maKhoaHoc" ASC
+        """),
+        {"pid": owner_provider_id},
+    ).mappings().all()
 
-    lesson_rows = db.execute(text("""
-        SELECT "maKhoaHoc", "tieuDe", LEFT(COALESCE("noiDung", ''), 400) AS "noiDungSnippet"
-        FROM "BaiHoc"
-        ORDER BY "maKhoaHoc" ASC, "thuTu" ASC
-    """)).mappings().all()
+    lesson_rows = db.execute(
+        text("""
+            SELECT b."maKhoaHoc", b."tieuDe", LEFT(COALESCE(b."noiDung", ''), 400) AS "noiDungSnippet"
+            FROM "BaiHoc" b
+            JOIN "KhoaHoc" k ON k."maKhoaHoc" = b."maKhoaHoc"
+            WHERE k."maNhaCungCap" = :pid
+            ORDER BY b."maKhoaHoc" ASC, b."thuTu" ASC
+        """),
+        {"pid": owner_provider_id},
+    ).mappings().all()
 
     lessons_by_course: dict[int, list[str]] = {}
     lesson_count_by_course: dict[int, int] = {}
@@ -277,7 +312,7 @@ def _load_or_build_corpus(db: Session) -> _SimilarityCorpusCacheEntry:
         lesson_count_by_course[cid] = lesson_count_by_course.get(cid, 0) + 1
         lessons_by_course.setdefault(cid, []).append(f"{lr['tieuDe'] or ''} {lr['noiDungSnippet'] or ''}")
 
-    # 1. Tokenize all courses and compute shared document frequency (DF)
+    # 1. Tokenize ONLY this provider's courses and compute owner-scoped document frequency (DF)
     raw_fields_by_cid: dict[int, dict[str, list[str]]] = {}
     df: Counter[str] = Counter()
     for cr in course_rows:
@@ -300,7 +335,7 @@ def _load_or_build_corpus(db: Session) -> _SimilarityCorpusCacheEntry:
     idf = {term: math.log((n_docs + 1.0) / (freq + 1.0)) + 1.0 for term, freq in df.items()}
     default_idf = math.log((n_docs + 1.0) / 1.0) + 1.0
 
-    # 2. Vectorize every course on the shared vocabulary
+    # 2. Vectorize every course belonging to this provider
     docs: list[_CorpusCourseDoc] = []
     doc_by_id: dict[int, _CorpusCourseDoc] = {}
     for cr in course_rows:
@@ -313,6 +348,7 @@ def _load_or_build_corpus(db: Session) -> _SimilarityCorpusCacheEntry:
         unweighted = _tfidf_vector(all_tokens, idf, default_idf)
         doc = _CorpusCourseDoc(
             course_id=cid,
+            provider_id=int(cr["maNhaCungCap"]),
             provider_user_id=int(cr["providerUserId"]) if cr["providerUserId"] is not None else None,
             title=str(cr["tieuDe"] or ""),
             category_name=cr["tenDanhMuc"],
@@ -327,6 +363,7 @@ def _load_or_build_corpus(db: Session) -> _SimilarityCorpusCacheEntry:
         doc_by_id[cid] = doc
 
     built = _SimilarityCorpusCacheEntry(
+        owner_provider_id=owner_provider_id,
         fingerprint=fingerprint,
         idf=idf,
         default_idf=default_idf,
@@ -335,32 +372,41 @@ def _load_or_build_corpus(db: Session) -> _SimilarityCorpusCacheEntry:
     )
     with _CACHE_LOCK:
         _CACHE_STATS["misses"] += 1
-        if len(_SIMILARITY_CACHE) >= _MAX_CACHED_DATABASES and db_key not in _SIMILARITY_CACHE:
+        if len(_SIMILARITY_CACHE) >= _MAX_CACHED_ENTRIES and ckey not in _SIMILARITY_CACHE:
             _SIMILARITY_CACHE.pop(next(iter(_SIMILARITY_CACHE)))
-        _SIMILARITY_CACHE[db_key] = built
+        _SIMILARITY_CACHE[ckey] = built
     return built
 
 
-def _classify_warning(max_score: float) -> tuple[str, str]:
+def _classify_warning(max_score: float, viewer_role: str = "PROVIDER") -> tuple[str, str]:
+    is_reviewer = viewer_role in ("EXPERT", "ADMIN")
     if max_score >= THRESHOLDS["duplicateReview"]:
-        return (
-            "DUPLICATE_REVIEW",
-            "Phát hiện nội dung có độ tương đồng rất cao (≥ 90%). Bạn nên rà soát để làm rõ điểm khác biệt học thuật trước khi gửi kiểm duyệt.",
+        msg = (
+            "Khóa học này có nội dung rất giống một khóa học khác cùng Nhà phát triển. Chuyên gia nên đối chiếu để tránh đăng tải trùng lặp."
+            if is_reviewer
+            else "Khóa học này có nội dung tương tự một khóa học bạn đã tạo. Vui lòng kiểm tra để tránh đăng tải trùng lặp."
         )
+        return ("DUPLICATE_REVIEW", msg)
     if max_score >= THRESHOLDS["high"]:
-        return (
-            "HIGH",
-            "Phát hiện khóa học có nội dung tương đồng cao (75% – 89%). Bạn vẫn có thể tiếp tục biên soạn và lưu bản nháp.",
+        msg = (
+            "Khóa học này có nội dung tương tự một khóa học khác cùng Nhà phát triển. Chuyên gia nên kiểm tra để tránh đăng tải trùng lặp."
+            if is_reviewer
+            else "Khóa học này có nội dung tương tự một khóa học bạn đã tạo. Vui lòng kiểm tra để tránh đăng tải trùng lặp."
         )
+        return ("HIGH", msg)
     if max_score >= THRESHOLDS["related"]:
-        return (
-            "RELATED",
-            "Có một số khóa học liên quan (60% – 74%). Nên xem qua để bổ sung góc nhìn hoặc bài thực hành khác biệt.",
+        msg = (
+            "Có khóa học liên quan trong danh sách khóa học của Nhà phát triển này (60% – 74%)."
+            if is_reviewer
+            else "Có khóa học liên quan trong danh sách khóa học bạn đã tạo (60% – 74%). Bạn nên rà soát để tránh trùng lặp nội dung."
         )
-    return (
-        "NONE",
-        "Không phát hiện khóa học nào có nội dung tương đồng cao trong hệ thống.",
+        return ("RELATED", msg)
+    msg = (
+        "Không phát hiện khóa học có nội dung tương đồng cao trong danh sách khóa học của Nhà phát triển này."
+        if is_reviewer
+        else "Không phát hiện khóa học có nội dung tương đồng cao trong danh sách khóa học của bạn."
     )
+    return ("NONE", msg)
 
 
 def evaluate_course_similarity(
@@ -368,6 +414,7 @@ def evaluate_course_similarity(
     *,
     viewer_role: str,
     viewer_user_id: int | None,
+    owner_provider_id: int | None = None,
     exclude_course_id: int | None = None,
     title: str | None = None,
     description: str | None = None,
@@ -379,9 +426,69 @@ def evaluate_course_similarity(
     mode: str = "weighted",
     min_display_score: float = 0.25,
 ) -> dict[str, Any]:
-    """Compute TF-IDF + Cosine Similarity between a draft/existing course and the full corpus."""
+    """Compute TF-IDF + Cosine Similarity strictly within a single provider's own courses."""
     t0 = time.perf_counter()
-    corpus = _load_or_build_corpus(db)
+
+    resolved_provider_id = owner_provider_id
+    if resolved_provider_id is None and viewer_user_id is not None:
+        resolved_provider_id = resolve_provider_id_for_user(db, viewer_user_id)
+
+    no_other_msg = (
+        "Nhà phát triển chưa có khóa học khác để đối chiếu nội dung."
+        if viewer_role in ("EXPERT", "ADMIN")
+        else "Bạn chưa có khóa học khác để đối chiếu nội dung."
+    )
+
+    if resolved_provider_id is None:
+        elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+        return {
+            "algorithmVersion": ALGORITHM_VERSION,
+            "scope": "OWNER_ONLY",
+            "ownerProviderId": None,
+            "mode": mode,
+            "warningLevel": "NONE",
+            "warningMessage": no_other_msg,
+            "maxScore": 0.0,
+            "maxScorePercent": 0.0,
+            "thresholds": THRESHOLDS,
+            "weights": FIELD_WEIGHTS,
+            "matches": [],
+            "hiddenSimilarCount": 0,
+            "hasHiddenSimilar": False,
+            "hasComparableCourses": False,
+            "comparedCourseCount": 0,
+            "evaluatedCorpusSize": 0,
+            "latencyMs": elapsed_ms,
+        }
+
+    corpus = _load_or_build_corpus(db, resolved_provider_id)
+    comparable_docs = [
+        doc for doc in corpus.docs
+        if exclude_course_id is None or doc.course_id != exclude_course_id
+    ]
+    compared_count = len(comparable_docs)
+
+    if compared_count == 0:
+        elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+        return {
+            "algorithmVersion": ALGORITHM_VERSION,
+            "scope": "OWNER_ONLY",
+            "ownerProviderId": resolved_provider_id,
+            "mode": mode,
+            "warningLevel": "NONE",
+            "warningMessage": no_other_msg,
+            "maxScore": 0.0,
+            "maxScorePercent": 0.0,
+            "thresholds": THRESHOLDS,
+            "weights": FIELD_WEIGHTS,
+            "matches": [],
+            "hiddenSimilarCount": 0,
+            "hasHiddenSimilar": False,
+            "hasComparableCourses": False,
+            "comparedCourseCount": 0,
+            "evaluatedCorpusSize": 0,
+            "latencyMs": elapsed_ms,
+        }
 
     lesson_texts = [
         f"{l.get('tieuDe') or ''} {str(l.get('noiDung') or '')[:400]}"
@@ -401,16 +508,21 @@ def evaluate_course_similarity(
         elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
         return {
             "algorithmVersion": ALGORITHM_VERSION,
+            "scope": "OWNER_ONLY",
+            "ownerProviderId": resolved_provider_id,
             "mode": mode,
             "warningLevel": "NONE",
-            "warningMessage": "Chưa đủ nội dung học thuật để đánh giá độ tương đồng.",
+            "warningMessage": "Chưa đủ nội dung học thuật để đối chiếu trùng lặp.",
             "maxScore": 0.0,
             "maxScorePercent": 0.0,
             "thresholds": THRESHOLDS,
             "weights": FIELD_WEIGHTS,
             "matches": [],
             "hiddenSimilarCount": 0,
-            "evaluatedCorpusSize": len(corpus.docs),
+            "hasHiddenSimilar": False,
+            "hasComparableCourses": True,
+            "comparedCourseCount": compared_count,
+            "evaluatedCorpusSize": compared_count,
             "latencyMs": elapsed_ms,
         }
 
@@ -426,10 +538,7 @@ def evaluate_course_similarity(
     q_composite = _combine_field_vectors(q_field_vecs, active_weights)
 
     scored_all: list[tuple[float, _CorpusCourseDoc, dict[str, float], list[str]]] = []
-    for doc in corpus.docs:
-        if exclude_course_id is not None and doc.course_id == exclude_course_id:
-            continue
-
+    for doc in comparable_docs:
         if mode == "unweighted":
             score = _dot(q_unweighted, doc.unweighted_vec)
         else:
@@ -457,25 +566,14 @@ def evaluate_course_similarity(
 
     scored_all.sort(key=lambda x: x[0], reverse=True)
 
-    is_privileged = viewer_role in ("EXPERT", "ADMIN")
     visible_matches: list[dict[str, Any]] = []
-    hidden_similar_count = 0
     max_score = 0.0
+    max_items = max(1, min(top_k, 10))
 
     for score, doc, field_scores, top_terms in scored_all:
         if score > max_score:
             max_score = score
-        can_view_details = (
-            doc.is_public
-            or is_privileged
-            or (viewer_user_id is not None and doc.provider_user_id == viewer_user_id)
-        )
-        if not can_view_details:
-            if score >= THRESHOLDS["related"]:
-                hidden_similar_count += 1
-            continue
-
-        if len(visible_matches) >= max(1, min(top_k, 10)):
+        if len(visible_matches) >= max_items:
             continue
 
         matched_components = [
@@ -488,6 +586,7 @@ def evaluate_course_similarity(
             for f, fscore in sorted(field_scores.items(), key=lambda x: x[1], reverse=True)
             if fscore >= 0.25
         ]
+        is_own = bool(viewer_user_id is not None and doc.provider_user_id == viewer_user_id)
         visible_matches.append({
             "maKhoaHoc": doc.course_id,
             "tieuDe": doc.title,
@@ -495,28 +594,24 @@ def evaluate_course_similarity(
             "trinhDo": doc.level,
             "soBaiHoc": doc.lesson_count,
             "isPublic": doc.is_public,
-            "isOwnCourse": bool(viewer_user_id is not None and doc.provider_user_id == viewer_user_id),
-            "trangThaiDuyet": doc.review_status if (is_privileged or (viewer_user_id is not None and doc.provider_user_id == viewer_user_id)) else None,
+            "isOwnCourse": is_own,
+            "trangThaiDuyet": doc.review_status,
+            "trangThaiHienThi": doc.visibility,
             "score": round(score, 4),
             "scorePercent": round(score * 100, 1),
             "matchedComponents": matched_components,
             "sharedKeywords": top_terms,
             "publicUrl": f"/courses/{doc.course_id}" if doc.is_public else None,
+            "editUrl": f"/provider/courses/{doc.course_id}/edit" if viewer_role == "PROVIDER" else None,
         })
 
-    # Anti-enumeration hardening: suppress hidden-draft signal on short probing queries (<10 tokens)
-    # and cap exposed count to 1 (boolean presence) for non-privileged PROVIDER viewers.
-    if not is_privileged:
-        if total_q_tokens < 10:
-            hidden_similar_count = 0
-        else:
-            hidden_similar_count = min(hidden_similar_count, 1)
-
-    warning_level, warning_message = _classify_warning(max_score)
+    warning_level, warning_message = _classify_warning(max_score, viewer_role=viewer_role)
     elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
 
     return {
         "algorithmVersion": ALGORITHM_VERSION,
+        "scope": "OWNER_ONLY",
+        "ownerProviderId": resolved_provider_id,
         "mode": mode,
         "warningLevel": warning_level,
         "warningMessage": warning_message,
@@ -525,9 +620,11 @@ def evaluate_course_similarity(
         "thresholds": THRESHOLDS,
         "weights": FIELD_WEIGHTS,
         "matches": visible_matches,
-        "hiddenSimilarCount": hidden_similar_count,
-        "hasHiddenSimilar": hidden_similar_count > 0,
-        "evaluatedCorpusSize": len(corpus.docs),
+        "hiddenSimilarCount": 0,
+        "hasHiddenSimilar": False,
+        "hasComparableCourses": True,
+        "comparedCourseCount": compared_count,
+        "evaluatedCorpusSize": compared_count,
         "latencyMs": elapsed_ms,
     }
 
@@ -540,23 +637,30 @@ def evaluate_existing_course_similarity(
     viewer_user_id: int | None,
     top_k: int = 5,
 ) -> dict[str, Any]:
-    row = db.execute(text("""
-        SELECT "maKhoaHoc", "tieuDe", "moTa", "mucTieu", "kienThucTienQuyet", "ketQuaDatDuoc"
-        FROM "KhoaHoc"
-        WHERE "maKhoaHoc" = :cid
-    """), {"cid": course_id}).mappings().first()
+    row = db.execute(
+        text("""
+            SELECT "maKhoaHoc", "maNhaCungCap", "tieuDe", "moTa", "mucTieu", "kienThucTienQuyet", "ketQuaDatDuoc"
+            FROM "KhoaHoc"
+            WHERE "maKhoaHoc" = :cid
+        """),
+        {"cid": course_id},
+    ).mappings().first()
     if not row:
         from service.workflow_service import WorkflowNotFoundError
         raise WorkflowNotFoundError("Không tìm thấy khóa học.")
 
-    lrows = db.execute(text("""
-        SELECT "tieuDe", "noiDung" FROM "BaiHoc" WHERE "maKhoaHoc" = :cid ORDER BY "thuTu" ASC
-    """), {"cid": course_id}).mappings().all()
+    lrows = db.execute(
+        text("""
+            SELECT "tieuDe", "noiDung" FROM "BaiHoc" WHERE "maKhoaHoc" = :cid ORDER BY "thuTu" ASC
+        """),
+        {"cid": course_id},
+    ).mappings().all()
 
     return evaluate_course_similarity(
         db,
         viewer_role=viewer_role,
         viewer_user_id=viewer_user_id,
+        owner_provider_id=int(row["maNhaCungCap"]),
         exclude_course_id=course_id,
         title=row["tieuDe"],
         description=row["moTa"],

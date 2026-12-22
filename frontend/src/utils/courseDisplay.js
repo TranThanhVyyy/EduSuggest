@@ -55,9 +55,9 @@ export function formatDurationMinutes(raw) {
     const mins = Number(str)
     if (mins <= 0) return ''
     if (mins >= 60) {
-      const hours = Math.round((mins / 60) * 10) / 10
-      const hoursLabel = Number.isInteger(hours) ? `${hours} giờ` : `${hours.toString().replace('.', ',')} giờ`
-      return `${mins} phút (${hoursLabel})`
+      const hours = Math.floor(mins / 60)
+      const rem = mins % 60
+      return rem > 0 ? `${hours} giờ ${rem} phút` : `${hours} giờ`
     }
     return `${mins} phút`
   }

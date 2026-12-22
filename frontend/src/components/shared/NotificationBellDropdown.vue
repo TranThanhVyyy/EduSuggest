@@ -27,14 +27,45 @@ const loading = ref(false)
 const error = ref('')
 const busyAll = ref(false)
 
-const allRouteName = computed(() =>
-  props.role === 'EXPERT' ? 'reviewer-notifications' : 'admin-notifications',
+const allRouteName = computed(() => {
+  if (props.role === 'EXPERT') return 'reviewer-notifications'
+  if (props.role === 'PROVIDER') return 'provider-reviews'
+  return 'admin-notifications'
+})
+
+const sortedItems = computed(() =>
+  [...items.value].sort((a, b) => {
+    const readDiff = Number(Boolean(a?.daDoc)) - Number(Boolean(b?.daDoc))
+    if (readDiff !== 0) return readDiff
+    const timeDiff = new Date(b?.ngayTao || 0).getTime() - new Date(a?.ngayTao || 0).getTime()
+    if (timeDiff !== 0) return timeDiff
+    return Number(b?.maThongBao || 0) - Number(a?.maThongBao || 0)
+  }),
 )
+
+function formatNotificationBody(text) {
+  return String(text || '')
+    .replace(/\bMATERIAL\s*#\d+\b/g, 'Tài liệu')
+    .replace(/\bCOURSE\s*#\d+\b/g, 'Khóa học')
+    .replace(/\s*\(vòng\s*\d+\)/gi, '')
+    .replace(/\s*vòng\s*\d+/gi, '')
+    .replace(
+      /No eligible expert matches the target category and constraints\.?/gi,
+      'Hiện chưa có chuyên gia phù hợp chuyên môn hoặc còn trống tải để phân công tự động.',
+    )
+    .replace(/\bAPPROVED\b/g, 'Phê duyệt học thuật')
+    .replace(/\bNEEDS_REVISION\b/g, 'Yêu cầu chỉnh sửa')
+    .replace(/\bREJECTED\b/g, 'Từ chối nội dung')
+}
 
 function resolveTargetRoute(item) {
   const type = String(item?.loaiThongBao || '').toUpperCase()
   if (props.role === 'ADMIN') {
-    if (type.startsWith('AVAILABILITY_')) return { name: 'admin-availability' }
+    if (type === 'EXPERT_PROFILE_SUBMITTED') return { name: 'admin-reviewers' }
+    if (type === 'PROVIDER_APPLICATION_SUBMITTED') {
+      const { loaiDon, trangThai } = item.duLieuLienKet || {}
+      return { name: 'admin-provider-applications', query: { loaiDon, trangThai } }
+    }
     if (type.startsWith('ACCOUNTABILITY_') || type.includes('VIOLATION') || type.includes('LOCK')) {
       return { name: 'admin-accountability' }
     }
@@ -47,10 +78,14 @@ function resolveTargetRoute(item) {
       return { name: 'reviewer-assignment-detail', params: { assignmentId: String(pcId) } }
     }
     if (type.startsWith('ASSIGNMENT_')) return { name: 'reviewer-assignments' }
-    if (type.startsWith('AVAILABILITY_')) return { name: 'reviewer-availability' }
     if (type.startsWith('ACCOUNTABILITY_') || type.includes('VIOLATION') || type.includes('LOCK')) {
       return { name: 'reviewer-accountability' }
     }
+  } else if (props.role === 'PROVIDER') {
+    const targetType = String(item?.duLieuLienKet?.loaiDoiTuong || '').toUpperCase()
+    if (targetType === 'MATERIAL') return { name: 'provider-materials-manage' }
+    if (targetType === 'COURSE' || type.includes('COURSE')) return { name: 'provider-courses' }
+    return { name: 'provider-reviews' }
   }
   return { name: allRouteName.value }
 }
@@ -131,12 +166,14 @@ onMounted(() => {
   pollTimer = window.setInterval(refreshCount, 45000)
   document.addEventListener('pointerdown', handlePointerDown)
   document.addEventListener('keydown', handleKeydown)
+  window.addEventListener('edusuggest:assignments-changed', refreshCount)
 })
 
 onBeforeUnmount(() => {
   if (pollTimer) window.clearInterval(pollTimer)
   document.removeEventListener('pointerdown', handlePointerDown)
   document.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('edusuggest:assignments-changed', refreshCount)
 })
 </script>
 
@@ -196,7 +233,7 @@ onBeforeUnmount(() => {
           </p>
 
           <button
-            v-for="item in items"
+            v-for="item in sortedItems"
             v-else
             :key="item.maThongBao"
             type="button"
@@ -211,7 +248,7 @@ onBeforeUnmount(() => {
             />
             <div class="min-w-0 flex-1">
               <p class="truncate text-xs font-semibold text-navy">{{ item.tieuDe }}</p>
-              <p class="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted">{{ item.noiDung }}</p>
+              <p class="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted">{{ formatNotificationBody(item.noiDung) }}</p>
               <p class="mt-1 text-[11px] text-slate-400 tabular-nums">{{ formatDateTimeVi(item.ngayTao) }}</p>
             </div>
           </button>

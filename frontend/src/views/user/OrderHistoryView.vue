@@ -19,6 +19,7 @@ import {
   initiatePayment,
 } from '@/service/commerceApiService'
 import { commerceState } from '@/service/commerceState'
+import { scrollPageToTop } from '@/utils/scroll'
 
 const router = useRouter()
 
@@ -180,7 +181,7 @@ onMounted(() => {
     </UiAlert>
 
     <div v-if="loading" class="space-y-3" role="status" aria-label="Đang tải đơn hàng">
-      <UiSkeleton v-for="i in 3" :key="i" variant="detail" :lines="3" />
+      <UiSkeleton v-for="i in 3" :key="i" variant="card" :lines="3" />
     </div>
 
     <UiEmptyState
@@ -264,7 +265,7 @@ onMounted(() => {
           type="button"
           class="ui-button ui-button--outline ui-button--sm inline-flex items-center gap-1"
           :disabled="page <= 1"
-          @click="loadOrders(page - 1)"
+          @click="loadOrders(page - 1); scrollPageToTop()"
         >
           <ChevronLeft :size="14" aria-hidden="true" />
           <span>Trước</span>
@@ -276,7 +277,7 @@ onMounted(() => {
           type="button"
           class="ui-button ui-button--outline ui-button--sm inline-flex items-center gap-1"
           :disabled="page >= totalPages"
-          @click="loadOrders(page + 1)"
+          @click="loadOrders(page + 1); scrollPageToTop()"
         >
           <span>Sau</span>
           <ChevronRight :size="14" aria-hidden="true" />

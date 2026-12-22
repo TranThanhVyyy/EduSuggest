@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { ArrowLeft, BookOpen, FileText, FileVideo, Pencil, Send } from 'lucide-vue-next'
+import { ArrowLeft, BookOpen, FileText, FileVideo, Pencil, RotateCcw, Send } from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
 import AdminModal from '@/components/admin/AdminModal.vue'
 import ToastMessage from '@/components/reviewer/ToastMessage.vue'
@@ -8,7 +8,7 @@ import {
   PROVIDER_STATUS,
   PROVIDER_STATUS_LABELS,
 } from '@/service/providerApiService'
-import { loadProviderCourse, loadProviderReviews, mapProviderReview, providerErrorMessage, submitProviderCourseRecord } from '@/service/providerApiService'
+import { loadProviderCourse, loadProviderReviews, mapProviderReview, providerErrorMessage, reopenProviderCourseForRevision, submitProviderCourseRecord } from '@/service/providerApiService'
 import { openMaterialFile } from '@/service/materialFileService'
 
 const route = useRoute()
@@ -18,9 +18,12 @@ const loadError = ref('')
 const course = ref(null)
 const timeline = ref([])
 const submitConfirmOpen = ref(false)
+const reopenConfirmOpen = ref(false)
 const modalError = ref('')
+const reopenError = ref('')
 const toastMessage = ref('')
 const isSubmitting = ref(false)
+const isReopening = ref(false)
 const openingMaterialId = ref('')
 
 async function openCourseMaterial(material) {
@@ -56,7 +59,9 @@ const isEditable = computed(() => course.value && [
   PROVIDER_STATUS.draft,
   PROVIDER_STATUS.changesRequested,
 ].includes(course.value.status))
+const isApproved = computed(() => course.value?.status === PROVIDER_STATUS.approved)
 const canSubmit = computed(() => isEditable.value && Boolean(course.value?.title && course.value?.categoryId && lessonCount.value))
+const hasActiveLearners = computed(() => Number(course.value?.studentCount || 0) > 0)
 const lessonCount = computed(() => course.value?.lessons.length || 0)
 
 function formatDate(value) {
@@ -82,6 +87,7 @@ function statusClass(status) {
 async function confirmSubmit() {
   if (isSubmitting.value) return
   isSubmitting.value = true
+  modalError.value = ''
   try {
     await submitProviderCourseRecord(courseId)
     await refreshCourse()
@@ -91,6 +97,22 @@ async function confirmSubmit() {
     modalError.value = providerErrorMessage(error, 'Không thể gửi kiểm duyệt.')
   } finally {
     isSubmitting.value = false
+  }
+}
+
+async function confirmReopen() {
+  if (isReopening.value) return
+  isReopening.value = true
+  reopenError.value = ''
+  try {
+    await reopenProviderCourseForRevision(courseId)
+    await refreshCourse()
+    toastMessage.value = 'Đã mở lại khóa học để cập nhật và tạm ngừng đăng ký/mua mới.'
+    reopenConfirmOpen.value = false
+  } catch (error) {
+    reopenError.value = providerErrorMessage(error, 'Không thể mở lại khóa học để cập nhật.')
+  } finally {
+    isReopening.value = false
   }
 }
 </script>
@@ -117,12 +139,18 @@ async function confirmSubmit() {
         <RouterLink :to="{ name: 'provider-courses' }" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-navy hover:bg-background"><ArrowLeft :size="15" aria-hidden="true" /> Danh sách</RouterLink>
         <RouterLink v-if="isEditable" :to="{ name: 'provider-course-edit', params: { id: course.id } }" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-navy hover:bg-background"><Pencil :size="15" aria-hidden="true" /> Chỉnh sửa</RouterLink>
         <button v-if="isEditable" type="button" class="inline-flex items-center gap-2 rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50" :disabled="!canSubmit" @click="submitConfirmOpen = true"><Send :size="15" aria-hidden="true" /> Gửi kiểm duyệt</button>
+        <button v-if="isApproved" type="button" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-navy hover:bg-background" @click="reopenError = ''; reopenConfirmOpen = true"><RotateCcw :size="15" aria-hidden="true" /> Mở lại để cập nhật</button>
       </div>
     </section>
 
     <section class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
       <article class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-xs text-muted">Học phí</p><p class="mt-1 text-sm font-bold text-navy tabular-nums">{{ formatPrice(course.price) }}</p></article>
-      <article class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-xs text-muted">Học viên đã mua</p><p class="mt-1 text-sm font-bold text-teal-dark tabular-nums">{{ (course.buyerCount ?? 0).toLocaleString('vi-VN') }} người</p></article>
+      <article class="rounded-xl border border-slate-200 bg-white p-4">
+        <p class="text-xs text-muted">{{ Number(course.price || 0) > 0 ? 'Lượt mua' : 'Học viên' }}</p>
+        <p class="mt-1 text-sm font-bold text-teal-dark tabular-nums">
+          {{ Number(course.price || 0) > 0 ? `${(course.buyerCount ?? 0).toLocaleString('vi-VN')} lượt mua` : `${(course.studentCount ?? 0).toLocaleString('vi-VN')} học viên` }}
+        </p>
+      </article>
       <article class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-xs text-muted">Nội dung</p><p class="mt-1 text-sm font-semibold text-navy tabular-nums">{{ lessonCount }} bài học</p></article>
       <article class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-xs text-muted">Trạng thái hiển thị</p><p class="mt-1 text-sm font-semibold text-navy">{{ course.status === PROVIDER_STATUS.approved ? (course.visibility ? (course.visibility === 'VISIBLE' ? 'Đang hiển thị' : 'Đã ẩn') : 'Chưa có dữ liệu') : 'Chưa công khai' }}</p></article>
       <article class="rounded-xl border border-slate-200 bg-white p-4"><p class="text-xs text-muted">Tạo ngày</p><p class="mt-1 text-sm font-semibold text-navy tabular-nums">{{ formatDate(course.createdAt) }}</p></article>
@@ -130,14 +158,26 @@ async function confirmSubmit() {
 
     <section class="grid gap-5 xl:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.6fr)]">
       <div class="space-y-5">
-        <article class="rounded-2xl border border-slate-200 bg-white p-5">
+        <article class="rounded-2xl border border-border bg-surface p-5 sm:p-6">
           <h3 class="text-lg font-bold text-navy">Thông tin khóa học</h3>
-          <p class="mt-3 whitespace-pre-line text-sm leading-6 text-muted">{{ course.description || 'Chưa có mô tả chi tiết.' }}</p>
-          <dl class="mt-5 grid gap-4 sm:grid-cols-2">
-            <div><dt class="text-xs font-semibold text-muted">Mục tiêu</dt><dd class="mt-1 whitespace-pre-line text-sm text-navy">{{ course.objectives || 'Chưa có dữ liệu.' }}</dd></div>
-            <div><dt class="text-xs font-semibold text-muted">Đối tượng học viên</dt><dd class="mt-1 whitespace-pre-line text-sm text-navy">{{ course.audience || 'Chưa có dữ liệu.' }}</dd></div>
-            <div><dt class="text-xs font-semibold text-muted">Kiến thức đầu vào</dt><dd class="mt-1 whitespace-pre-line text-sm text-navy">{{ course.prerequisites || 'Chưa có dữ liệu.' }}</dd></div>
-            <div><dt class="text-xs font-semibold text-muted">Kết quả đạt được</dt><dd class="mt-1 whitespace-pre-line text-sm text-navy">{{ course.outcomes || 'Chưa có dữ liệu.' }}</dd></div>
+          <p class="mt-3 whitespace-pre-line break-words text-sm leading-6 text-muted">{{ course.description || 'Chưa có mô tả chi tiết.' }}</p>
+          <dl class="mt-5 grid gap-x-8 md:grid-cols-2">
+            <div class="min-w-0 border-t border-border py-4">
+              <dt class="text-sm font-semibold text-navy">Mục tiêu</dt>
+              <dd class="mt-1.5 max-w-prose whitespace-pre-line break-words text-sm leading-6 text-muted">{{ course.objectives || 'Chưa có dữ liệu.' }}</dd>
+            </div>
+            <div class="min-w-0 border-t border-border py-4">
+              <dt class="text-sm font-semibold text-navy">Đối tượng học viên</dt>
+              <dd class="mt-1.5 max-w-prose whitespace-pre-line break-words text-sm leading-6 text-muted">{{ course.audience || 'Chưa có dữ liệu.' }}</dd>
+            </div>
+            <div class="min-w-0 border-t border-border py-4 md:pb-0">
+              <dt class="text-sm font-semibold text-navy">Kiến thức đầu vào</dt>
+              <dd class="mt-1.5 max-w-prose whitespace-pre-line break-words text-sm leading-6 text-muted">{{ course.prerequisites || 'Chưa có dữ liệu.' }}</dd>
+            </div>
+            <div class="min-w-0 border-t border-border pt-4">
+              <dt class="text-sm font-semibold text-navy">Kết quả đạt được</dt>
+              <dd class="mt-1.5 max-w-prose whitespace-pre-line break-words text-sm leading-6 text-muted">{{ course.outcomes || 'Chưa có dữ liệu.' }}</dd>
+            </div>
           </dl>
         </article>
 
@@ -215,6 +255,27 @@ async function confirmSubmit() {
       @confirm="confirmSubmit"
     >
       <p>Khóa học sẽ được chuyển sang trạng thái chờ kiểm duyệt. Nhà phát triển khóa học không thể tự phê duyệt hoặc công khai nội dung.</p>
+    </AdminModal>
+    <AdminModal
+      :open="reopenConfirmOpen"
+      mode="confirm"
+      title="Mở lại khóa học để cập nhật"
+      :description="course.title"
+      confirm-label="Mở lại để chỉnh sửa"
+      :confirm-disabled="hasActiveLearners || isReopening"
+      :error="reopenError"
+      @close="reopenConfirmOpen = false"
+      @confirm="confirmReopen"
+    >
+      <template v-if="hasActiveLearners">
+        <p class="font-semibold text-amber-900">
+          Không thể mở lại khóa học đã có {{ course.studentCount }} học viên đang theo học.
+        </p>
+        <p class="mt-1.5 text-slate-700">
+          Theo quy định bảo toàn dữ liệu, hệ thống không cho phép chỉnh sửa trực tiếp khóa học đã có học viên để tránh ảnh hưởng quyền học, lịch sử học tập và không hiển thị nội dung chưa kiểm duyệt. Vui lòng tạo khóa học mới nếu bạn muốn phát hành phiên bản cập nhật.
+        </p>
+      </template>
+      <p v-else>Khóa học sẽ tạm ẩn khỏi danh mục công khai (tạm ngừng đăng ký và mua mới) và chuyển sang trạng thái cần chỉnh sửa để bạn cập nhật nội dung, sau đó gửi Chuyên gia kiểm duyệt lại và Quản trị viên công khai lại. Chỉ áp dụng an toàn khi khóa học chưa có học viên đang theo học hoặc đơn hàng chưa hết hạn.</p>
     </AdminModal>
     <ToastMessage :message="toastMessage" @close="toastMessage = ''" />
   </div>

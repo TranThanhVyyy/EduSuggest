@@ -25,7 +25,7 @@ import MaterialCard from '@/components/user/MaterialCard.vue'
 import { authState } from '@/service/authState'
 import { getRoleName } from '@/service/authService'
 import { fetchPublicMaterial, fetchSimilarMaterials } from '@/service/userApiService'
-import { openMaterialFile } from '@/service/materialFileService'
+import { isProtectedMaterialUrl, openMaterialFile } from '@/service/materialFileService'
 
 const route = useRoute()
 const materialId = computed(() => route.params.id)
@@ -45,6 +45,9 @@ const loading = ref(true)
 const error = ref('')
 const fileError = ref('')
 const openingFile = ref(false)
+
+const isStandalone = computed(() => Boolean(material.value && !material.value.courseId && !material.value.lessonId))
+const isManagedFile = computed(() => isProtectedMaterialUrl(material.value?.fileUrl))
 
 async function accessMaterial(download = false) {
   openingFile.value = true
@@ -152,6 +155,12 @@ watch(materialId, loadData, { immediate: true })
       <article class="bento-card p-6 sm:p-8 bg-surface space-y-6">
         <!-- Top Tags & Eyebrow -->
         <div class="flex flex-wrap items-center gap-2 text-xs">
+          <span
+            v-if="isStandalone"
+            class="rounded px-2.5 py-0.5 font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"
+          >
+            Miễn phí · Thư viện mở
+          </span>
           <span class="rounded px-2.5 py-0.5 font-bold uppercase tracking-wider bg-teal/10 text-teal border border-teal/20">
             {{ material.type || 'DOCUMENT' }}
           </span>
@@ -206,39 +215,56 @@ watch(materialId, loadData, { immediate: true })
               <span>
                 {{
                   material.fileUrl
-                    ? 'Tài liệu đã được xác thực học thuật'
-                    : !isAuthenticated
-                      ? 'Đăng nhập để mở hoặc tải tệp tài liệu'
-                      : material.courseId
-                        ? 'Tài liệu dành cho học viên đã đăng ký khóa học'
-                        : 'Tài liệu chưa có liên kết tệp'
+                    ? (isStandalone ? 'Tài liệu thư viện mở miễn phí đã được kiểm duyệt' : 'Tài liệu bài học đã được mở khóa')
+                    : material.courseId
+                      ? 'Tài liệu thuộc khóa học — Đăng ký khóa học để xem tài liệu'
+                      : 'Tài liệu chưa có liên kết tệp'
                 }}
               </span>
             </p>
             <p class="text-xs text-muted">
               {{
                 material.fileUrl
-                  ? 'Có thể tải về hoặc xem trực tuyến theo liên kết nhà phát triển khóa học cung cấp.'
-                  : !isAuthenticated
-                    ? 'Bạn đang xem thông tin công khai của tài liệu. Vui lòng đăng nhập tài khoản học viên để truy cập nội dung tệp.'
-                    : material.courseId
-                      ? 'Tài liệu này thuộc khóa học liên kết. Hãy đăng ký khóa học để mở khóa tệp học tập.'
-                      : 'Nhà phát triển khóa học chưa đính kèm liên kết tệp cho tài liệu này.'
+                  ? (isManagedFile
+                    ? 'Bạn có thể đọc trực tuyến hoặc tải tệp về thiết bị.'
+                    : 'Mở nguồn tài liệu tham khảo trực tuyến do nhà phát triển khóa học cung cấp.')
+                  : material.courseId
+                    ? 'Tài liệu này đi kèm quyền học của khóa. Hãy đăng ký khóa học tương ứng để đọc và tải tài liệu.'
+                    : 'Nhà phát triển khóa học chưa đính kèm liên kết tệp cho tài liệu này.'
               }}
             </p>
           </div>
 
-          <button
-            v-if="material.fileUrl"
-            type="button"
-            :disabled="openingFile"
+          <div v-if="material.fileUrl" class="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              :disabled="openingFile"
+              class="ui-button ui-button--primary inline-flex items-center justify-center gap-2 text-xs sm:text-sm"
+              @click="accessMaterial(false)"
+            >
+              <ExternalLink :size="14" aria-hidden="true" />
+              <span>{{ openingFile ? 'Đang mở…' : (isManagedFile ? 'Đọc trực tuyến' : 'Mở nguồn') }}</span>
+            </button>
+            <button
+              v-if="isManagedFile"
+              type="button"
+              :disabled="openingFile"
+              class="ui-button ui-button--outline inline-flex items-center justify-center gap-2 text-xs sm:text-sm"
+              @click="accessMaterial(true)"
+            >
+              <Download :size="14" aria-hidden="true" />
+              <span>Tải tài liệu</span>
+            </button>
+          </div>
+
+          <RouterLink
+            v-else-if="material.courseId"
+            :to="{ name: 'course-detail', params: { id: material.courseId } }"
             class="ui-button ui-button--primary inline-flex items-center justify-center gap-2 text-xs sm:text-sm shrink-0"
-            @click="accessMaterial(false)"
           >
-            <Download :size="15" aria-hidden="true" />
-            <span>{{ openingFile ? 'Đang xác thực…' : 'Mở / Tải tài liệu' }}</span>
-            <ExternalLink :size="13" class="opacity-75" aria-hidden="true" />
-          </button>
+            <BookOpen :size="15" aria-hidden="true" />
+            <span>Xem khóa học liên kết</span>
+          </RouterLink>
 
           <RouterLink
             v-else-if="!isAuthenticated"
@@ -247,15 +273,6 @@ watch(materialId, loadData, { immediate: true })
           >
             <LogIn :size="15" aria-hidden="true" />
             <span>Đăng nhập để truy cập</span>
-          </RouterLink>
-
-          <RouterLink
-            v-else-if="material.courseId"
-            :to="{ name: 'course-detail', params: { id: material.courseId } }"
-            class="ui-button ui-button--outline inline-flex items-center justify-center gap-2 text-xs sm:text-sm shrink-0"
-          >
-            <BookOpen :size="15" aria-hidden="true" />
-            <span>Xem khóa học liên kết</span>
           </RouterLink>
 
           <span v-else class="text-xs text-muted font-medium">

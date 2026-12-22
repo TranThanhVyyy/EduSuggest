@@ -48,6 +48,7 @@ class Settings(BaseSettings):
         default=900, gt=0, alias="ACCESS_TOKEN_EXPIRE_SECONDS"
     )
     bucket_name: str | None = Field(default=None, alias="BUCKET_NAME")
+    google_auth_enabled: bool = Field(default=False, alias="GOOGLE_AUTH_ENABLED")
     google_client_id: str | None = Field(default=None, alias="GOOGLE_CLIENT_ID")
     google_client_secret: SecretStr | None = Field(
         default=None, alias="GOOGLE_CLIENT_SECRET"

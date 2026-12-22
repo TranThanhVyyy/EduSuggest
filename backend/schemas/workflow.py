@@ -32,10 +32,12 @@ class ProviderApplicationCreate(BaseModel):
 
     soDienThoai: str = Field(min_length=7, max_length=20)
     toChuc: str = Field(min_length=1, max_length=255)
-    chuyenMon: str = Field(min_length=1, max_length=255)
+    maDanhMucs: list[int] = Field(min_length=1, max_length=50)
+    chuyenMon: str | None = Field(default=None, max_length=255)
     kinhNghiem: str = Field(min_length=1)
     gioiThieu: str | None = None
     lyDoDangKy: str = Field(min_length=1)
+    linkMinhChung: str | None = Field(default=None, max_length=500)
 
     @field_validator("soDienThoai")
     @classmethod
@@ -47,12 +49,7 @@ class ProviderApplicationCreate(BaseModel):
     def normalize_required_fields(cls, value: str, info) -> str:
         return _required_text(value, info.field_name)
 
-    @field_validator("chuyenMon")
-    @classmethod
-    def normalize_expertise(cls, value: str) -> str:
-        return _required_text(value, "chuyenMon")
-
-    @field_validator("gioiThieu")
+    @field_validator("chuyenMon", "gioiThieu", "linkMinhChung")
     @classmethod
     def normalize_optional_fields(cls, value: str | None) -> str | None:
         if value is None:
@@ -61,26 +58,95 @@ class ProviderApplicationCreate(BaseModel):
         return normalized or None
 
 
+class ProviderAdditionalSpecialtyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    maDanhMucs: list[int] = Field(min_length=1, max_length=50)
+    kinhNghiem: str = Field(min_length=1)
+    lyDoDangKy: str = Field(min_length=1)
+    toChuc: str | None = Field(default=None, max_length=255)
+    linkMinhChung: str | None = Field(default=None, max_length=500)
+
+    @field_validator("kinhNghiem", "lyDoDangKy")
+    @classmethod
+    def normalize_required_fields(cls, value: str, info) -> str:
+        return _required_text(value, info.field_name)
+
+    @field_validator("toChuc", "linkMinhChung")
+    @classmethod
+    def normalize_optional_fields(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.strip()
+        return normalized or None
+
+
+class ProviderApplicationCategoryItemResponse(BaseModel):
+    maChiTiet: int
+    maDanhMuc: int
+    tenDanhMuc: str | None = None
+    trangThai: str
+    lyDoTuChoi: str | None = None
+    maNguoiXuLy: int | None = None
+    ngayXuLy: datetime | None = None
+
+
 class ProviderApplicationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     maDon: int
     maNguoiDung: int
+    loaiDon: str = "INITIAL"
     toChuc: str
     kinhNghiem: str
     lyDoDangKy: str
     chuyenMon: str | None
     gioiThieu: str | None
+    linkMinhChung: str | None = None
     trangThai: str
     lyDoTuChoi: str | None
+    maNguoiXuLy: int | None = None
     ngayGui: datetime
     ngayXuLy: datetime | None
+    danhMucs: list[ProviderApplicationCategoryItemResponse] = Field(default_factory=list)
 
 
 class AdminProviderApplicationResponse(ProviderApplicationResponse):
-    hoTen: str | None
-    email: str | None
-    soDienThoai: str | None
+    hoTen: str | None = None
+    email: str | None = None
+    soDienThoai: str | None = None
+    tenTaiKhoan: str | None = None
+
+
+class CategoryRejectionItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    maDanhMuc: int
+    lyDoTuChoi: str = Field(min_length=1)
+
+    @field_validator("lyDoTuChoi")
+    @classmethod
+    def normalize_reason(cls, value: str) -> str:
+        return _required_text(value, "lyDoTuChoi")
+
+
+class AdminProviderApplicationReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    approvedCategoryIds: list[int] = Field(default_factory=list)
+    rejectedCategories: list[CategoryRejectionItem] = Field(default_factory=list)
+    lyDoTuChoi: str | None = None
+
+
+class AdminRevokeSpecialtyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lyDoThuHoi: str = Field(min_length=1)
+
+    @field_validator("lyDoThuHoi")
+    @classmethod
+    def normalize_reason(cls, value: str) -> str:
+        return _required_text(value, "lyDoThuHoi")
 
 
 class RejectProviderApplicationRequest(BaseModel):
@@ -580,6 +646,10 @@ class CourseResponse(BaseModel):
     tenNhaCungCap: str | None = None
     soLuongBaiHoc: int | None = None
     soNguoiMua: int | None = None
+    soHocVien: int | None = None
+    doanhThuKhoaHoc: Decimal | None = None
+    diemDanhGiaTrungBinh: float | None = None
+    soLuotDanhGia: int = 0
     chuyenGiaPhanCong: str | None = None
     trangThaiPhanCong: str | None = None
     lyDoChuaPhanCong: str | None = None
@@ -835,6 +905,10 @@ class LearningLessonResponse(CourseLessonDetailResponse):
     ngayCapNhat: datetime | None = None
     coVideoNoiBo: bool = False
     nguonVideo: dict | None = None
+    coDeKiemTraSanSang: bool = False
+    daDatKiemTra: bool = False
+    soLanLamKiemTra: int = 0
+    trangThaiKiemTra: str = "NONE"
 
 
 class VideoStreamTicketResponse(BaseModel):

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { formatDocumentTypeLabel } from '@/utils/documentTypes'
 import { ArrowRight, RefreshCw } from 'lucide-vue-next'
 import EmptyState from '@/components/reviewer/EmptyState.vue'
 import SearchInput from '@/components/reviewer/SearchInput.vue'
@@ -142,16 +143,16 @@ function formatDate(value) {
                 >
                   {{ item.title }}
                 </RouterLink>
-                <span class="mt-0.5 block text-xs text-slate-500 tabular-nums">
-                  #{{ item.id }}<template v-if="item.provider"> · {{ item.provider }}</template>
+                <span v-if="item.provider" class="mt-0.5 block text-xs text-slate-500">
+                  {{ item.provider }}
                 </span>
               </th>
               <td class="whitespace-nowrap px-4 py-4 text-xs text-slate-600">
                 <template v-if="isCourse">
                   {{ item.category || 'Chưa phân loại' }}
                 </template>
-                <span v-else class="rounded border border-border bg-subtle px-2 py-0.5 text-xs font-bold uppercase text-navy">
-                  {{ item.type || 'DOCUMENT' }}
+                <span v-else class="rounded border border-border bg-subtle px-2 py-0.5 text-xs font-semibold text-navy">
+                  {{ formatDocumentTypeLabel(item.type) }}
                 </span>
               </td>
               <td class="whitespace-nowrap px-4 py-4 text-xs text-slate-500 tabular-nums">

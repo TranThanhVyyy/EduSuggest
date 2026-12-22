@@ -38,15 +38,17 @@ Get-Content $SandboxEnvFile | ForEach-Object {
 # Production runtime flags (GĐ6.5F: PAYMENT_MODE=SANDBOX có kiểm soát, Mock Payment OFF, Automatic Assignment + Accountability ON)
 $env:DEBUG = 'False'
 $env:APP_ENV = 'production'
-$env:FRONTEND_URL = 'http://127.0.0.1:5173'
+$env:FRONTEND_URL = 'http://localhost:5173'
 $env:BACKEND_URL = "http://127.0.0.1:$Port"
-$env:VNPAY_RETURN_URL = 'http://127.0.0.1:5173/payment/vnpay/return'
+$env:VNPAY_RETURN_URL = 'http://localhost:5173/payment/vnpay/return'
 
 $env:COMMERCE_ENROLLMENT_GATE_ENABLED = 'True'
 $env:MOCK_PAYMENT_ENABLED = 'False'
 $env:PAYMENT_MODE = 'SANDBOX'
 $env:ALLOW_PRODUCTION_VNPAY_SANDBOX = 'True'
 $env:VNPAY_SANDBOX_ENABLED = 'True'
+# Localhost Sandbox thesis-demo return settlement (strictly inactive when PAYMENT_MODE != 'SANDBOX')
+$env:ALLOW_SANDBOX_RETURN_SETTLEMENT = 'True'
 # Set VNPAY_TOKENIZATION_ENABLED='False' to disable Tokenization independently without removing PAYMENT_TOKEN_ENCRYPTION_KEY
 $env:VNPAY_TOKENIZATION_ENABLED = 'True'
 # GĐ6.3E Recommendation Engine version ('v2' = optimized TF-IDF + Cosine; set 'v1' for instant legacy rollback)

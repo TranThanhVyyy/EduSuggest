@@ -572,6 +572,104 @@ def verify_vnpay_querydr_response(payload: dict[str, object]) -> bool:
     return hmac.compare_digest(provided, expected)
 
 
+_ALLOWED_VNPAY_QUERYDR_ORIGINS = (
+    "https://sandbox.vnpayment.vn/",
+    "https://sandbox.vnpaytest.vn/",
+    "https://pay.vnpay.vn/",
+)
+
+
+def resolve_vnpay_querydr_url() -> str:
+    """Resolve the matching VNPay QueryDR endpoint for the active payment gateway host."""
+    import os
+
+    settings = get_settings()
+    explicit_api = (os.environ.get("VNPAY_API_URL") or "").strip()
+    if explicit_api and explicit_api.startswith(_ALLOWED_VNPAY_QUERYDR_ORIGINS):
+        return explicit_api
+
+    pay_url = (settings.vnpay_payment_url or "").strip()
+    if pay_url.startswith("https://sandbox.vnpaytest.vn/"):
+        return "https://sandbox.vnpaytest.vn/merchant_webapi/api/transaction"
+
+    configured = (settings.vnpay_querydr_url or "").strip()
+    if configured and configured.startswith(_ALLOWED_VNPAY_QUERYDR_ORIGINS):
+        return configured
+    return "https://sandbox.vnpayment.vn/merchant_webapi/api/transaction"
+
+
+def execute_vnpay_querydr(
+    *,
+    txn_ref: str,
+    transaction_date_vnp: str,
+    order_info: str,
+    client_ip: str = "127.0.0.1",
+    transaction_no: str | None = None,
+    timeout_seconds: float = 12.0,
+) -> dict[str, object]:
+    """Execute official VNPay v2.1.0 QueryDR server-to-server HTTPS POST and verify HMAC-SHA512."""
+    import json
+    import urllib.error
+    import urllib.request
+    import uuid
+
+    provider = VNPaySandboxPaymentProvider()
+    tmn_code, _hash_secret, _pay_url, _ret_url, _ver = provider._require_config()
+    api_url = resolve_vnpay_querydr_url()
+    if not api_url.startswith(_ALLOWED_VNPAY_QUERYDR_ORIGINS):
+        raise PaymentProviderError("URL QueryDR VNPAY không thuộc danh sách máy chủ được phép.")
+
+    payload = build_vnpay_querydr_request(
+        request_id=uuid.uuid4().hex[:16],
+        txn_ref=txn_ref,
+        transaction_date_vnp=transaction_date_vnp,
+        order_info=order_info,
+        client_ip=client_ip,
+        transaction_no=transaction_no,
+    )
+    req = urllib.request.Request(
+        api_url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+            raw = resp.read().decode("utf-8", errors="replace")
+            data = json.loads(raw)
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        raise PaymentProviderError(f"Không thể kết nối máy chủ xác minh VNPAY (QueryDR): {exc}") from exc
+
+    if not isinstance(data, dict):
+        raise PaymentProviderError("Phản hồi xác minh VNPAY không hợp lệ.")
+
+    sig_valid = verify_vnpay_querydr_response(data) if data.get("vnp_SecureHash") else False
+    resp_tmn = str(data.get("vnp_TmnCode") or "").strip()
+    resp_txn_ref = str(data.get("vnp_TxnRef") or "").strip()
+    tmn_match = (not resp_tmn) or (resp_tmn == tmn_code)
+    ref_match = (not resp_txn_ref) or (resp_txn_ref == txn_ref.strip())
+
+    raw_amount = str(data.get("vnp_Amount") or "").strip()
+    amount_vnd: Decimal | None = None
+    if raw_amount.isdigit():
+        amount_vnd = (Decimal(raw_amount) / Decimal("100")).quantize(Decimal("1"))
+
+    safe_payload = {
+        str(k): v
+        for k, v in data.items()
+        if str(k) not in {"vnp_SecureHash", "vnp_SecureHashType"}
+    }
+    return {
+        "signature_valid": bool(sig_valid and tmn_match and ref_match),
+        "response_code": str(data.get("vnp_ResponseCode") or "").strip(),
+        "transaction_status": str(data.get("vnp_TransactionStatus") or "").strip(),
+        "amount_vnd": amount_vnd,
+        "gateway_txn_id": str(data.get("vnp_TransactionNo") or "").strip() or None,
+        "message": str(data.get("vnp_Message") or "").strip(),
+        "safe_payload": safe_payload,
+    }
+
+
 
 def verify_vnpay_refund_response(payload: dict[str, object]) -> bool:
     """Verify official VNPay v2.1.0 Refund response pipe-delimited HMAC-SHA512 signature."""

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { formatDocumentTypeLabel } from '@/utils/documentTypes'
 import { useRoute, useRouter } from 'vue-router'
 import {
   BookOpen,
@@ -20,9 +21,12 @@ import UiAlert from '@/components/ui/UiAlert.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import UiEmptyState from '@/components/ui/UiEmptyState.vue'
 import ToastMessage from '@/components/reviewer/ToastMessage.vue'
+import PaginationControls from '@/components/reviewer/PaginationControls.vue'
 import {
+  PROVIDER_STATUS,
   createStandaloneMaterial,
   deleteStandaloneMaterial,
+  loadAllCategories,
   loadProviderCategories,
   loadProviderCourses,
   loadProviderMaterials,
@@ -35,6 +39,7 @@ import { isProtectedMaterialUrl, openMaterialFile } from '@/service/materialFile
 
 const materials = ref([])
 const categories = ref([])
+const allCategories = ref([])
 const courses = ref([])
 const loading = ref(true)
 const saving = ref(false)
@@ -69,13 +74,15 @@ async function refreshData() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const [matList, catList, courseList] = await Promise.all([
+    const [matList, catList, allCatList, courseList] = await Promise.all([
       loadProviderMaterials(),
       loadProviderCategories().catch(() => []),
+      loadAllCategories().catch(() => []),
       loadProviderCourses().catch(() => []),
     ])
     materials.value = matList
     categories.value = catList
+    allCategories.value = allCatList
     courses.value = courseList
   } catch (error) {
     errorMessage.value = providerErrorMessage(error, 'Không thể tải danh sách tài liệu.')
@@ -87,11 +94,16 @@ async function refreshData() {
 const route = useRoute()
 const router = useRouter()
 
-const categoryNameMap = computed(
-  () => new Map(categories.value.map((cat) => [String(cat.id), cat.name])),
-)
+const categoryNameMap = computed(() => {
+  const map = new Map(allCategories.value.map((cat) => [String(cat.id), cat.name]))
+  for (const cat of categories.value) {
+    if (!map.has(String(cat.id))) map.set(String(cat.id), cat.name)
+  }
+  return map
+})
 
-function getCategoryName(categoryId) {
+function getCategoryName(categoryId, fallbackName = '') {
+  if (fallbackName) return fallbackName
   if (!categoryId) return ''
   return categoryNameMap.value.get(String(categoryId)) || `Danh mục #${categoryId}`
 }
@@ -148,18 +160,46 @@ watch(
   },
 )
 
+function materialReviewPriority(status) {
+  const s = String(status || '')
+  if (s === PROVIDER_STATUS.draft || s === 'DRAFT') return 0
+  if (s === PROVIDER_STATUS.changesRequested || s === 'NEEDS_REVISION') return 1
+  if (s === PROVIDER_STATUS.pending || s === 'PENDING') return 2
+  if (s === PROVIDER_STATUS.rejected || s === 'REJECTED') return 3
+  if (s === PROVIDER_STATUS.approved || s === 'APPROVED') return 4
+  return 5
+}
+
 const filteredMaterials = computed(() => {
-  return materials.value.filter((mat) => {
-    if (selectedStatus.value && mat.reviewStatus !== selectedStatus.value) return false
-    if (searchQuery.value.trim()) {
-      const q = searchQuery.value.trim().toLowerCase()
-      const inTitle = mat.title?.toLowerCase().includes(q)
-      const inDesc = mat.description?.toLowerCase().includes(q)
-      if (!inTitle && !inDesc) return false
-    }
-    return true
-  })
+  return materials.value
+    .filter((mat) => {
+      if (selectedStatus.value && mat.reviewStatus !== selectedStatus.value) return false
+      if (searchQuery.value.trim()) {
+        const q = searchQuery.value.trim().toLowerCase()
+        const inTitle = mat.title?.toLowerCase().includes(q)
+        const inDesc = mat.description?.toLowerCase().includes(q)
+        if (!inTitle && !inDesc) return false
+      }
+      return true
+    })
+    .slice()
+    .sort((a, b) => {
+      const pa = materialReviewPriority(a.reviewStatus)
+      const pb = materialReviewPriority(b.reviewStatus)
+      if (pa !== pb) return pa - pb
+      return Number(b.id || 0) - Number(a.id || 0)
+    })
 })
+
+const currentPage = ref(1)
+const pageSize = ref(10)
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredMaterials.value.length / pageSize.value)))
+const paginatedMaterials = computed(() => {
+  const start = (currentPage.value - 1) * pageSize.value
+  return filteredMaterials.value.slice(start, start + pageSize.value)
+})
+watch([searchQuery, selectedStatus, pageSize], () => { currentPage.value = 1 })
+watch(totalPages, (pages) => { if (currentPage.value > pages) currentPage.value = pages })
 
 function openCreateModal() {
   editingId.value = null
@@ -359,8 +399,13 @@ async function runConfirmedAction() {
         </select>
       </div>
 
-      <div class="text-xs text-muted">
-        Hiển thị {{ filteredMaterials.length }} / {{ materials.length }} tài liệu
+      <div class="flex items-center gap-3 text-xs text-muted">
+        <span>Hiển thị {{ filteredMaterials.length }} / {{ materials.length }} tài liệu</span>
+        <select v-model.number="pageSize" aria-label="Số dòng mỗi trang" class="ui-input h-8 w-24 text-xs">
+          <option :value="10">10 / trang</option>
+          <option :value="20">20 / trang</option>
+          <option :value="50">50 / trang</option>
+        </select>
       </div>
     </div>
 
@@ -395,7 +440,7 @@ async function runConfirmedAction() {
           </thead>
           <tbody class="divide-y divide-border/60">
             <tr
-              v-for="mat in filteredMaterials"
+              v-for="mat in paginatedMaterials"
               :key="mat.id"
               class="align-middle transition-colors duration-150 hover:bg-subtle/40"
             >
@@ -404,14 +449,14 @@ async function runConfirmedAction() {
                 <div class="mt-0.5 text-xs text-slate-500 truncate max-w-xs">{{ mat.description || 'Không có mô tả' }}</div>
               </td>
               <td class="whitespace-nowrap px-4 py-4">
-                <span class="rounded border border-border bg-subtle px-2 py-0.5 text-xs font-bold uppercase text-ink">
-                  {{ mat.documentType }}
+                <span class="rounded border border-border bg-subtle px-2 py-0.5 text-xs font-semibold text-ink">
+                  {{ formatDocumentTypeLabel(mat.documentType) }}
                 </span>
               </td>
               <td class="px-4 py-4 text-xs text-slate-600">
                 <span v-if="mat.categoryId" class="font-medium text-navy">{{ getCategoryName(mat.categoryId) }}</span>
                 <span v-else class="text-slate-500">Chưa phân danh mục</span>
-                <span v-if="mat.courseId" class="mt-0.5 block text-[11px] text-teal-dark">Thuộc khóa học #{{ mat.courseId }}</span>
+                <span v-if="mat.courseId" class="mt-0.5 block text-[11px] text-teal-dark">Tài liệu gắn khóa học</span>
               </td>
               <td class="whitespace-nowrap px-4 py-4">
                 <UiStatusBadge :status="mat.reviewStatus" />
@@ -504,6 +549,12 @@ async function runConfirmedAction() {
           </tbody>
         </table>
       </div>
+      <PaginationControls
+        v-if="filteredMaterials.length > 0"
+        v-model="currentPage"
+        :total-pages="totalPages"
+        :total-items="filteredMaterials.length"
+      />
     </div>
 
     <!-- Confirmation Modal (Submit / Delete) -->
@@ -603,12 +654,12 @@ async function runConfirmedAction() {
               <div>
                 <label for="material-type" class="mb-1.5 block font-semibold text-navy">Định dạng tài liệu</label>
                 <select id="material-type" v-model="form.documentType" class="ui-input">
-                  <option value="DOCUMENT">DOCUMENT</option>
-                  <option value="PDF">PDF</option>
-                  <option value="SLIDE">SLIDE</option>
-                  <option value="CODE">CODE</option>
-                  <option value="EXERCISE">EXERCISE</option>
-                  <option value="REFERENCE">REFERENCE</option>
+                  <option value="DOCUMENT">Tài liệu đọc</option>
+                  <option value="PDF">Tài liệu PDF</option>
+                  <option value="SLIDE">Bài trình chiếu</option>
+                  <option value="CODE">Mã nguồn</option>
+                  <option value="EXERCISE">Bài tập</option>
+                  <option value="REFERENCE">Tài liệu tham khảo</option>
                 </select>
               </div>
 

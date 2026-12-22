@@ -135,7 +135,7 @@ onMounted(loadData)
           class="rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs text-ink focus:border-teal focus:outline-none disabled:opacity-50"
         >
           <option value="">Tất cả trạng thái</option>
-          <option v-for="(meta, key) in STATUS_META" :key="key" :value="key">{{ meta.label }} ({{ key }})</option>
+          <option v-for="(meta, key) in STATUS_META" :key="key" :value="key">{{ meta.label }}</option>
         </select>
 
         <label class="inline-flex items-center gap-2 rounded-lg border border-border bg-canvas px-3 py-1.5 text-xs font-medium text-navy">
@@ -170,8 +170,7 @@ onMounted(loadData)
         <tbody class="divide-y divide-border/70">
           <tr v-for="req in items" :key="req.maYeuCau" class="hover:bg-subtle/40">
             <td class="px-4 py-3">
-              <p class="font-mono font-bold text-navy">#{{ req.maYeuCau }}</p>
-              <p class="text-[11px] text-muted">Chuyên gia #{{ req.maChuyenGia }}</p>
+              <p class="font-semibold text-navy">{{ req.tenChuyenGia || 'Chuyên gia kiểm duyệt' }}</p>
             </td>
             <td class="px-4 py-3 tabular-nums">
               <p class="font-medium text-navy">{{ formatDateTimeVi(req.ngayBatDau) }}</p>
@@ -228,7 +227,7 @@ onMounted(loadData)
     <div v-if="modalOpen && modalTarget" class="fixed inset-0 z-50 flex items-center justify-center bg-navy/40 p-4 backdrop-blur-[2px]">
       <div class="w-full max-w-md rounded-2xl border border-border bg-surface p-6 shadow-2xl" role="dialog" aria-modal="true" aria-label="Xử lý yêu cầu tạm ngừng">
         <h2 class="text-base font-bold text-navy">
-          {{ modalType === 'approve' ? 'Phê duyệt' : modalType === 'reject' ? 'Từ chối' : 'Thu hồi' }} yêu cầu #{{ modalTarget.maYeuCau }}
+          {{ modalType === 'approve' ? 'Phê duyệt' : modalType === 'reject' ? 'Từ chối' : 'Thu hồi' }} yêu cầu tạm ngừng
         </h2>
         <p class="mt-1 text-xs leading-relaxed text-muted">
           <span v-if="modalType === 'approve'">Chuyên gia sẽ không nhận thêm nhiệm vụ mới trong khoảng thời gian đã duyệt. Các nhiệm vụ đã giao trước đó vẫn giữ nguyên.</span>

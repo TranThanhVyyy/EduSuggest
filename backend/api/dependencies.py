@@ -6,11 +6,12 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from config.database import get_db
-from models import NguoiDung
+from models import NguoiDung, TaiKhoanLienKet
 from repository import token_repository, user_repository
 from utils.security import (
     InvalidAccessTokenError,
     VerifiedAccessToken,
+    access_token_key_material,
     extract_unverified_subject_id,
     verify_access_token,
 )
@@ -48,8 +49,18 @@ def get_current_principal(
         raise _unauthorized() from exc
 
     user = user_repository.get_by_id(db, user_id)
-    if user is None or not user.matKhau:
+    if user is None:
         raise _unauthorized()
+    if not user.matKhau:
+        from sqlalchemy import select as sa_select
+
+        has_linked = db.scalar(
+            sa_select(TaiKhoanLienKet.maLienKet).where(
+                TaiKhoanLienKet.maNguoiDung == user.maNguoiDung
+            )
+        )
+        if has_linked is None:
+            raise _unauthorized()
     if (getattr(user, "trangThai", "ACTIVE") or "ACTIVE").upper() == "LOCKED":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -59,7 +70,7 @@ def get_current_principal(
     try:
         token = verify_access_token(
             authorization.credentials,
-            user.matKhau,
+            access_token_key_material(user.maNguoiDung, user.matKhau),
             expected_user_id=user.maNguoiDung,
         )
     except InvalidAccessTokenError as exc:

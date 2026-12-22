@@ -11,7 +11,7 @@ import {
   PROVIDER_STATUS,
   PROVIDER_STATUS_LABELS,
   deleteProviderCourseRecord,
-  loadProviderCategories,
+  loadAllCategories,
   loadProviderCourses,
   providerErrorMessage,
   submitProviderCourseRecord,
@@ -70,7 +70,7 @@ async function refreshCourses() {
   loadError.value = ''
   const [coursesRes, categoriesRes] = await Promise.allSettled([
     loadProviderCourses(),
-    loadProviderCategories(),
+    loadAllCategories(),
   ])
   if (categoriesRes.status === 'fulfilled') {
     categoryNames.value = new Map(categoriesRes.value.map((c) => [String(c.id), c.name]))
@@ -87,17 +87,34 @@ async function refreshCourses() {
 }
 
 refreshCourses()
+function courseReviewPriority(status) {
+  if (status === PROVIDER_STATUS.draft) return 0
+  if (status === PROVIDER_STATUS.changesRequested) return 1
+  if (status === PROVIDER_STATUS.pending) return 2
+  if (status === PROVIDER_STATUS.rejected) return 3
+  if (status === PROVIDER_STATUS.approved) return 4
+  return 5
+}
+
 const filteredCourses = computed(() => {
   const search = query.value.trim().toLocaleLowerCase('vi')
-  return courses.value.filter((course) => {
-    const text = `${course.id} ${course.title} ${course.category}`.toLocaleLowerCase('vi')
-    const matchesText = !search || text.includes(search)
-    const matchesStatus = !statusFilter.value
-      || (statusFilter.value === 'feedback'
-        ? [PROVIDER_STATUS.rejected, PROVIDER_STATUS.changesRequested].includes(course.status)
-        : course.status === statusFilter.value)
-    return matchesText && matchesStatus
-  })
+  return courses.value
+    .filter((course) => {
+      const text = `${course.id} ${course.title} ${course.category}`.toLocaleLowerCase('vi')
+      const matchesText = !search || text.includes(search)
+      const matchesStatus = !statusFilter.value
+        || (statusFilter.value === 'feedback'
+          ? [PROVIDER_STATUS.rejected, PROVIDER_STATUS.changesRequested].includes(course.status)
+          : course.status === statusFilter.value)
+      return matchesText && matchesStatus
+    })
+    .slice()
+    .sort((a, b) => {
+      const pa = courseReviewPriority(a.status)
+      const pb = courseReviewPriority(b.status)
+      if (pa !== pb) return pa - pb
+      return Number(b.id || 0) - Number(a.id || 0)
+    })
 })
 const totalPages = computed(() => Math.max(1, Math.ceil(filteredCourses.value.length / pageSize)))
 const visibleCourses = computed(() =>
@@ -263,7 +280,7 @@ const modalDescription = computed(() => {
                     >
                       {{ course.title || 'Khóa học chưa đặt tên' }}
                     </RouterLink>
-                    <span class="mt-0.5 block text-xs text-slate-500 tabular-nums">#{{ course.id }} · Cập nhật {{ formatDate(course.updatedAt) }}</span>
+                    <span class="mt-0.5 block text-xs text-slate-500 tabular-nums">Cập nhật {{ formatDate(course.updatedAt) }}</span>
                   </div>
                 </div>
               </th>
@@ -276,7 +293,8 @@ const modalDescription = computed(() => {
               <td class="whitespace-nowrap px-3.5 py-4 text-xs font-medium text-teal-dark tabular-nums">
                 <span class="inline-flex items-center gap-1">
                   <Users :size="13" aria-hidden="true" />
-                  <span>{{ (course.buyerCount ?? 0).toLocaleString('vi-VN') }} người</span>
+                  <span v-if="Number(course.price || 0) > 0">{{ (course.buyerCount ?? 0).toLocaleString('vi-VN') }} lượt mua</span>
+                  <span v-else>{{ (course.studentCount ?? 0).toLocaleString('vi-VN') }} học viên</span>
                 </span>
               </td>
               <td class="whitespace-nowrap px-3.5 py-4 text-xs font-medium text-slate-600 tabular-nums">

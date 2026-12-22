@@ -1,9 +1,8 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Bell,
   BookOpen,
-  CalendarOff,
   ClipboardCheck,
   Coins,
   FileText,
@@ -35,8 +34,7 @@ function handleKeydown(event) {
   }
 }
 
-onMounted(async () => {
-  document.addEventListener('keydown', handleKeydown)
+async function loadBadgeCounts() {
   try {
     const list = await fetchMyAssignments({ limit: 50 })
     if (Array.isArray(list)) {
@@ -47,10 +45,21 @@ onMounted(async () => {
   } catch {
     // Unverified or locked expert — badges remain 0
   }
+}
+
+onMounted(() => {
+  document.addEventListener('keydown', handleKeydown)
+  window.addEventListener('edusuggest:assignments-changed', loadBadgeCounts)
+  loadBadgeCounts()
+})
+
+watch(() => route.fullPath, () => {
+  loadBadgeCounts()
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', handleKeydown)
+  window.removeEventListener('edusuggest:assignments-changed', loadBadgeCounts)
 })
 
 const navGroups = [
@@ -67,7 +76,6 @@ const navGroups = [
     label: 'Kỷ luật & Sẵn sàng',
     items: [
       { label: 'Kỷ luật & Vi phạm', routeName: 'reviewer-accountability', icon: ShieldAlert },
-      { label: 'Tạm ngừng nhận việc', routeName: 'reviewer-availability', icon: CalendarOff },
       { label: 'Thông báo', routeName: 'reviewer-notifications', icon: Bell },
     ],
   },

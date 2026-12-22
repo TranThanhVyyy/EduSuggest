@@ -14,8 +14,7 @@ from service.workflow_service import (
     WorkflowForbiddenError,
     WorkflowNotFoundError,
     _recalculate_enrollment_progress,
-    _require_active_enrollment,
-    get_user_course,
+    get_enrolled_learning_course,
 )
 
 
@@ -27,8 +26,7 @@ def get_active_lesson_quiz_for_learner(
     db: Session, user_id: int, course_id: int, lesson_id: int
 ) -> dict[str, Any]:
     """Return active APPROVED_ACTIVE quiz for learner WITHOUT laDapAnDung (strict anti-leak)."""
-    course = get_user_course(db, course_id)
-    _require_active_enrollment(db, user_id, course_id)
+    course, _ = get_enrolled_learning_course(db, user_id, course_id)
     lesson = next((l for l in course.baiHocs if l.maBaiHoc == lesson_id), None)
     if lesson is None:
         raise WorkflowNotFoundError("Không tìm thấy bài học trong khóa học này.")
@@ -136,8 +134,9 @@ def submit_lesson_quiz(
     answers: list[dict[str, Any]],
 ) -> dict[str, Any]:
     """Grade learner quiz strictly on Backend, persist attempt, and gate lesson completion."""
-    course = get_user_course(db, course_id)
-    enrollment = _require_active_enrollment(db, user_id, course_id, for_update=True)
+    course, enrollment = get_enrolled_learning_course(
+        db, user_id, course_id, for_update=True
+    )
     lesson = next((l for l in course.baiHocs if l.maBaiHoc == lesson_id), None)
     if lesson is None:
         raise WorkflowNotFoundError("Không tìm thấy bài học trong khóa học này.")
@@ -521,3 +520,78 @@ def get_expert_lesson_quiz(db: Session, course_id: int, lesson_id: int) -> dict[
     if exists is None:
         raise WorkflowNotFoundError("Không tìm thấy bài học.")
     return {"maBaiHoc": lesson_id, "quiz": _load_full_quiz_with_answers(db, lesson_id)}
+
+
+def activate_course_quizzes_on_approval(
+    db: Session,
+    *,
+    course_id: int,
+    now: datetime | None = None,
+) -> list[int]:
+    """Promote valid DRAFT quizzes to APPROVED_ACTIVE and enable yeuCauKiemTra on course approval.
+
+    Safety invariants:
+    - Runs inside the Expert's APPROVED review transaction (no separate commit).
+    - Archives older APPROVED_ACTIVE versions instead of deleting them, preserving LanLamBaiKiemTra history.
+    - NEVER activates an empty/invalid quiz (must have >= 1 question, each with >= 2 choices and >= 1 correct answer).
+    - NEVER touches existing completed LichSuHocTap records (learners who completed before upgrade stay completed).
+    """
+    ts = now or _now()
+    lesson_ids = list(
+        db.execute(
+            text('SELECT "maBaiHoc" FROM "BaiHoc" WHERE "maKhoaHoc" = :cid ORDER BY "maBaiHoc"'),
+            {"cid": int(course_id)},
+        ).scalars().all()
+    )
+    activated_lesson_ids: list[int] = []
+    for lid in lesson_ids:
+        draft_quiz_id = db.execute(
+            text("""
+                SELECT "maBaiKiemTra"
+                FROM "BaiKiemTra"
+                WHERE "maBaiHoc" = :lid AND "trangThai" = 'DRAFT'
+                ORDER BY "phienBan" DESC
+                LIMIT 1
+            """),
+            {"lid": int(lid)},
+        ).scalar_one_or_none()
+        if draft_quiz_id is None:
+            continue
+
+        q_stats = db.execute(
+            text("""
+                SELECT ch."maCauHoi",
+                       COUNT(lc."maLuaChon")::int AS opt_cnt,
+                       COALESCE(SUM(CASE WHEN lc."laDapAnDung" THEN 1 ELSE 0 END), 0)::int AS ok_cnt
+                FROM "CauHoiKiemTra" ch
+                LEFT JOIN "LuaChonCauHoi" lc ON lc."maCauHoi" = ch."maCauHoi"
+                WHERE ch."maBaiKiemTra" = :qid
+                GROUP BY ch."maCauHoi"
+            """),
+            {"qid": int(draft_quiz_id)},
+        ).mappings().all()
+        if not q_stats or any(int(r["opt_cnt"]) < 2 or int(r["ok_cnt"]) < 1 for r in q_stats):
+            continue
+
+        db.execute(
+            text("""
+                UPDATE "BaiKiemTra"
+                SET "trangThai" = 'ARCHIVED', "ngayCapNhat" = :ts
+                WHERE "maBaiHoc" = :lid AND "trangThai" = 'APPROVED_ACTIVE' AND "maBaiKiemTra" != :qid
+            """),
+            {"lid": int(lid), "qid": int(draft_quiz_id), "ts": ts},
+        )
+        db.execute(
+            text("""
+                UPDATE "BaiKiemTra"
+                SET "trangThai" = 'APPROVED_ACTIVE', "ngayCapNhat" = :ts
+                WHERE "maBaiKiemTra" = :qid
+            """),
+            {"qid": int(draft_quiz_id), "ts": ts},
+        )
+        db.execute(
+            text('UPDATE "BaiHoc" SET "yeuCauKiemTra" = TRUE WHERE "maBaiHoc" = :lid'),
+            {"lid": int(lid)},
+        )
+        activated_lesson_ids.append(int(lid))
+    return activated_lesson_ids

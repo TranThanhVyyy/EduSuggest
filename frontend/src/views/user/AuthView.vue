@@ -1,21 +1,58 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
-import { Eye, EyeOff, GraduationCap, KeyRound, LoaderCircle } from 'lucide-vue-next'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import {
+  ArrowLeft,
+  ArrowRight,
+  ChartNoAxesCombined,
+  CheckCircle2,
+  ChevronDown,
+  Eye,
+  EyeOff,
+  LoaderCircle,
+  PlayCircle,
+  ShieldCheck,
+} from 'lucide-vue-next'
 import { useRoute, useRouter } from 'vue-router'
-import UiButton from '@/components/ui/UiButton.vue'
-import UiField from '@/components/ui/UiField.vue'
 import { getRoleLandingRouteName, loginAccount, registerAccount } from '@/service/authService'
+import {
+  completeGoogleRegistration,
+  confirmGoogleExistingLink,
+  fetchGoogleAuthConfig,
+  renderOfficialGoogleButton,
+  requestGoogleChallenge,
+  signInWithGoogleCredential,
+} from '@/service/googleAuthService'
 
 const route = useRoute()
 const router = useRouter()
 const isRegister = computed(() => route.name === 'register')
 const passwordVisible = ref(false)
 const confirmVisible = ref(false)
+const showTerms = ref(false)
 const submitting = ref(false)
 const attempted = ref(false)
 const errors = reactive({})
 const message = ref('')
 const successMessage = ref(false)
+
+// Google Identity Services state (strictly activated only when Backend reports enabled + real Client ID)
+const googleConfig = ref({ enabled: false, clientId: null })
+const googleBtnRef = ref(null)
+const googleNonce = ref('')
+const googleBusy = ref(false)
+const googleStep = ref('idle') // 'idle' | 'register' | 'link'
+const googlePending = reactive({
+  registrationToken: '',
+  linkToken: '',
+  email: '',
+  maskedUsername: '',
+  fullName: '',
+  username: '',
+  phone: '',
+  password: '',
+  agree: false,
+})
+
 const form = reactive({
   username: '',
   fullName: '',
@@ -26,44 +63,222 @@ const form = reactive({
   agree: false,
 })
 
+const VALUE_HIGHLIGHTS = [
+  { icon: ShieldCheck, label: 'Khóa học kiểm duyệt chuyên môn' },
+  { icon: PlayCircle, label: 'Video bài giảng trực tiếp & kiểm tra' },
+  { icon: ChartNoAxesCombined, label: 'Gợi ý lộ trình học tập cá nhân hóa' },
+]
+
 if (route.query.authError === 'unavailable') {
   attempted.value = true
   message.value = 'Không thể xác minh phiên đăng nhập hiện tại. Vui lòng kiểm tra kết nối và thử lại.'
 }
 
-watch(() => route.name, (name, previousName) => {
-  const justRegistered = previousName === 'register' && name === 'login' && successMessage.value
-  Object.keys(errors).forEach((key) => delete errors[key])
-  form.password = ''
-  form.confirmPassword = ''
-  if (justRegistered) return
+async function redirectAfterAuth(user) {
+  const redirect = route.query.redirect
+  if (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')) {
+    await router.replace(redirect)
+  } else {
+    await router.replace({ name: getRoleLandingRouteName(user) })
+  }
+}
 
-  attempted.value = false
+async function initGoogleButton() {
+  if (!googleConfig.value.enabled || !googleConfig.value.clientId || googleStep.value !== 'idle') return
+  try {
+    const ch = await requestGoogleChallenge()
+    googleNonce.value = ch.nonce
+    await nextTick()
+    if (!googleBtnRef.value) return
+    await renderOfficialGoogleButton(googleBtnRef.value, {
+      clientId: googleConfig.value.clientId,
+      nonce: googleNonce.value,
+      text: 'continue_with',
+      onCredential: handleGoogleCredential,
+    })
+  } catch (err) {
+    message.value = err?.message || 'Dịch vụ đăng nhập Google hiện tạm thời không khả dụng.'
+  }
+}
+
+async function handleGoogleCredential(credential) {
+  if (googleBusy.value) return
+  googleBusy.value = true
   message.value = ''
   successMessage.value = false
-  passwordVisible.value = false
-  confirmVisible.value = false
+  Object.keys(errors).forEach((k) => delete errors[k])
+  try {
+    const res = await signInWithGoogleCredential(credential, googleNonce.value)
+    if (res.status === 'AUTHENTICATED' && res.user) {
+      await redirectAfterAuth(res.user)
+      return
+    }
+    if (res.status === 'NEEDS_REGISTRATION') {
+      googlePending.registrationToken = res.registrationToken
+      googlePending.email = res.email
+      googlePending.fullName = res.hoTen || ''
+      googlePending.username = res.tenTaiKhoanGoiY || ''
+      googlePending.phone = ''
+      googlePending.agree = false
+      googleStep.value = 'register'
+      return
+    }
+    if (res.status === 'NEEDS_LINK_CONFIRMATION') {
+      googlePending.linkToken = res.linkToken
+      googlePending.email = res.email
+      googlePending.maskedUsername = res.maskedUsername || ''
+      googlePending.username = ''
+      googlePending.password = ''
+      googleStep.value = 'link'
+      return
+    }
+  } catch (err) {
+    message.value = err?.response?.data?.detail || 'Không thể xác thực bằng Google. Vui lòng thử lại.'
+    initGoogleButton()
+  } finally {
+    googleBusy.value = false
+  }
+}
+
+async function submitGoogleRegister() {
+  if (googleBusy.value) return
+  Object.keys(errors).forEach((k) => delete errors[k])
+  message.value = ''
+  const uname = googlePending.username.trim().toLowerCase()
+  if (!googlePending.fullName.trim()) errors.fullName = 'Vui lòng nhập họ và tên.'
+  if (!uname || !/^[a-z0-9._-]{3,50}$/.test(uname)) {
+    errors.username = 'Gồm 3–50 ký tự chữ không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang.'
+  }
+  if (!googlePending.agree) errors.agree = 'Bạn cần đồng ý điều khoản sử dụng để tạo tài khoản.'
+  if (Object.keys(errors).length > 0) return
+
+  googleBusy.value = true
+  try {
+    const user = await completeGoogleRegistration({
+      registrationToken: googlePending.registrationToken,
+      tenTaiKhoan: uname,
+      hoTen: googlePending.fullName.trim(),
+      soDienThoai: googlePending.phone.trim() || null,
+      dongYDieuKhoan: googlePending.agree,
+    })
+    await redirectAfterAuth(user)
+  } catch (err) {
+    message.value = err?.response?.data?.detail || 'Không thể hoàn tất đăng ký bằng Google.'
+  } finally {
+    googleBusy.value = false
+  }
+}
+
+async function submitGoogleLinkConfirm() {
+  if (googleBusy.value) return
+  Object.keys(errors).forEach((k) => delete errors[k])
+  message.value = ''
+  if (!googlePending.username.trim()) errors.username = 'Vui lòng nhập tên tài khoản hiện tại.'
+  if (!googlePending.password) errors.password = 'Vui lòng nhập mật khẩu hiện tại.'
+  if (Object.keys(errors).length > 0) return
+
+  googleBusy.value = true
+  try {
+    const user = await confirmGoogleExistingLink({
+      linkToken: googlePending.linkToken,
+      tenTaiKhoan: googlePending.username.trim().toLowerCase(),
+      matKhau: googlePending.password,
+    })
+    await redirectAfterAuth(user)
+  } catch (err) {
+    message.value = err?.response?.data?.detail || 'Không thể xác thực và liên kết tài khoản.'
+  } finally {
+    googleBusy.value = false
+  }
+}
+
+function handleGoogleUnconfiguredClick() {
+  message.value = 'Đăng nhập bằng Google hiện chưa được kích hoạt. Vui lòng cấu hình Google Client ID trong tệp .env của máy chủ.'
+  successMessage.value = false
+}
+
+function resetGoogleFlow() {
+  googleStep.value = 'idle'
+  message.value = ''
+  Object.keys(errors).forEach((k) => delete errors[k])
+  nextTick(() => initGoogleButton())
+}
+
+onMounted(async () => {
+  googleConfig.value = await fetchGoogleAuthConfig()
+  if (googleConfig.value.enabled) {
+    await initGoogleButton()
+  }
 })
+
+watch(
+  () => route.name,
+  (name, previousName) => {
+    const justRegistered = previousName === 'register' && name === 'login' && successMessage.value
+    Object.keys(errors).forEach((key) => delete errors[key])
+    form.fullName = ''
+    form.email = ''
+    form.phone = ''
+    form.password = ''
+    form.confirmPassword = ''
+    form.agree = false
+    showTerms.value = false
+    googleStep.value = 'idle'
+    if (justRegistered) {
+      nextTick(() => initGoogleButton())
+      return
+    }
+
+    form.username = ''
+    attempted.value = false
+    message.value = ''
+    successMessage.value = false
+    passwordVisible.value = false
+    confirmVisible.value = false
+    nextTick(() => initGoogleButton())
+  },
+)
+
+function clearFieldError(field) {
+  if (errors[field]) delete errors[field]
+}
 
 function validate() {
   Object.keys(errors).forEach((key) => delete errors[key])
   message.value = ''
   successMessage.value = false
+
   const username = form.username.trim()
-  if (!username) errors.username = 'Nhập tên tài khoản.'
+  if (!username) errors.username = 'Vui lòng nhập tên tài khoản.'
   else if (!/^[A-Za-z0-9._-]{3,50}$/.test(username)) {
-    errors.username = 'Tên tài khoản gồm các ký tự: chữ không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang.'
+    errors.username = 'Gồm 3–50 ký tự chữ không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang.'
   }
-  if (isRegister.value && !form.fullName.trim()) errors.fullName = 'Nhập họ và tên.'
-  else if (isRegister.value && form.fullName.trim().length > 255) errors.fullName = 'Họ tên tối đa 255 ký tự.'
-  if (isRegister.value && !form.email.trim()) errors.email = 'Nhập email.'
-  else if (isRegister.value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) errors.email = 'Email chưa đúng định dạng.'
-  if (isRegister.value && form.phone.length > 20) errors.phone = 'Số điện thoại tối đa 20 ký tự.'
-  if (!form.password) errors.password = 'Nhập mật khẩu.'
-  else if (isRegister.value && form.password.length < 8) errors.password = 'Mật khẩu cần ít nhất 8 ký tự.'
-  else if (form.password.length > 128) errors.password = 'Mật khẩu tối đa 128 ký tự.'
-  if (isRegister.value && form.password !== form.confirmPassword) errors.confirmPassword = 'Mật khẩu xác nhận chưa khớp.'
-  if (isRegister.value && !form.agree) errors.agree = 'Bạn cần đồng ý với điều khoản.'
+
+  if (isRegister.value) {
+    if (!form.fullName.trim()) errors.fullName = 'Vui lòng nhập họ và tên.'
+    else if (form.fullName.trim().length > 255) errors.fullName = 'Họ và tên tối đa 255 ký tự.'
+
+    if (!form.email.trim()) errors.email = 'Vui lòng nhập địa chỉ email.'
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+      errors.email = 'Địa chỉ email chưa đúng định dạng.'
+    }
+
+    if (form.phone.trim().length > 20) errors.phone = 'Số điện thoại tối đa 20 ký tự.'
+  }
+
+  if (!form.password) errors.password = 'Vui lòng nhập mật khẩu.'
+  else if (isRegister.value && form.password.length < 8) {
+    errors.password = 'Mật khẩu cần tối thiểu 8 ký tự.'
+  } else if (form.password.length > 128) {
+    errors.password = 'Mật khẩu tối đa 128 ký tự.'
+  }
+
+  if (isRegister.value && form.password !== form.confirmPassword) {
+    errors.confirmPassword = 'Mật khẩu xác nhận chưa khớp.'
+  }
+  if (isRegister.value && !form.agree) {
+    errors.agree = 'Bạn cần đồng ý điều khoản sử dụng để tiếp tục.'
+  }
   return Object.keys(errors).length === 0
 }
 
@@ -76,7 +291,7 @@ function displayApiError(error) {
   }
   if (status === 409) {
     const conflict = String(detail || '').toLowerCase()
-    if (conflict.includes('username')) {
+    if (conflict.includes('username') || conflict.includes('tài khoản')) {
       errors.username = 'Tên tài khoản này đã được sử dụng.'
     } else if (conflict.includes('email')) {
       errors.email = 'Email này đã được đăng ký.'
@@ -87,11 +302,11 @@ function displayApiError(error) {
   }
   if (status === 422 && Array.isArray(detail)) {
     const messages = {
-      tenTaiKhoan: 'Tên tài khoản không hợp lệ (3–50 ký tự, chữ không dấu, số, dấu chấm, gạch dưới hoặc gạch ngang).',
-      hoTen: 'Họ tên không hợp lệ hoặc vượt quá 255 ký tự.',
-      email: 'Email chưa đúng định dạng.',
-      soDienThoai: 'Số điện thoại vượt quá 20 ký tự.',
-      matKhau: 'Mật khẩu phải có từ 8 ký tự.',
+      tenTaiKhoan: 'Tên tài khoản không hợp lệ (3–50 ký tự chữ không dấu, số, ., _, -).',
+      hoTen: 'Họ và tên không hợp lệ.',
+      email: 'Địa chỉ email chưa đúng định dạng.',
+      soDienThoai: 'Số điện thoại tối đa 20 ký tự.',
+      matKhau: 'Mật khẩu cần tối thiểu 8 ký tự.',
     }
     const fieldNames = {
       tenTaiKhoan: 'username',
@@ -111,17 +326,19 @@ function displayApiError(error) {
     return
   }
   if (status === 503) {
-    message.value = 'Dịch vụ đăng ký hiện chưa sẵn sàng. Vui lòng thử lại sau.'
+    message.value = 'Dịch vụ xác thực tạm thời chưa sẵn sàng. Vui lòng thử lại sau.'
     return
   }
-  message.value = 'Không thể kết nối dịch vụ. Vui lòng thử lại.'
+  message.value = 'Không thể kết nối máy chủ. Vui lòng thử lại.'
 }
 
 async function submit() {
+  if (submitting.value) return
   attempted.value = true
   message.value = ''
   successMessage.value = false
   if (!validate()) return
+
   submitting.value = true
   try {
     if (isRegister.value) {
@@ -136,12 +353,7 @@ async function submit() {
     }
 
     const user = await loginAccount(form.username.trim(), form.password)
-    const redirect = route.query.redirect
-    if (typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')) {
-      await router.replace(redirect)
-    } else {
-      await router.replace({ name: getRoleLandingRouteName(user) })
-    }
+    await redirectAfterAuth(user)
   } catch (error) {
     displayApiError(error)
   } finally {
@@ -151,528 +363,679 @@ async function submit() {
 </script>
 
 <template>
-  <main v-if="!isRegister" class="auth-screen auth-screen--login">
-    <header class="auth-topbar">
-      <RouterLink :to="{ name: 'home' }" class="auth-brand" aria-label="EduSuggest-UTE">
-        <span class="auth-brand__mark"><GraduationCap :size="21" aria-hidden="true" /></span>
-        <span>EduSuggest-UTE</span>
-      </RouterLink>
-      <div class="auth-topbar__aside">
-        <span class="hidden text-sm text-muted sm:inline">Bạn mới với EduSuggest-UTE?</span>
-        <RouterLink :to="{ name: 'register' }" class="auth-text-link">Tạo tài khoản <span aria-hidden="true"></span></RouterLink>
-      </div>
-    </header>
-
-    <div class="login-layout">
-      <section class="login-editorial" aria-labelledby="login-title">
-        <p class="auth-eyebrow"><span></span> Học tập theo mục tiêu</p>
-        <h1 id="login-title">Mỗi bước học<br>mở ra <em>một hướng mới.</em></h1>
-        <p class="login-editorial__copy">Khám phá khóa học phù hợp, giữ nhịp tiến bộ và xây dựng con đường học tập của riêng bạn.</p>
-        <div class="login-editorial__note">
-          <span class="login-editorial__index">01</span>
-          <span>Tri thức tốt bắt đầu từ một lựa chọn đúng.</span>
-        </div>
-      </section>
-
-      <section class="auth-form-panel login-form-panel" aria-labelledby="auth-title">
-        <div class="auth-form-heading">
-          <p class="auth-eyebrow">Không gian học tập của bạn</p>
-          <h2 id="auth-title">Chào mừng trở lại</h2>
-        
-        </div>
-
-        <form class="auth-form" novalidate @submit.prevent="submit">
-          <UiField id="auth-username" label="Tên tài khoản" required :error="errors.username">
-            <template #default="{ describedBy }">
-              <input id="auth-username" v-model="form.username" required minlength="3" maxlength="50" autocomplete="username" placeholder="Ví dụ: nguyenvana" class="ui-input" :aria-invalid="Boolean(errors.username)" :aria-describedby="describedBy">
-            </template>
-          </UiField>
-          <UiField id="auth-password" label="Mật khẩu" required :error="errors.password">
-            <template #default="{ describedBy }">
-              <span class="auth-password-control">
-                <input id="auth-password" v-model="form.password" required minlength="1" maxlength="128" :type="passwordVisible ? 'text' : 'password'" autocomplete="current-password" placeholder="Nhập mật khẩu" class="ui-input" :aria-invalid="Boolean(errors.password)" :aria-describedby="describedBy">
-                <button type="button" class="auth-password-toggle" :aria-label="passwordVisible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'" @click="passwordVisible = !passwordVisible">
-                  <EyeOff v-if="passwordVisible" :size="17" aria-hidden="true" /><Eye v-else :size="17" aria-hidden="true" />
-                </button>
-              </span>
-            </template>
-          </UiField>
-          <p v-if="attempted && message" class="auth-feedback" :class="successMessage ? 'auth-feedback--success' : 'auth-feedback--error'" :role="successMessage ? 'status' : 'alert'">{{ message }}</p>
-          <UiButton type="submit" class="auth-submit" :loading="submitting">
-            <LoaderCircle v-if="submitting" :size="17" class="animate-spin" aria-hidden="true" />
-            {{ submitting ? 'Đang xác thực...' : 'Đăng nhập' }}
-          </UiButton>
-        </form>
-       
-      </section>
+  <div
+    class="auth-v4-root relative min-h-screen overflow-x-clip bg-[#060E17] text-white selection:bg-[#2DD4BF]/25 selection:text-[#CCFBF1] lg:grid lg:h-dvh lg:min-h-0 lg:grid-cols-[46%_54%] lg:overflow-hidden"
+  >
+    <!-- Ultra-Modern Architectural Ambient Backdrop (Subtle Masked Grid + Soft Teal Aura) -->
+    <div class="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+      <!-- Base deep gradient -->
+      <div
+        class="absolute inset-0"
+        style="background: radial-gradient(ellipse 80% 70% at 18% 12%, rgba(13, 148, 136, 0.16) 0%, transparent 60%), radial-gradient(ellipse 65% 65% at 82% 84%, rgba(45, 212, 191, 0.13) 0%, transparent 58%), linear-gradient(145deg, #060E17 0%, #091523 52%, #071924 100%);"
+      />
+      <!-- Fine architectural grid with soft radial fade -->
+      <div class="auth-v4-grid absolute inset-0" />
+      <!-- Subtle diagonal light beam -->
+      <svg class="absolute inset-0 h-full w-full opacity-80" viewBox="0 0 1440 900" fill="none" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="v4Beam" x1="0%" y1="100%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#0D9488" stop-opacity="0" />
+            <stop offset="45%" stop-color="#2DD4BF" stop-opacity="0.32" />
+            <stop offset="100%" stop-color="#2DD4BF" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        <path d="M -80 740 Q 420 420 1520 80" stroke="url(#v4Beam)" stroke-width="1.25" />
+        <circle cx="520" cy="402" r="3.5" fill="#2DD4BF" fill-opacity="0.75" />
+        <circle cx="520" cy="402" r="14" stroke="#2DD4BF" stroke-opacity="0.22" stroke-width="1" />
+      </svg>
     </div>
-    <footer class="auth-footer"><span>EDUSUGGEST-UTE</span><span>Học tập có định hướng, tiến bộ có ý nghĩa.</span></footer>
-  </main>
 
-  <main v-else class="auth-screen auth-screen--register">
-    <header class="auth-topbar">
-      <RouterLink :to="{ name: 'home' }" class="auth-brand" aria-label="EduSuggest-UTE">
-        <span class="auth-brand__mark"><GraduationCap :size="21" aria-hidden="true" /></span>
-        <span>EduSuggest-UTE</span>
-      </RouterLink>
-      <div class="auth-topbar__aside">
-        <span class="hidden text-sm text-muted sm:inline">Đã có tài khoản?</span>
-        <RouterLink :to="{ name: 'login' }" class="auth-text-link">Đăng nhập <span aria-hidden="true"></span></RouterLink>
-      </div>
-    </header>
+    <!-- LEFT 46%: EDITORIAL BRAND ZONE (Desktop Only) -->
+    <aside class="relative z-10 hidden h-full min-h-0 lg:flex" aria-label="Thương hiệu EduSuggest-UTE">
+      <div class="relative flex h-full w-full flex-col justify-between px-10 py-9 xl:px-14 xl:py-11">
+        <!-- Top-Left Brand Lockup (Links to Home) -->
+        <RouterLink
+          :to="{ name: 'home' }"
+          aria-label="Về trang chủ EduSuggest-UTE"
+          class="inline-flex w-fit items-center gap-3 rounded-xl transition-opacity duration-150 hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#060E17]"
+        >
+          <svg class="size-8 shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="30" height="30" rx="9" fill="#0D9488" />
+            <path d="M9.5 13L16 9.6L22.5 13L16 16.4L9.5 13Z" fill="#FFFFFF" />
+            <path d="M11 16.6V20.2C11 21.1 13.1 22.4 16 22.4C18.9 22.4 21 21.1 21 20.2V16.6L16 19.2L11 16.6Z" fill="#CCFBF1" />
+          </svg>
+          <span class="text-[16px] font-semibold tracking-[-0.02em] text-white">EduSuggest-UTE</span>
+        </RouterLink>
 
-    <div class="register-layout">
-      <aside class="register-editorial" aria-labelledby="register-title">
-        <p class="auth-eyebrow"><span></span> Bắt đầu từ hôm nay</p>
-        <h1 id="register-title">Một tài khoản.<br><em>Nhiều khả năng.</em></h1>
-        <p class="register-editorial__copy">Tạo không gian học tập của bạn và tìm những nội dung phù hợp với mục tiêu phía trước.</p>
-        <ol class="register-steps" aria-label="Các bước bắt đầu">
-          <li><span>01</span><span>Tạo hồ sơ học tập</span></li>
-          <li><span>02</span><span>Khám phá nội dung</span></li>
-          <li><span>03</span><span>Tiến bộ theo nhịp riêng</span></li>
-        </ol>
-      </aside>
-
-      <section class="auth-form-panel register-form-panel" aria-labelledby="auth-title">
-        <div class="auth-form-heading">
-          <p class="auth-eyebrow">Đăng ký miễn phí</p>
-          <h2 id="auth-title">Tạo tài khoản</h2>
-          <p>Thông tin của bạn sẽ được dùng để thiết lập hồ sơ người học.</p>
-        </div>
-
-        <form class="auth-form register-form" novalidate @submit.prevent="submit">
-          <UiField id="auth-name" label="Họ và tên" required :error="errors.fullName">
-            <template #default="{ describedBy }">
-              <input id="auth-name" v-model="form.fullName" required maxlength="255" autocomplete="name" placeholder="Nguyễn Văn An" class="ui-input" :aria-invalid="Boolean(errors.fullName)" :aria-describedby="describedBy">
-            </template>
-          </UiField>
-          <UiField id="auth-username" label="Tên tài khoản" required :error="errors.username" hint="">
-            <template #default="{ describedBy }">
-              <input id="auth-username" v-model="form.username" required minlength="3" maxlength="50" autocomplete="username" placeholder="nguyenvana" class="ui-input" :aria-invalid="Boolean(errors.username)" :aria-describedby="describedBy">
-            </template>
-          </UiField>
-          <UiField id="auth-email" label="Email" required :error="errors.email" hint="">
-            <template #default="{ describedBy }">
-              <input id="auth-email" v-model="form.email" required type="email" autocomplete="email" placeholder="ban@example.com" class="ui-input" :aria-invalid="Boolean(errors.email)" :aria-describedby="describedBy">
-            </template>
-          </UiField>
-          <UiField id="auth-phone" label="Số điện thoại" :error="errors.phone" hint="">
-            <template #default="{ describedBy }">
-              <input id="auth-phone" v-model="form.phone" maxlength="20" type="tel" autocomplete="tel" placeholder="090 123 4567" class="ui-input" :aria-invalid="Boolean(errors.phone)" :aria-describedby="describedBy">
-            </template>
-          </UiField>
-          <UiField id="auth-password" label="Mật khẩu" required :error="errors.password" hint="">
-            <template #default="{ describedBy }">
-              <span class="auth-password-control">
-                <input id="auth-password" v-model="form.password" required minlength="8" maxlength="128" :type="passwordVisible ? 'text' : 'password'" autocomplete="new-password" placeholder="Tạo mật khẩu" class="ui-input" :aria-invalid="Boolean(errors.password)" :aria-describedby="describedBy">
-                <button type="button" class="auth-password-toggle" :aria-label="passwordVisible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'" @click="passwordVisible = !passwordVisible">
-                  <EyeOff v-if="passwordVisible" :size="17" aria-hidden="true" /><Eye v-else :size="17" aria-hidden="true" />
-                </button>
+        <!-- Center/Bottom Editorial Copy + Clean Single-Line Value List -->
+        <div class="my-auto max-w-[440px] space-y-6">
+          <div class="space-y-4">
+            <h1 class="font-display text-[42px] font-semibold leading-[1.06] tracking-[-0.035em] text-white xl:text-[50px]">
+              Học đúng hướng.<br />
+              <span class="bg-gradient-to-r from-[#5EEAD4] via-[#2DD4BF] to-[#0D9488] bg-clip-text text-transparent">
+                Tiến xa hơn.
               </span>
-            </template>
-          </UiField>
-          <UiField id="auth-confirm-password" label="Xác nhận mật khẩu" required :error="errors.confirmPassword">
-            <template #default="{ describedBy }">
-              <span class="auth-password-control">
-                <input id="auth-confirm-password" v-model="form.confirmPassword" required :type="confirmVisible ? 'text' : 'password'" autocomplete="new-password" placeholder="Nhập lại mật khẩu" class="ui-input" :aria-invalid="Boolean(errors.confirmPassword)" :aria-describedby="describedBy">
-                <button type="button" class="auth-password-toggle" :aria-label="confirmVisible ? 'Ẩn mật khẩu xác nhận' : 'Hiện mật khẩu xác nhận'" @click="confirmVisible = !confirmVisible">
-                  <EyeOff v-if="confirmVisible" :size="17" aria-hidden="true" /><Eye v-else :size="17" aria-hidden="true" />
-                </button>
-              </span>
-            </template>
-          </UiField>
-          <div class="register-form__actions">
-            <label class="auth-consent">
-              <input v-model="form.agree" type="checkbox" class="size-4 accent-primary" :aria-invalid="Boolean(errors.agree)">
-              <span>Tôi đồng ý với điều khoản sử dụng và chính sách quyền riêng tư.</span>
-            </label>
-            <p v-if="errors.agree" class="auth-inline-error" role="alert">{{ errors.agree }}</p>
-            <p class="auth-role-note">Tạo tài khoản mới thành công sẽ  chuyển sang phần đăng nhập</p>
-            <p v-if="attempted && message" class="auth-feedback" :class="successMessage ? 'auth-feedback--success' : 'auth-feedback--error'" :role="successMessage ? 'status' : 'alert'">{{ message }}</p>
-            <UiButton type="submit" class="auth-submit" :loading="submitting">
-              <LoaderCircle v-if="submitting" :size="17" class="animate-spin" aria-hidden="true" />
-              {{ submitting ? 'Đang tạo tài khoản...' : 'Tạo tài khoản' }}
-            </UiButton>
+            </h1>
+            <p class="max-w-[38ch] text-[15px] leading-[1.65] text-slate-400">
+              Nền tảng học tập trực tuyến với khóa học chất lượng và lộ trình phù hợp dành riêng cho bạn.
+            </p>
           </div>
-        </form>
-      </section>
-    </div>
-    <footer class="auth-footer"><span>EDUSUGGEST-UTE</span><span>Học tập có định hướng, tiến bộ có ý nghĩa.</span></footer>
-  </main>
+
+          <ul class="space-y-2.5 pt-2" aria-label="Giá trị cốt lõi của EduSuggest-UTE">
+            <li
+              v-for="item in VALUE_HIGHLIGHTS"
+              :key="item.label"
+              class="flex items-center gap-3 text-[13.5px] text-slate-300"
+            >
+              <span class="flex size-7 shrink-0 items-center justify-center rounded-lg border border-white/[0.08] bg-white/[0.04] text-[#2DD4BF]">
+                <component :is="item.icon" :size="14" aria-hidden="true" />
+              </span>
+              <span>{{ item.label }}</span>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Minimal Footer -->
+        <div class="flex items-center justify-between border-t border-white/[0.08] pt-5 text-[12.5px] text-slate-500">
+          <span>© EduSuggest-UTE</span>
+          <span>Nền tảng học tập trực tuyến</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- RIGHT 54%: SLEEK OBSIDIAN GLASS AUTH WORKSPACE -->
+    <main class="relative z-10 flex min-h-screen flex-col justify-center px-4 py-6 sm:px-6 lg:h-full lg:min-h-0 lg:overflow-y-auto lg:px-10 lg:py-6 xl:px-14">
+      <!-- Compact Mobile Brand Header (Links to Home) -->
+      <header class="mx-auto mb-5 flex w-full max-w-[460px] items-center justify-between lg:hidden">
+        <RouterLink
+          :to="{ name: 'home' }"
+          aria-label="Về trang chủ EduSuggest-UTE"
+          class="inline-flex items-center gap-2.5 rounded-xl transition-opacity duration-150 hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]/50"
+        >
+          <svg class="size-8 shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <rect x="1" y="1" width="30" height="30" rx="9" fill="#0D9488" />
+            <path d="M9.5 13L16 9.6L22.5 13L16 16.4L9.5 13Z" fill="#FFFFFF" />
+            <path d="M11 16.6V20.2C11 21.1 13.1 22.4 16 22.4C18.9 22.4 21 21.1 21 20.2V16.6L16 19.2L11 16.6Z" fill="#CCFBF1" />
+          </svg>
+          <span class="text-[15.5px] font-semibold tracking-[-0.015em] text-white">EduSuggest-UTE</span>
+        </RouterLink>
+      </header>
+
+      <!-- Centered Obsidian Glass Auth Card -->
+      <div
+        class="mx-auto my-auto w-full transition-[max-width] duration-200 ease-out"
+        :class="isRegister ? 'max-w-[500px]' : 'max-w-[430px]'"
+      >
+        <div class="auth-v4-card rounded-[22px] border border-white/[0.1] bg-[#0B1724]/80 p-6 backdrop-blur-2xl sm:p-8">
+          <Transition name="auth-fade" mode="out-in">
+            <!-- GOOGLE STEP A: First-Time Registration Confirmation -->
+            <div v-if="googleStep === 'register'" key="google-register">
+              <button
+                type="button"
+                class="mb-4 inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-400 transition-colors hover:text-white"
+                @click="resetGoogleFlow"
+              >
+                <ArrowLeft :size="15" aria-hidden="true" />
+                <span>Quay lại</span>
+              </button>
+
+              <div class="mb-5 space-y-1">
+                <h2 class="font-display text-[25px] font-semibold leading-[1.2] tracking-[-0.025em] text-white">
+                  Hoàn tất đăng ký
+                </h2>
+                <p class="text-[13.5px] text-slate-400">
+                  Xác nhận thông tin học viên liên kết với <strong class="font-medium text-white">{{ googlePending.email }}</strong>.
+                </p>
+              </div>
+
+              <div v-if="message" role="alert" class="mb-4 rounded-[10px] border border-red-400/30 bg-red-500/10 px-3.5 py-2.5 text-[13px] text-red-200">
+                {{ message }}
+              </div>
+
+              <form class="space-y-3" novalidate @submit.prevent="submitGoogleRegister">
+                <div class="grid gap-3 sm:grid-cols-2">
+                  <div class="space-y-1">
+                    <label for="g-fullname" class="block text-[13px] font-medium text-slate-300">Họ và tên</label>
+                    <input id="g-fullname" v-model="googlePending.fullName" type="text" class="auth-v4-input" :class="errors.fullName ? 'auth-v4-input--error' : ''" />
+                    <p v-if="errors.fullName" class="text-[12px] text-red-400">{{ errors.fullName }}</p>
+                  </div>
+
+                  <div class="space-y-1">
+                    <label for="g-username" class="block text-[13px] font-medium text-slate-300">Tên tài khoản</label>
+                    <input id="g-username" v-model="googlePending.username" type="text" autocapitalize="none" spellcheck="false" class="auth-v4-input" :class="errors.username ? 'auth-v4-input--error' : ''" />
+                    <p v-if="errors.username" class="text-[12px] text-red-400">{{ errors.username }}</p>
+                  </div>
+                </div>
+
+                <div class="space-y-1">
+                  <label for="g-phone" class="block text-[13px] font-medium text-slate-300">
+                    Số điện thoại <span class="font-normal text-slate-500">(tùy chọn)</span>
+                  </label>
+                  <input id="g-phone" v-model="googlePending.phone" type="tel" spellcheck="false" placeholder="0901234567" class="auth-v4-input" />
+                </div>
+
+                <div class="space-y-2 pt-0.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <label class="inline-flex items-center gap-2 text-[13px] text-slate-300 cursor-pointer">
+                      <input v-model="googlePending.agree" type="checkbox" class="size-4 rounded border-white/20 bg-white/5 accent-[#2DD4BF]" />
+                      <span>Tôi đồng ý với điều khoản sử dụng</span>
+                    </label>
+                    <button
+                      type="button"
+                      class="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#2DD4BF] hover:text-[#5EEAD4]"
+                      @click="showTerms = !showTerms"
+                    >
+                      <span>Xem điều khoản</span>
+                      <ChevronDown :size="13" :class="showTerms ? 'rotate-180' : ''" aria-hidden="true" />
+                    </button>
+                  </div>
+                  <div v-if="showTerms" class="rounded-[10px] border border-white/[0.08] bg-white/[0.03] p-3 text-[12.5px] leading-relaxed text-slate-300 space-y-1">
+                    <p class="font-medium text-white">Quy định tài khoản học viên EduSuggest-UTE</p>
+                    <p>1. Tài khoản được cấp quyền Học viên mặc định; không bắt buộc tạo mật khẩu nếu chỉ đăng nhập qua Google.</p>
+                    <p>2. Học viên cam kết bảo mật tài khoản và không chia sẻ trái phép học liệu nội bộ.</p>
+                  </div>
+                  <p v-if="errors.agree" class="text-[12px] text-red-400">{{ errors.agree }}</p>
+                </div>
+
+                <button
+                  type="submit"
+                  :disabled="googleBusy"
+                  class="auth-v4-submit mt-1 flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-white px-5 text-[14.5px] font-semibold text-[#060E17] hover:bg-slate-100 active:scale-[0.985] disabled:opacity-60"
+                >
+                  <LoaderCircle v-if="googleBusy" :size="17" class="animate-spin" aria-hidden="true" />
+                  <span>{{ googleBusy ? 'Đang tạo tài khoản…' : 'Hoàn tất đăng ký' }}</span>
+                  <ArrowRight v-if="!googleBusy" :size="15" aria-hidden="true" />
+                </button>
+              </form>
+            </div>
+
+            <!-- GOOGLE STEP B: Existing Account Explicit Link Confirmation -->
+            <div v-else-if="googleStep === 'link'" key="google-link">
+              <button
+                type="button"
+                class="mb-4 inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-400 transition-colors hover:text-white"
+                @click="resetGoogleFlow"
+              >
+                <ArrowLeft :size="15" aria-hidden="true" />
+                <span>Quay lại</span>
+              </button>
+
+              <div class="mb-5 space-y-2">
+                <span class="inline-flex items-center gap-1.5 rounded-full border border-[#2DD4BF]/25 bg-[#2DD4BF]/10 px-3 py-1 text-[12px] font-medium text-[#5EEAD4]">
+                  <ShieldCheck :size="13" aria-hidden="true" />
+                  <span>Xác minh chủ sở hữu tài khoản</span>
+                </span>
+                <h2 class="font-display text-[25px] font-semibold leading-[1.2] tracking-[-0.025em] text-white">
+                  Liên kết với Google
+                </h2>
+                <p class="text-[13.5px] leading-relaxed text-slate-400">
+                  Email <strong class="font-medium text-white">{{ googlePending.email }}</strong> đã tồn tại trên EduSuggest-UTE
+                  <span v-if="googlePending.maskedUsername"> (tài khoản {{ googlePending.maskedUsername }})</span>.
+                  Nhập mật khẩu tài khoản hiện tại để xác nhận liên kết và bảo toàn toàn bộ dữ liệu.
+                </p>
+              </div>
+
+              <div v-if="message" role="alert" class="mb-4 rounded-[10px] border border-red-400/30 bg-red-500/10 px-3.5 py-2.5 text-[13px] text-red-200">
+                {{ message }}
+              </div>
+
+              <form class="space-y-3" novalidate @submit.prevent="submitGoogleLinkConfirm">
+                <div class="space-y-1">
+                  <label for="gl-username" class="block text-[13px] font-medium text-slate-300">Tên tài khoản hiện tại</label>
+                  <input id="gl-username" v-model="googlePending.username" type="text" autocapitalize="none" spellcheck="false" placeholder="Nhập tên tài khoản" class="auth-v4-input" :class="errors.username ? 'auth-v4-input--error' : ''" />
+                  <p v-if="errors.username" class="text-[12px] text-red-400">{{ errors.username }}</p>
+                </div>
+
+                <div class="space-y-1">
+                  <label for="gl-password" class="block text-[13px] font-medium text-slate-300">Mật khẩu hiện tại</label>
+                  <input id="gl-password" v-model="googlePending.password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu" class="auth-v4-input" :class="errors.password ? 'auth-v4-input--error' : ''" />
+                  <p v-if="errors.password" class="text-[12px] text-red-400">{{ errors.password }}</p>
+                </div>
+
+                <button
+                  type="submit"
+                  :disabled="googleBusy"
+                  class="auth-v4-submit mt-1 flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-white px-5 text-[14.5px] font-semibold text-[#060E17] hover:bg-slate-100 active:scale-[0.985] disabled:opacity-60"
+                >
+                  <LoaderCircle v-if="googleBusy" :size="17" class="animate-spin" aria-hidden="true" />
+                  <span>{{ googleBusy ? 'Đang xác minh…' : 'Xác nhận và liên kết Google' }}</span>
+                  <ArrowRight v-if="!googleBusy" :size="15" aria-hidden="true" />
+                </button>
+              </form>
+            </div>
+
+            <!-- STANDARD LOGIN / REGISTER PANEL -->
+            <div v-else :key="isRegister ? 'register' : 'login'">
+              <!-- Title & Short Description -->
+              <div class="mb-5 space-y-1">
+                <h2 class="font-display text-[26px] font-semibold leading-[1.18] tracking-[-0.025em] text-white sm:text-[28px]">
+                  {{ isRegister ? 'Tạo tài khoản' : 'Đăng nhập' }}
+                </h2>
+                <p class="text-[13.5px] leading-snug text-slate-400">
+                  {{
+                    isRegister
+                      ? 'Đăng ký tài khoản học viên EduSuggest-UTE.'
+                      : 'Chào mừng trở lại. Tiếp tục lộ trình học tập của bạn.'
+                  }}
+                </p>
+              </div>
+
+              <!-- Alert / Success Banner -->
+              <div
+                v-if="message"
+                role="alert"
+                class="mb-4 flex items-start gap-2 rounded-[10px] border px-3.5 py-2.5 text-[13px] leading-snug"
+                :class="
+                  successMessage
+                    ? 'border-[#2DD4BF]/30 bg-[#2DD4BF]/10 text-[#99F6E4]'
+                    : 'border-red-400/30 bg-red-500/10 text-red-200'
+                "
+              >
+                <CheckCircle2 v-if="successMessage" :size="15" class="mt-0.5 shrink-0" aria-hidden="true" />
+                <span>{{ message }}</span>
+              </div>
+
+              <!-- Auth Form -->
+              <form class="space-y-3" novalidate @submit.prevent="submit">
+                <!-- REGISTER: 2-col Full Name + Username -->
+                <div v-if="isRegister" class="grid gap-3 sm:grid-cols-2">
+                  <div class="space-y-1">
+                    <label for="auth-fullname" class="block text-[13px] font-medium text-slate-300">
+                      Họ và tên
+                    </label>
+                    <input
+                      id="auth-fullname"
+                      v-model="form.fullName"
+                      type="text"
+                      autocomplete="name"
+                      spellcheck="false"
+                      placeholder="Nguyễn Minh Anh"
+                      :aria-invalid="Boolean(errors.fullName)"
+                      class="auth-v4-input"
+                      :class="errors.fullName ? 'auth-v4-input--error' : ''"
+                      @input="clearFieldError('fullName')"
+                    />
+                    <p v-if="errors.fullName" class="text-[12px] text-red-400">{{ errors.fullName }}</p>
+                  </div>
+
+                  <div class="space-y-1">
+                    <label for="register-username" class="block text-[13px] font-medium text-slate-300">
+                      Tên tài khoản
+                    </label>
+                    <input
+                      id="register-username"
+                      v-model="form.username"
+                      name="register_username"
+                      type="text"
+                      autocomplete="off"
+                      autocapitalize="none"
+                      spellcheck="false"
+                      placeholder="minhanhute"
+                      :aria-invalid="Boolean(errors.username)"
+                      class="auth-v4-input"
+                      :class="errors.username ? 'auth-v4-input--error' : ''"
+                      @input="clearFieldError('username')"
+                    />
+                    <p v-if="errors.username" class="text-[12px] text-red-400">{{ errors.username }}</p>
+                  </div>
+                </div>
+
+                <!-- LOGIN: Username -->
+                <div v-else class="space-y-1">
+                  <label for="auth-username" class="block text-[13px] font-medium text-slate-300">
+                    Tên tài khoản
+                  </label>
+                  <input
+                    id="auth-username"
+                    v-model="form.username"
+                    type="text"
+                    autocomplete="username"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    placeholder="Nhập tên tài khoản"
+                    :aria-invalid="Boolean(errors.username)"
+                    class="auth-v4-input"
+                    :class="errors.username ? 'auth-v4-input--error' : ''"
+                    @input="clearFieldError('username')"
+                  />
+                  <p v-if="errors.username" class="text-[12px] text-red-400">{{ errors.username }}</p>
+                </div>
+
+                <!-- REGISTER: 2-col Email + Phone -->
+                <div v-if="isRegister" class="grid gap-3 sm:grid-cols-2">
+                  <div class="space-y-1">
+                    <label for="auth-email" class="block text-[13px] font-medium text-slate-300">
+                      Email
+                    </label>
+                    <input
+                      id="auth-email"
+                      v-model="form.email"
+                      type="email"
+                      autocomplete="email"
+                      spellcheck="false"
+                      placeholder="ute@gmail.com"
+                      :aria-invalid="Boolean(errors.email)"
+                      class="auth-v4-input"
+                      :class="errors.email ? 'auth-v4-input--error' : ''"
+                      @input="clearFieldError('email')"
+                    />
+                    <p v-if="errors.email" class="text-[12px] text-red-400">{{ errors.email }}</p>
+                  </div>
+
+                  <div class="space-y-1">
+                    <label for="auth-phone" class="block text-[13px] font-medium text-slate-300">
+                      Số điện thoại <span class="font-normal text-slate-500">(tùy chọn)</span>
+                    </label>
+                    <input
+                      id="auth-phone"
+                      v-model="form.phone"
+                      type="tel"
+                      autocomplete="tel"
+                      spellcheck="false"
+                      placeholder="0901234567"
+                      :aria-invalid="Boolean(errors.phone)"
+                      class="auth-v4-input"
+                      :class="errors.phone ? 'auth-v4-input--error' : ''"
+                      @input="clearFieldError('phone')"
+                    />
+                    <p v-if="errors.phone" class="text-[12px] text-red-400">{{ errors.phone }}</p>
+                  </div>
+                </div>
+
+                <!-- Password (+ Confirm Password on Register) -->
+                <div :class="isRegister ? 'grid gap-3 sm:grid-cols-2' : ''">
+                  <div class="space-y-1">
+                    <label for="auth-password" class="block text-[13px] font-medium text-slate-300">
+                      Mật khẩu
+                    </label>
+                    <div class="relative">
+                      <input
+                        id="auth-password"
+                        v-model="form.password"
+                        :type="passwordVisible ? 'text' : 'password'"
+                        :autocomplete="isRegister ? 'new-password' : 'current-password'"
+                        :placeholder="isRegister ? 'Tối thiểu 8 ký tự' : 'Nhập mật khẩu'"
+                        :aria-invalid="Boolean(errors.password)"
+                        class="auth-v4-input pr-11"
+                        :class="errors.password ? 'auth-v4-input--error' : ''"
+                        @input="clearFieldError('password')"
+                      />
+                      <button
+                        type="button"
+                        class="absolute right-1.5 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]/50"
+                        :aria-label="passwordVisible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'"
+                        @click="passwordVisible = !passwordVisible"
+                      >
+                        <EyeOff v-if="passwordVisible" :size="16" aria-hidden="true" />
+                        <Eye v-else :size="16" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <p v-if="errors.password" class="text-[12px] text-red-400">{{ errors.password }}</p>
+                  </div>
+
+                  <div v-if="isRegister" class="space-y-1">
+                    <label for="auth-confirm-password" class="block text-[13px] font-medium text-slate-300">
+                      Xác nhận mật khẩu
+                    </label>
+                    <div class="relative">
+                      <input
+                        id="auth-confirm-password"
+                        v-model="form.confirmPassword"
+                        :type="confirmVisible ? 'text' : 'password'"
+                        autocomplete="new-password"
+                        placeholder="Nhập lại mật khẩu"
+                        :aria-invalid="Boolean(errors.confirmPassword)"
+                        class="auth-v4-input pr-11"
+                        :class="errors.confirmPassword ? 'auth-v4-input--error' : ''"
+                        @input="clearFieldError('confirmPassword')"
+                      />
+                      <button
+                        type="button"
+                        class="absolute right-1.5 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]/50"
+                        :aria-label="confirmVisible ? 'Ẩn mật khẩu xác nhận' : 'Hiện mật khẩu xác nhận'"
+                        @click="confirmVisible = !confirmVisible"
+                      >
+                        <EyeOff v-if="confirmVisible" :size="16" aria-hidden="true" />
+                        <Eye v-else :size="16" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <p v-if="errors.confirmPassword" class="text-[12px] text-red-400">{{ errors.confirmPassword }}</p>
+                  </div>
+                </div>
+
+                <!-- Register Terms Disclosure -->
+                <div v-if="isRegister" class="space-y-1.5 pt-0.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <label class="inline-flex items-center gap-2 text-[13px] text-slate-300 cursor-pointer">
+                      <input
+                        v-model="form.agree"
+                        type="checkbox"
+                        class="size-4 rounded border-white/20 bg-white/5 accent-[#2DD4BF] focus:ring-2 focus:ring-[#2DD4BF]/30"
+                        @change="clearFieldError('agree')"
+                      />
+                      <span>Tôi đồng ý với điều khoản sử dụng</span>
+                    </label>
+
+                    <button
+                      type="button"
+                      class="inline-flex items-center gap-1 text-[12.5px] font-medium text-[#2DD4BF] transition-colors hover:text-[#5EEAD4] rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]/40"
+                      :aria-expanded="showTerms"
+                      @click="showTerms = !showTerms"
+                    >
+                      <span>Xem điều khoản</span>
+                      <ChevronDown
+                        :size="13"
+                        class="transition-transform duration-150"
+                        :class="showTerms ? 'rotate-180' : ''"
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </div>
+
+                  <div
+                    v-if="showTerms"
+                    class="rounded-[10px] border border-white/[0.08] bg-white/[0.03] p-3 text-[12.5px] leading-relaxed text-slate-300 space-y-1"
+                  >
+                    <p class="font-medium text-white">Quy định tài khoản học viên EduSuggest-UTE</p>
+                    <p>1. Tài khoản đăng ký mới được cấp vai trò Học viên để học khóa học, làm bài kiểm tra và đánh giá khóa học sau khi đạt đủ tiến độ.</p>
+                    <p>2. Học viên cam kết bảo mật thông tin đăng nhập và không chia sẻ trái phép học liệu trả phí hoặc video bài giảng nội bộ.</p>
+                  </div>
+
+                  <p v-if="errors.agree" class="text-[12px] text-red-400">{{ errors.agree }}</p>
+                </div>
+
+                <!-- Primary CTA (High-Contrast Crisp White — Vercel/Linear Aesthetic) -->
+                <button
+                  type="submit"
+                  :disabled="submitting"
+                  class="auth-v4-submit mt-1.5 flex h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-white px-5 text-[14.5px] font-semibold text-[#060E17] hover:bg-slate-100 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B1724] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <LoaderCircle v-if="submitting" :size="17" class="animate-spin" aria-hidden="true" />
+                  <span>
+                    {{
+                      submitting
+                        ? isRegister
+                          ? 'Đang tạo tài khoản…'
+                          : 'Đang đăng nhập…'
+                        : isRegister
+                          ? 'Tạo tài khoản'
+                          : 'Đăng nhập'
+                    }}
+                  </span>
+                  <ArrowRight v-if="!submitting" :size="15" aria-hidden="true" />
+                </button>
+              </form>
+
+              <!-- Official Google (Gmail) Sign-In below Primary CTA -->
+              <div class="mt-4 space-y-3">
+                <div class="relative flex items-center">
+                  <div class="flex-1 border-t border-white/[0.09]" />
+                  <span class="px-3 text-[12px] text-slate-500">
+                    {{ isRegister ? 'Hoặc đăng ký bằng Gmail' : 'Hoặc đăng nhập bằng Gmail' }}
+                  </span>
+                  <div class="flex-1 border-t border-white/[0.09]" />
+                </div>
+
+                <!-- Live official GIS rendered button when configured -->
+                <div
+                  v-if="googleConfig.enabled && googleConfig.clientId"
+                  ref="googleBtnRef"
+                  class="flex min-h-[42px] w-full justify-center"
+                  :class="googleBusy ? 'pointer-events-none opacity-60' : ''"
+                />
+
+                <!-- Sleek Dark-Glass Google Button when Client ID is not yet configured -->
+                <button
+                  v-else
+                  type="button"
+                  class="flex h-[42px] w-full items-center justify-center gap-2.5 rounded-[10px] border border-white/[0.12] bg-white/[0.04] px-4 text-[13.5px] font-medium text-white transition-[background-color,border-color,transform] duration-150 hover:border-white/[0.22] hover:bg-white/[0.08] active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2DD4BF]/50"
+                  @click="handleGoogleUnconfiguredClick"
+                >
+                  <svg class="size-[16px] shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z" />
+                    <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z" />
+                    <path fill="#FBBC05" d="M5.28 14.29A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.29v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.39l4-3.1Z" />
+                    <path fill="#EA4335" d="M12 4.76c1.76 0 3.34.61 4.59 1.79l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.61l4 3.1c.95-2.84 3.6-4.95 6.72-4.95Z" />
+                  </svg>
+                  <span>Tiếp tục với Google</span>
+                </button>
+              </div>
+
+              <!-- Footer Switch Link -->
+              <p class="mt-5 text-center text-[13px] text-slate-400">
+                <template v-if="isRegister">
+                  Đã có tài khoản?
+                  <RouterLink
+                    :to="{ name: 'login' }"
+                    class="font-medium text-[#2DD4BF] underline-offset-4 hover:text-[#5EEAD4] hover:underline"
+                  >
+                    Đăng nhập
+                  </RouterLink>
+                </template>
+                <template v-else>
+                  Chưa có tài khoản?
+                  <RouterLink
+                    :to="{ name: 'register' }"
+                    class="font-medium text-[#2DD4BF] underline-offset-4 hover:text-[#5EEAD4] hover:underline"
+                  >
+                    Đăng ký ngay
+                  </RouterLink>
+                </template>
+              </p>
+            </div>
+          </Transition>
+        </div>
+      </div>
+
+      <!-- Quiet Mobile Footer -->
+      <footer class="mt-5 text-center text-[12.5px] text-slate-500 lg:hidden">
+        © EduSuggest-UTE
+      </footer>
+    </main>
+  </div>
 </template>
 
 <style scoped>
-.auth-screen {
-  --auth-content-width: 1160px;
-  min-height: 100vh;
-  min-height: 100svh;
-  padding: 0 clamp(20px, 5vw, 76px);
-  background: var(--color-background);
-  color: var(--color-ink);
+.auth-v4-grid {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 75% 75% at 50% 45%, #000 25%, transparent 100%);
+  -webkit-mask-image: radial-gradient(ellipse 75% 75% at 50% 45%, #000 25%, transparent 100%);
 }
 
-.auth-topbar,
-.auth-footer {
-  width: min(100%, var(--auth-content-width));
-  margin-inline: auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.auth-v4-card {
+  color-scheme: dark;
+  box-shadow:
+    0 32px 72px -20px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(255, 255, 255, 0.04),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
 }
 
-.auth-topbar {
-  min-height: 84px;
-  border-bottom: 1px solid var(--color-border);
+.auth-v4-input {
+  color-scheme: dark;
+  width: 100%;
+  height: 42px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.04);
+  padding-left: 12px;
+  padding-right: 12px;
+  font-size: 14px;
+  color: #F8FAFC;
+  caret-color: #2DD4BF;
+  transition: background-color 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    border-color 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    box-shadow 160ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.auth-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--color-navy);
-  font-size: 1.05rem;
-  font-weight: 700;
-  letter-spacing: -0.025em;
+.auth-v4-input::placeholder {
+  color: #64748B;
+}
+
+.auth-v4-input:hover:not(:focus) {
+  border-color: rgba(255, 255, 255, 0.18);
+  background-color: rgba(255, 255, 255, 0.06);
+}
+
+.auth-v4-input:focus {
+  outline: none;
+  background-color: rgba(255, 255, 255, 0.07);
+  border-color: #2DD4BF;
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.16);
+}
+
+/* Harmonize Chrome Autofill & spellcheck on dark glass surface */
+.auth-v4-input:-webkit-autofill,
+.auth-v4-input:-webkit-autofill:hover,
+.auth-v4-input:-webkit-autofill:focus,
+.auth-v4-input:-webkit-autofill:active {
+  color: #F8FAFC !important;
+  -webkit-text-fill-color: #F8FAFC !important;
+  caret-color: #2DD4BF;
+  -webkit-box-shadow: 0 0 0 1000px #0F1E2E inset !important;
+  box-shadow: 0 0 0 1000px #0F1E2E inset !important;
+  transition: background-color 9999s ease-in-out 0s;
+}
+
+.auth-v4-input::spelling-error,
+.auth-v4-input::grammar-error {
+  color: #F8FAFC;
   text-decoration: none;
 }
 
-.auth-brand__mark {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  place-items: center;
-  border-radius: var(--es-radius-control);
-  background: var(--color-primary);
-  color: var(--color-brand-accent);
+.auth-v4-input--error {
+  border-color: rgba(248, 113, 113, 0.75);
+  background-color: rgba(239, 68, 68, 0.07);
 }
 
-.auth-topbar__aside {
-  display: flex;
-  align-items: center;
-  gap: 16px;
+.auth-v4-input--error:focus {
+  border-color: #F87171;
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.18);
 }
 
-.auth-text-link {
-  color: var(--color-primary);
-  font-size: 0.9rem;
-  font-weight: 700;
-  text-decoration: none;
+.auth-v4-submit {
+  transition: background-color 160ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.auth-text-link:hover { color: var(--color-accent); }
-.auth-text-link:focus-visible,
-.auth-brand:focus-visible,
-.auth-password-toggle:focus-visible {
-  outline: 3px solid var(--color-brand-accent);
-  outline-offset: 3px;
+.auth-fade-enter-active,
+.auth-fade-leave-active {
+  transition: opacity 190ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
-.login-layout,
-.register-layout {
-  width: min(100%, var(--auth-content-width));
-  margin: 0 auto;
-  display: grid;
-}
-
-.login-layout {
-  min-height: min(690px, calc(100svh - 144px));
-  grid-template-columns: minmax(0, 1.1fr) minmax(360px, 0.9fr);
-  align-items: center;
-}
-
-.login-editorial {
-  min-height: 470px;
-  padding: clamp(36px, 6vw, 86px) clamp(30px, 5vw, 72px) 40px 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  border-right: 1px solid var(--color-border);
-}
-
-.auth-eyebrow {
-  margin: 0;
-  color: var(--color-secondary);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.13em;
-  line-height: 1.5;
-  text-transform: uppercase;
-}
-
-.auth-eyebrow > span {
-  display: inline-block;
-  width: 20px;
-  height: 2px;
-  margin: 0 7px 3px 0;
-  background: var(--color-brand-accent);
-}
-
-.login-editorial h1,
-.register-editorial h1 {
-  margin: 23px 0 0;
-  color: var(--color-navy);
-  font-family: var(--font-display);
-  font-size: clamp(2.65rem, 5.1vw, 4.6rem);
-  font-weight: 500;
-  letter-spacing: -0.045em;
-  line-height: 1.04;
-}
-
-.login-editorial h1 em,
-.register-editorial h1 em {
-  color: var(--color-accent);
-  font-weight: 500;
-}
-
-.login-editorial__copy,
-.register-editorial__copy {
-  max-width: 410px;
-  margin: 25px 0 0;
-  color: var(--color-muted);
-  font-size: 1rem;
-  line-height: 1.75;
-}
-
-.login-editorial__note {
-  margin-top: 58px;
-  display: flex;
-  align-items: center;
-  gap: 15px;
-  color: var(--color-secondary);
-  font-size: 0.85rem;
-}
-
-.login-editorial__index {
-  color: var(--color-accent);
-  font-family: var(--font-display);
-  font-size: 1.45rem;
-}
-
-.auth-form-panel {
-  width: 100%;
-  background: var(--color-surface);
-}
-
-.login-form-panel {
-  max-width: 440px;
-  justify-self: end;
-  padding: clamp(28px, 4vw, 52px);
-}
-
-.auth-form-heading h2 {
-  margin: 10px 0 0;
-  color: var(--color-navy);
-  font-family: var(--font-display);
-  font-size: clamp(1.8rem, 3vw, 2.35rem);
-  font-weight: 500;
-  letter-spacing: -0.035em;
-  line-height: 1.15;
-}
-
-.auth-form-heading > p:last-child {
-  margin: 10px 0 0;
-  color: var(--color-muted);
-  font-size: 0.92rem;
-  line-height: 1.6;
-}
-
-.auth-form {
-  margin-top: 30px;
-  display: grid;
-  gap: 20px;
-}
-
-.auth-password-control {
-  position: relative;
-  display: block;
-}
-
-.auth-password-control :deep(.ui-input) { padding-right: 48px; }
-
-.auth-password-toggle {
-  position: absolute;
-  top: 50%;
-  right: 8px;
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  transform: translateY(-50%);
-  border: 0;
-  border-radius: var(--es-radius-control);
-  background: transparent;
-  color: var(--color-muted);
-  cursor: pointer;
-}
-
-.auth-password-toggle:hover { background: var(--color-background); color: var(--color-primary); }
-
-.auth-submit { width: 100%; min-height: 48px; }
-
-.auth-feedback {
-  margin: 0;
-  padding: 12px 14px;
-  border-left: 3px solid var(--color-danger);
-  background: rgb(163 62 53 / 7%);
-  color: var(--color-danger);
-  font-size: 0.875rem;
-  line-height: 1.55;
-}
-
-.auth-feedback--success {
-  border-left-color: var(--color-success);
-  background: rgb(53 107 85 / 8%);
-  color: var(--color-success);
-}
-
-.auth-form-footnote {
-  margin: 24px 0 0;
-  padding-top: 17px;
-  border-top: 1px solid var(--color-border);
-  color: var(--color-muted);
-  font-size: 0.75rem;
-  line-height: 1.6;
-}
-
-.auth-footer {
-  min-height: 60px;
-  border-top: 1px solid var(--color-border);
-  color: var(--color-muted);
-  font-size: 0.72rem;
-}
-
-.auth-footer span:first-child { color: var(--color-secondary); font-weight: 700; letter-spacing: 0.13em; }
-
-.register-layout {
-  min-height: calc(100svh - 145px);
-  grid-template-columns: minmax(250px, 0.72fr) minmax(0, 1.28fr);
-  align-items: stretch;
-  padding-block: 28px;
-}
-
-.register-editorial {
-  padding: clamp(30px, 4vw, 56px) clamp(24px, 3.5vw, 48px);
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  background: var(--color-navy);
-  color: white;
-}
-
-.register-editorial .auth-eyebrow { color: var(--color-brand-accent); }
-.register-editorial h1 { color: white; font-size: clamp(2.35rem, 4vw, 3.65rem); }
-.register-editorial h1 em { color: var(--color-brand-accent); }
-.register-editorial__copy { color: rgb(255 255 255 / 72%); font-size: 0.92rem; }
-
-.register-steps {
-  width: 100%;
-  margin: 46px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.register-steps li {
-  min-height: 48px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  border-top: 1px solid rgb(255 255 255 / 18%);
-  color: rgb(255 255 255 / 88%);
-  font-size: 0.82rem;
-}
-
-.register-steps li span:first-child { color: var(--color-brand-accent); font-family: var(--font-display); font-size: 1.1rem; }
-
-.register-form-panel {
-  align-self: center;
-  padding: clamp(26px, 4vw, 48px);
-}
-
-.register-form {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 18px;
-  row-gap: 16px;
-}
-
-.register-form :deep(.ui-field__hint) { min-height: 1.25em; }
-
-.register-form__actions {
-  grid-column: 1 / -1;
-  display: grid;
-  gap: 13px;
-  padding-top: 3px;
-}
-
-.auth-consent {
-  display: flex;
-  align-items: flex-start;
-  gap: 9px;
-  color: var(--color-muted);
-  font-size: 0.78rem;
-  line-height: 1.5;
-  cursor: pointer;
-}
-
-.auth-consent input { flex: none; margin-top: 2px; }
-.auth-inline-error { margin: -7px 0 0; color: var(--color-danger); font-size: 0.78rem; }
-
-.auth-role-note {
-  margin: 0;
-  padding: 10px 12px;
-  border-left: 2px solid var(--color-secondary);
-  background: var(--color-background);
-  color: var(--color-muted);
-  font-size: 0.76rem;
-  line-height: 1.5;
-}
-
-@media (max-width: 900px) {
-  .login-layout { min-height: calc(100svh - 144px); grid-template-columns: minmax(0, 1fr) minmax(310px, 0.88fr); }
-  .login-editorial { padding-right: 28px; }
-  .login-editorial h1 { font-size: clamp(2.45rem, 6vw, 3.7rem); }
-  .login-form-panel { padding: 28px; }
-  .register-layout { grid-template-columns: minmax(220px, 0.65fr) minmax(0, 1.35fr); }
-  .register-editorial { padding-inline: 25px; }
-  .register-form-panel { padding: 28px; }
-  .register-form { grid-template-columns: 1fr; }
-  .register-form__actions { grid-column: 1; }
-}
-
-@media (max-width: 640px) {
-  .auth-screen { padding-inline: 18px; }
-  .auth-topbar { min-height: 68px; }
-  .auth-topbar__aside { gap: 0; }
-  .login-layout,
-  .register-layout { display: flex; flex-direction: column; }
-  .login-layout { min-height: auto; padding-block: 28px 34px; }
-  .login-editorial {
-    min-height: auto;
-    padding: 20px 0 23px;
-    border-right: 0;
-    border-bottom: 1px solid var(--color-border);
-  }
-  .login-editorial h1 { margin-top: 15px; font-size: clamp(2.25rem, 11vw, 3.2rem); }
-  .login-editorial__copy { margin-top: 14px; font-size: 0.9rem; }
-  .login-editorial__note { margin-top: 18px; font-size: 0.78rem; }
-  .login-form-panel { max-width: none; padding: 25px 0 0; background: transparent; }
-  .auth-form { margin-top: 22px; gap: 17px; }
-  .auth-form-footnote { margin-top: 18px; }
-  .auth-footer { min-height: 52px; gap: 14px; font-size: 0.65rem; }
-  .auth-footer span:last-child { text-align: right; }
-  .register-layout { min-height: auto; padding-block: 16px 28px; }
-  .register-editorial { padding: 24px 22px; }
-  .register-editorial h1 { margin-top: 13px; font-size: clamp(2.15rem, 10vw, 2.8rem); }
-  .register-editorial__copy { margin-top: 12px; font-size: 0.86rem; }
-  .register-steps { display: none; }
-  .register-form-panel { padding: 25px 0 4px; background: transparent; }
-  .register-form { margin-top: 20px; gap: 14px; }
-  .register-form :deep(.ui-field__hint) { min-height: 0; }
-  .register-form__actions { gap: 11px; }
+.auth-fade-enter-from,
+.auth-fade-leave-to {
+  opacity: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  .auth-v4-input,
+  .auth-v4-submit,
+  .auth-fade-enter-active,
+  .auth-fade-leave-active {
+    transition: none;
+  }
 }
 </style>

@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   FilePlus2,
   ImagePlus,
@@ -19,12 +20,14 @@ import { RouterLink } from 'vue-router'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import UiStatusBadge from '@/components/ui/UiStatusBadge.vue'
+import RevenueTrendChart from '@/components/shared/RevenueTrendChart.vue'
 import { authState } from '@/service/authState'
 import api from '@/service/api'
+import { fetchProviderRevenueAnalytics } from '@/service/revenueSharingApiService'
 import {
   PROVIDER_STATUS,
   PROVIDER_STATUS_LABELS,
-  loadProviderCategories,
+  loadAllCategories,
   loadProviderCourses,
   providerErrorMessage,
 } from '@/service/providerApiService'
@@ -32,6 +35,8 @@ import {
 const courses = ref([])
 const categoryNames = ref(new Map())
 const salesSummary = ref(null)
+const revenueAnalytics = ref(null)
+const showAllCourseMetrics = ref(false)
 const loading = ref(true)
 const loadError = ref('')
 
@@ -131,26 +136,91 @@ function formatCoursePrice(price) {
   return `${Math.round(n).toLocaleString('vi-VN')} ₫`
 }
 
+const analyticsSummary = computed(() => revenueAnalytics.value?.tongQuan || null)
+
 const salesRevenueValue = computed(() => {
+  if (analyticsSummary.value) return formatVnd(analyticsSummary.value.doanhThu)
   const s = salesSummary.value
   if (!s) return '0 ₫'
-  const live = Number(s.tongDoanhThuThuc ?? s.liveRevenue ?? 0)
-  const sandbox = Number(s.tongDoanhThuThuNghiem ?? s.sandboxRevenue ?? s.tongDoanhThu ?? 0)
+  const live = Number(s.doanhThuThuanLive ?? s.doanhThuLive ?? 0)
+  const sandbox = Number(s.doanhThuThuanSandbox ?? s.doanhThuSandbox ?? s.doanhThuThuan ?? 0)
   return formatVnd(live > 0 ? live : sandbox)
 })
 
-const salesOrdersCount = computed(() => {
+const providerNetIncomeValue = computed(() => {
+  if (analyticsSummary.value) return formatVnd(analyticsSummary.value.thuNhapCuaBan)
   const s = salesSummary.value
-  return Number(s?.soDonHangDaThanhToan ?? s?.soLuotBan ?? s?.totalOrders ?? 0)
+  return formatVnd(s?.thuNhapNhaPhatTrienThuan ?? 0)
 })
+
+const salesOrdersCount = computed(() => {
+  if (analyticsSummary.value) return Number(analyticsSummary.value.soLuotXacNhan ?? 0)
+  const s = salesSummary.value
+  return Number(s?.tongLuotBan ?? 0)
+})
+
+const legacyPaidCount = computed(() => Number(analyticsSummary.value?.soLuotLichSu ?? 0))
+
+const topRevenueCourse = computed(() => revenueAnalytics.value?.khoaHocDoanhThuCaoNhat || null)
+
+const totalActiveStudents = computed(() =>
+  courses.value.reduce((sum, c) => sum + Number(c.studentCount ?? 0), 0),
+)
+
+const analyticsByCourseMap = computed(() => {
+  const map = new Map()
+  for (const row of revenueAnalytics.value?.theoKhoaHoc || []) {
+    map.set(String(row.ma), row)
+  }
+  return map
+})
+
+const courseMetricsRows = computed(() =>
+  [...courses.value]
+    .map((course) => {
+      const a = analyticsByCourseMap.value.get(String(course.id))
+      return {
+        ...course,
+        categoryName: categoryNames.value.get(String(course.categoryId)) || course.category || 'Chưa phân loại',
+        sandboxCount: Number(a?.soLuotSandbox ?? 0),
+        legacyCount: Number(a?.soLuotLichSu ?? 0),
+        statRevenue: Number(a?.gross ?? 0),
+        statProviderShare: Number(a?.provider ?? 0),
+      }
+    })
+    .sort((a, b) => (
+      b.statRevenue - a.statRevenue
+      || (b.sandboxCount + b.legacyCount) - (a.sandboxCount + a.legacyCount)
+      || Number(b.studentCount || 0) - Number(a.studentCount || 0)
+      || Number(a.id) - Number(b.id)
+    )),
+)
+
+const visibleCourseMetricsRows = computed(() =>
+  showAllCourseMetrics.value ? courseMetricsRows.value : courseMetricsRows.value.slice(0, 5),
+)
+
+const totalCourseSandbox = computed(() =>
+  courseMetricsRows.value.reduce((sum, r) => sum + r.sandboxCount, 0),
+)
+const totalCourseLegacy = computed(() =>
+  courseMetricsRows.value.reduce((sum, r) => sum + r.legacyCount, 0),
+)
+const totalCourseStatRevenue = computed(() =>
+  courseMetricsRows.value.reduce((sum, r) => sum + r.statRevenue, 0),
+)
+const totalCourseProviderShare = computed(() =>
+  courseMetricsRows.value.reduce((sum, r) => sum + r.statProviderShare, 0),
+)
 
 async function loadData() {
   loading.value = true
   loadError.value = ''
-  const [coursesRes, categoriesRes, salesRes] = await Promise.allSettled([
+  const [coursesRes, categoriesRes, salesRes, analyticsRes] = await Promise.allSettled([
     loadProviderCourses(),
-    loadProviderCategories(),
-    api.get('/provider/sales/overview'),
+    loadAllCategories(),
+    api.get('/provider/sales/summary'),
+    fetchProviderRevenueAnalytics('ALL'),
   ])
   if (coursesRes.status === 'fulfilled') {
     courses.value = coursesRes.value
@@ -162,6 +232,9 @@ async function loadData() {
   }
   if (salesRes.status === 'fulfilled') {
     salesSummary.value = salesRes.value.data || null
+  }
+  if (analyticsRes.status === 'fulfilled') {
+    revenueAnalytics.value = analyticsRes.value || null
   }
   loading.value = false
 }
@@ -303,14 +376,17 @@ function formatDate(value) {
     <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
       <!-- Left 8 cols: Course Studio List with Readiness Meter -->
       <section class="rounded-2xl border border-border bg-surface overflow-hidden lg:col-span-8">
-        <div class="flex items-center justify-between border-b border-border/70 px-6 py-4">
-          <div>
-            <h2 class="text-[15px] font-bold text-navy">Khóa học gần đây</h2>
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-teal/5 px-6 py-4">
+          <div class="min-w-0">
+            <h2 class="flex items-center gap-2.5 text-base font-bold leading-snug text-teal-dark">
+              <BookOpen :size="18" class="shrink-0" aria-hidden="true" />
+              Khóa học gần đây
+            </h2>
             <p class="mt-0.5 text-xs text-slate-500">Theo dõi trạng thái kiểm duyệt, mức độ hoàn thiện và mở nhanh trình biên soạn.</p>
           </div>
           <RouterLink
             :to="{ name: 'provider-courses' }"
-            class="inline-flex items-center gap-1 text-xs font-semibold text-teal hover:text-teal-dark"
+            class="inline-flex items-center gap-1 text-xs font-semibold text-teal-dark hover:underline"
           >
             <span>Tất cả khóa học</span>
             <ChevronRight :size="14" aria-hidden="true" />
@@ -356,7 +432,8 @@ function formatDate(value) {
                   <span>·</span>
                   <span class="inline-flex items-center gap-1 font-medium text-teal-dark tabular-nums">
                     <Users :size="12" aria-hidden="true" />
-                    <span>{{ (course.buyerCount ?? 0).toLocaleString('vi-VN') }} học viên đã mua</span>
+                    <span v-if="Number(course.price || 0) > 0">{{ (course.buyerCount ?? 0).toLocaleString('vi-VN') }} lượt mua</span>
+                    <span v-else>{{ (course.studentCount ?? 0).toLocaleString('vi-VN') }} học viên</span>
                   </span>
                   <span>·</span>
                   <span class="tabular-nums">{{ course.lessonCount ?? 0 }} bài học</span>
@@ -402,19 +479,29 @@ function formatDate(value) {
       <div class="space-y-6 lg:col-span-4">
         <!-- Sales Snapshot -->
         <section class="rounded-2xl border border-border bg-surface p-5 space-y-3">
-          <div class="flex items-center justify-between">
-            <span class="inline-flex items-center gap-1.5 text-sm font-bold text-navy">
-              <TrendingUp :size="15" class="text-teal" aria-hidden="true" />
+          <div class="-mx-5 -mt-5 flex flex-wrap items-center justify-between gap-2 rounded-t-2xl border-b border-border bg-teal/5 px-5 py-3.5">
+            <h2 class="flex items-center gap-2.5 text-base font-bold leading-snug text-teal-dark">
+              <TrendingUp :size="18" class="shrink-0" aria-hidden="true" />
               Doanh số khóa học
-            </span>
+            </h2>
             <RouterLink :to="{ name: 'provider-sales' }" class="text-xs font-semibold text-teal hover:text-teal-dark">
               Chi tiết
             </RouterLink>
           </div>
           <p class="text-2xl font-bold tracking-tight text-navy tabular-nums">{{ salesRevenueValue }}</p>
-          <p class="text-xs text-slate-500 tabular-nums">
-            {{ salesOrdersCount.toLocaleString('vi-VN') }} đơn hàng thành công được ghi nhận trên hệ thống.
+          <p class="text-xs font-semibold text-teal-dark tabular-nums">
+            Phần doanh thu của bạn: {{ providerNetIncomeValue }}
           </p>
+          <p class="text-xs text-slate-500 tabular-nums">
+            {{ (salesOrdersCount + legacyPaidCount).toLocaleString('vi-VN') }} lượt mua · {{ totalActiveStudents.toLocaleString('vi-VN') }} học viên đang học.
+          </p>
+          <div v-if="topRevenueCourse" class="rounded-xl border border-border/70 bg-background/60 px-3 py-2 text-xs">
+            <p class="text-[11px] font-semibold text-muted">Khóa học doanh thu cao nhất</p>
+            <p class="mt-0.5 truncate font-semibold text-navy">{{ topRevenueCourse.ten }}</p>
+            <p class="mt-0.5 text-[11px] text-teal-dark tabular-nums">
+              {{ formatVnd(topRevenueCourse.gross) }} · {{ topRevenueCourse.soLuot }} lượt
+            </p>
+          </div>
         </section>
 
         <!-- Needs Attention -->
@@ -422,8 +509,8 @@ function formatDate(value) {
           v-if="coursesNeedingAttention.length"
           class="rounded-2xl border border-amber-200 bg-amber-50/50 p-5 space-y-3"
         >
-          <h2 class="flex items-center gap-1.5 text-sm font-bold text-navy">
-            <AlertCircle :size="15" class="text-amber-dark" aria-hidden="true" />
+          <h2 class="flex items-center gap-2.5 text-base font-bold leading-snug text-amber-dark">
+            <AlertCircle :size="18" class="shrink-0" aria-hidden="true" />
             <span>Cần hoàn thiện trước khi gửi duyệt</span>
           </h2>
           <div class="divide-y divide-amber-200/70">
@@ -446,7 +533,10 @@ function formatDate(value) {
 
         <!-- 3-Step Studio Workflow -->
         <section class="rounded-2xl border border-border bg-surface p-5 space-y-3.5">
-          <h2 class="text-sm font-bold text-navy">Quy trình xuất bản chuẩn</h2>
+          <h2 class="-mx-5 -mt-5 flex items-center gap-2.5 rounded-t-2xl border-b border-border bg-teal/5 px-5 py-3.5 text-base font-bold leading-snug text-teal-dark">
+            <Layers :size="18" class="shrink-0" aria-hidden="true" />
+            Quy trình xuất bản
+          </h2>
           <ol class="space-y-3">
             <li v-for="(s, idx) in publishingSteps" :key="s.title" class="flex items-start gap-3">
               <span class="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-subtle text-[11px] font-bold text-navy tabular-nums">
@@ -461,5 +551,162 @@ function formatDate(value) {
         </section>
       </div>
     </div>
+
+    <!-- Unified Revenue Trend Chart -->
+    <RevenueTrendChart
+      v-if="!loading && revenueAnalytics"
+      title="Biểu đồ doanh thu theo thời gian"
+      subtitle="Tổng hợp doanh thu khóa học của bạn theo ngày, tháng và năm."
+      :series="revenueAnalytics.bieuDo"
+      accent-header
+    />
+
+    <section
+      v-if="!loading && courseMetricsRows.length"
+      class="overflow-hidden rounded-2xl border border-border bg-surface shadow-[0_1px_2px_rgba(17,34,51,0.04)]"
+    >
+      <!-- Header -->
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-teal/5 px-6 py-4">
+        <div>
+          <h2 class="flex items-center gap-2.5 text-base font-bold leading-snug text-teal-dark">
+            <TrendingUp :size="18" class="shrink-0" aria-hidden="true" />
+            Doanh thu theo khóa học
+          </h2>
+          <p class="mt-0.5 text-xs text-slate-500">
+            Xếp hạng đóng góp doanh thu và phần thu nhập (80%) của từng khóa học.
+          </p>
+        </div>
+        <RouterLink
+          :to="{ name: 'provider-sales' }"
+          class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-teal transition-colors hover:bg-teal/5 hover:text-teal-dark"
+        >
+          <span>Chi tiết doanh thu</span>
+          <ChevronRight :size="14" aria-hidden="true" />
+        </RouterLink>
+      </div>
+
+      <!-- Unified Totals Strip (Always Visible) -->
+      <div class="grid grid-cols-1 divide-y divide-border/70 border-y border-border/70 bg-background/50 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <div class="px-6 py-3.5">
+          <p class="text-[11px] font-medium text-slate-500">Tổng doanh thu ({{ courseMetricsRows.length }} khóa)</p>
+          <p class="mt-1 text-lg font-bold tracking-tight text-navy tabular-nums">
+            {{ formatVnd(totalCourseStatRevenue) }}
+          </p>
+        </div>
+        <div class="px-6 py-3.5">
+          <p class="text-[11px] font-medium text-slate-500">Thu nhập của bạn (80%)</p>
+          <p class="mt-1 text-lg font-bold tracking-tight text-teal-dark tabular-nums">
+            {{ formatVnd(totalCourseProviderShare) }}
+          </p>
+        </div>
+        <div class="px-6 py-3.5">
+          <p class="text-[11px] font-medium text-slate-500">Tổng lượt mua</p>
+          <p class="mt-1 text-lg font-bold tracking-tight text-navy tabular-nums">
+            {{ (totalCourseSandbox + totalCourseLegacy).toLocaleString('vi-VN') }}
+            <span class="ml-1 text-xs font-medium text-slate-500">· {{ totalActiveStudents.toLocaleString('vi-VN') }} học viên</span>
+          </p>
+        </div>
+      </div>
+
+      <!-- Course Revenue Leaderboard Rows -->
+      <div class="divide-y divide-border/60">
+        <div
+          v-for="(row, idx) in visibleCourseMetricsRows"
+          :key="`metric-${row.id}`"
+          class="group grid grid-cols-1 items-center gap-3 px-6 py-3.5 transition-colors hover:bg-subtle/40 md:grid-cols-[minmax(0,1.4fr)_minmax(140px,0.7fr)_auto]"
+        >
+          <!-- Course Identity -->
+          <div class="flex min-w-0 items-center gap-3">
+            <span
+              class="flex size-6 shrink-0 items-center justify-center rounded-md text-[11px] font-bold tabular-nums"
+              :class="idx < 3 && row.statRevenue > 0 ? 'bg-navy text-white' : 'bg-subtle text-slate-500'"
+            >
+              {{ idx + 1 }}
+            </span>
+            <div class="min-w-0 flex-1">
+              <RouterLink
+                :to="{ name: 'provider-course-detail', params: { id: row.id } }"
+                class="block truncate text-[13.5px] font-semibold text-navy transition-colors group-hover:text-teal"
+              >
+                {{ row.title }}
+              </RouterLink>
+              <p class="mt-0.5 truncate text-[11.5px] text-slate-500 tabular-nums">
+                <span>{{ row.categoryName }}</span>
+                <span class="mx-1.5 text-slate-300">·</span>
+                <span>{{ formatCoursePrice(row.price) }}</span>
+                <span class="mx-1.5 text-slate-300">·</span>
+                <span>{{ (row.studentCount ?? 0).toLocaleString('vi-VN') }} học viên</span>
+              </p>
+            </div>
+          </div>
+
+          <!-- Revenue Contribution Bar -->
+          <div class="hidden md:block">
+            <div class="flex items-center justify-between text-[11px] text-slate-500 tabular-nums">
+              <span>{{ (row.sandboxCount + row.legacyCount).toLocaleString('vi-VN') }} lượt mua</span>
+              <span>
+                {{ totalCourseStatRevenue > 0 ? Math.round((row.statRevenue / totalCourseStatRevenue) * 100) : 0 }}%
+              </span>
+            </div>
+            <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-subtle">
+              <div
+                class="h-full rounded-full transition-[width] duration-300"
+                :class="row.statRevenue > 0 ? 'bg-teal' : 'bg-transparent'"
+                :style="{
+                  width: totalCourseStatRevenue > 0 && row.statRevenue > 0
+                    ? `${Math.max(4, Math.round((row.statRevenue / totalCourseStatRevenue) * 100))}%`
+                    : '0%',
+                }"
+              />
+            </div>
+          </div>
+
+          <!-- Right-Aligned Financial Figures -->
+          <div class="flex items-baseline justify-between gap-5 md:justify-end">
+            <span class="text-xs text-slate-500 tabular-nums md:hidden">
+              {{ (row.sandboxCount + row.legacyCount).toLocaleString('vi-VN') }} lượt mua
+            </span>
+            <div class="flex items-baseline gap-4 text-right tabular-nums">
+              <div class="min-w-[96px]">
+                <p
+                  class="whitespace-nowrap text-[13.5px] font-bold"
+                  :class="row.statRevenue > 0 ? 'text-navy' : 'text-slate-400'"
+                >
+                  {{ formatVnd(row.statRevenue) }}
+                </p>
+                <p class="text-[10.5px] text-slate-400">Doanh thu</p>
+              </div>
+              <div class="min-w-[96px]">
+                <p
+                  class="whitespace-nowrap text-[13.5px] font-bold"
+                  :class="row.statProviderShare > 0 ? 'text-teal-dark' : 'text-slate-400'"
+                >
+                  {{ formatVnd(row.statProviderShare) }}
+                </p>
+                <p class="text-[10.5px] text-slate-400">Thu nhập 80%</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Full-width Seamless Expand/Collapse Bar -->
+      <button
+        v-if="courseMetricsRows.length > 5"
+        type="button"
+        class="flex w-full items-center justify-center gap-1.5 border-t border-border/70 bg-background/40 px-6 py-3 text-xs font-semibold text-slate-600 transition-colors hover:bg-subtle/70 hover:text-navy"
+        @click="showAllCourseMetrics = !showAllCourseMetrics"
+      >
+        <span>
+          {{ showAllCourseMetrics ? 'Thu gọn danh sách' : `Xem thêm ${courseMetricsRows.length - 5} khóa học còn lại` }}
+        </span>
+        <ChevronDown
+          :size="14"
+          class="transition-transform duration-200"
+          :class="showAllCourseMetrics ? 'rotate-180' : ''"
+          aria-hidden="true"
+        />
+      </button>
+    </section>
   </div>
 </template>

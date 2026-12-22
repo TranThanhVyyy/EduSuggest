@@ -385,6 +385,9 @@ def accept_assignment(
     pc.ngayChapNhan = ts
     pc.hanKiemDuyet = ts + timedelta(hours=int(cfg.hanKiemDuyetGio))
     pc.ngayCapNhat = ts
+    notification_service.mark_assignment_notifications_read(
+        db, user_id=user_id, assignment_id=assignment_id, now=ts
+    )
     db.commit()
     return _serialize_expert_summary(pc, target.tieuDe, ts)
 
@@ -460,11 +463,12 @@ def decline_assignment(
                 now=ts,
             )
         except assignment_queue_service.QueueValidationError:
+            target_label = "Tài liệu" if t_type == "MATERIAL" else "Khóa học"
             notification_service.notify_active_admins(
                 db,
                 notification_type="ASSIGNMENT_REASSIGN_LIMIT",
                 title="Đạt giới hạn tái phân công sau khi chuyên gia từ chối",
-                body=f"{t_type} #{t_id} vòng {pc.soVongKiemDuyet} đã đạt trần tái phân công.",
+                body=f"{target_label} đã đạt giới hạn tái phân công, cần Quản trị viên xử lý thủ công.",
                 event_key=f"REASSIGN_LIMIT:{t_type}:{t_id}:R{pc.soVongKiemDuyet}",
                 now=ts,
             )
@@ -632,9 +636,9 @@ def submit_assignment_decision(
     pc.ngayCapNhat = ts
     db.flush()
 
-    # GĐ7.5B: Grant expert commission entitlement atomically on APPROVED course review
+    # GĐ7.5B + GĐ8.3: Grant expert commission entitlement & activate valid DRAFT quizzes atomically on APPROVED course review
     if t_type == "COURSE" and trang_thai == "APPROVED" and isinstance(target, KhoaHoc):
-        from service import revenue_sharing_service
+        from service import quiz_service, revenue_sharing_service
 
         try:
             revenue_sharing_service.grant_expert_commission_entitlement(
@@ -646,6 +650,12 @@ def submit_assignment_decision(
             )
         except revenue_sharing_service.RevenueConflictError as exc:
             raise WorkflowConflictError(str(exc)) from exc
+
+        quiz_service.activate_course_quizzes_on_approval(
+            db,
+            course_id=int(target.maKhoaHoc),
+            now=ts,
+        )
 
     # Cancel any leftover open jobs for this target and wake WAITING_ELIGIBLE jobs (capacity freed!)
     assignment_queue_service.cancel_open_jobs_for_target(
@@ -665,12 +675,24 @@ def submit_assignment_decision(
             )
         )
         if prov_uid is not None:
+            target_label = "Khóa học" if t_type == "COURSE" else "Tài liệu"
+            outcome_vi = {
+                "APPROVED": "Phê duyệt học thuật",
+                "NEEDS_REVISION": "Yêu cầu chỉnh sửa",
+                "REJECTED": "Từ chối nội dung",
+            }.get(trang_thai, trang_thai)
+            target_title = (getattr(target, "tieuDe", None) or "").strip()
+            body_text = (
+                f'{target_label} "{target_title}" đã được kiểm duyệt với kết quả: {outcome_vi}.'
+                if target_title
+                else f"{target_label} của bạn đã được kiểm duyệt với kết quả: {outcome_vi}."
+            )
             notification_service.create_notification_idempotent(
                 db,
                 recipient_user_id=int(prov_uid),
                 notification_type="REVIEW_COMPLETED",
                 title="Nội dung của bạn đã có kết quả kiểm duyệt",
-                body=f"{t_type} #{t_id} đã được kiểm duyệt với kết quả: {trang_thai}.",
+                body=body_text,
                 event_key=f"REVIEW_DONE:{pc.maPhanCong}",
                 payload={
                     "maPhanCong": int(pc.maPhanCong),
@@ -795,7 +817,19 @@ def admin_list_queue_jobs(
     limit: int = 50,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
+    from sqlalchemy import case
     from models import BaiHoc, NhaCungCapKhoaHoc
+
+    status_priority = case(
+        (HangDoiPhanCong.trangThai == "WAITING_ELIGIBLE", 0),
+        (HangDoiPhanCong.trangThai == "FAILED", 1),
+        (HangDoiPhanCong.trangThai == "RETRYING", 2),
+        (HangDoiPhanCong.trangThai == "PENDING", 3),
+        (HangDoiPhanCong.trangThai == "PROCESSING", 4),
+        (HangDoiPhanCong.trangThai == "DONE", 5),
+        (HangDoiPhanCong.trangThai == "CANCELLED", 6),
+        else_=7,
+    )
 
     stmt = select(HangDoiPhanCong)
     if status:
@@ -804,7 +838,11 @@ def admin_list_queue_jobs(
         stmt = stmt.where(HangDoiPhanCong.loaiDoiTuong == target_type)
     jobs = list(
         db.scalars(
-            stmt.order_by(HangDoiPhanCong.ngayTao.desc(), HangDoiPhanCong.maCongViec.desc())
+            stmt.order_by(
+                status_priority.asc(),
+                HangDoiPhanCong.ngayTao.desc(),
+                HangDoiPhanCong.maCongViec.desc(),
+            )
             .offset(offset)
             .limit(min(limit, 100))
         ).all()
@@ -1294,4 +1332,444 @@ def admin_get_expert_overview(
         "queueStatusBreakdown": queue_breakdown,
         "disciplineLevelBreakdown": discipline_breakdown,
         "evaluatedAt": ts,
+    }
+
+
+# =====================================================================
+# Queue Health, Worker Runtime Verification & Admin Recovery Operations
+# =====================================================================
+def _is_pid_running(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    import os
+    import sys
+
+    if sys.platform == "win32":
+        import ctypes
+
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        handle = ctypes.windll.kernel32.OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid)
+        )
+        if not handle:
+            return False
+        try:
+            exit_code = ctypes.c_ulong()
+            if ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return int(exit_code.value) == STILL_ACTIVE
+            return False
+        finally:
+            ctypes.windll.kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _inspect_assignment_worker_runtime() -> dict[str, Any]:
+    """Read real OS process PID & JSONL heartbeat from prod-assignment-worker control dir."""
+    import json
+    from pathlib import Path
+
+    backend_dir = Path(__file__).resolve().parents[1]
+    control_dir = backend_dir / "logs" / "prod-assignment-worker"
+    worker_running = False
+    worker_id = None
+    worker_pid = None
+    last_heartbeat_at = None
+    last_event = None
+
+    if control_dir.exists():
+        for pid_file in sorted(control_dir.glob("worker-*.pid")):
+            try:
+                raw = pid_file.read_text(encoding="utf-8").strip()
+                if not raw:
+                    continue
+                if raw.startswith("{"):
+                    data = json.loads(raw)
+                    pid = int(data.get("pid") or 0)
+                    wid = str(data.get("worker_id") or pid_file.stem.replace("worker-", ""))
+                else:
+                    pid = int(raw.splitlines()[0].strip())
+                    wid = pid_file.stem.replace("worker-", "")
+                if _is_pid_running(pid):
+                    worker_running = True
+                    worker_id = wid
+                    worker_pid = pid
+                    break
+            except Exception:
+                continue
+
+        log_candidates = sorted(
+            control_dir.glob("*.jsonl"),
+            key=lambda p: p.stat().st_mtime if p.exists() else 0,
+            reverse=True,
+        )
+        for log_file in log_candidates:
+            try:
+                lines = [
+                    ln.strip()
+                    for ln in log_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+                    if ln.strip()
+                ]
+                if lines:
+                    last_rec = json.loads(lines[-1])
+                    last_heartbeat_at = last_rec.get("timestamp")
+                    last_event = last_rec.get("event")
+                    if not worker_id:
+                        worker_id = last_rec.get("worker_id") or log_file.stem
+                    break
+            except Exception:
+                continue
+
+    return {
+        "workerRunning": worker_running,
+        "workerId": worker_id,
+        "workerPid": worker_pid,
+        "lastHeartbeatAt": last_heartbeat_at,
+        "lastEvent": last_event,
+    }
+
+
+def admin_get_queue_health(db: Session, *, now: datetime | None = None) -> dict[str, Any]:
+    """Real-time PostgreSQL queue consistency & worker status diagnostics."""
+    from config.config import get_settings
+    from models import ChuyenGiaChuyenMon, ChuyenMon, NhaCungCapKhoaHoc, VaiTro
+
+    ts = now or _utc_now()
+    settings = get_settings()
+
+    q_counts = {
+        str(st): int(cnt)
+        for st, cnt in db.execute(
+            select(HangDoiPhanCong.trangThai, func.count(HangDoiPhanCong.maCongViec)).group_by(
+                HangDoiPhanCong.trangThai
+            )
+        ).all()
+    }
+
+    stale_processing = int(
+        db.scalar(
+            select(func.count(HangDoiPhanCong.maCongViec)).where(
+                HangDoiPhanCong.trangThai == "PROCESSING",
+                HangDoiPhanCong.hanXuLy.is_not(None),
+                HangDoiPhanCong.hanXuLy <= ts,
+            )
+        )
+        or 0
+    )
+
+    open_course_ids = set(
+        int(x)
+        for x in db.scalars(
+            select(HangDoiPhanCong.maKhoaHoc).where(
+                HangDoiPhanCong.loaiDoiTuong == "COURSE",
+                HangDoiPhanCong.maKhoaHoc.is_not(None),
+                HangDoiPhanCong.trangThai.in_(assignment_queue_service.OPEN_QUEUE_STATUSES),
+            )
+        ).all()
+    )
+    active_course_ids = set(
+        int(x)
+        for x in db.scalars(
+            select(PhanCongKiemDuyet.maKhoaHoc).where(
+                PhanCongKiemDuyet.maKhoaHoc.is_not(None),
+                PhanCongKiemDuyet.trangThai.in_(assignment_repository.ACTIVE_ASSIGNMENT_STATUSES),
+            )
+        ).all()
+    )
+    pending_courses = list(
+        db.scalars(select(KhoaHoc).where(KhoaHoc.trangThaiDuyet == "PENDING")).all()
+    )
+    missing_recoverable = 0
+    missing_needs_resubmit = 0
+    for c in pending_courses:
+        cid = int(c.maKhoaHoc)
+        if cid in open_course_ids or cid in active_course_ids:
+            continue
+        if int(c.soVongKiemDuyetHienTai or 0) >= 1:
+            missing_recoverable += 1
+        else:
+            missing_needs_resubmit += 1
+
+    # Count verified active experts with at least one active specialty
+    verified_eligible_experts = int(
+        db.scalar(
+            select(func.count(func.distinct(ChuyenGia.maChuyenGia)))
+            .join(NguoiDung, ChuyenGia.maNguoiDung == NguoiDung.maNguoiDung)
+            .join(VaiTro, NguoiDung.maVaiTro == VaiTro.maVaiTro)
+            .join(ChuyenGiaChuyenMon, ChuyenGiaChuyenMon.maChuyenGia == ChuyenGia.maChuyenGia)
+            .join(ChuyenMon, ChuyenMon.maChuyenMon == ChuyenGiaChuyenMon.maChuyenMon)
+            .where(
+                func.upper(VaiTro.tenVaiTro) == "EXPERT",
+                func.upper(NguoiDung.trangThai) == "ACTIVE",
+                ChuyenGia.trangThaiHoSo == "VERIFIED",
+                ChuyenMon.trangThai == "ACTIVE",
+            )
+        )
+        or 0
+    )
+
+    worker_runtime = _inspect_assignment_worker_runtime()
+    pending_cnt = q_counts.get("PENDING", 0)
+    processing_cnt = q_counts.get("PROCESSING", 0)
+    retrying_cnt = q_counts.get("RETRYING", 0)
+    waiting_cnt = q_counts.get("WAITING_ELIGIBLE", 0)
+    done_cnt = q_counts.get("DONE", 0)
+    failed_cnt = q_counts.get("FAILED", 0)
+    cancelled_cnt = q_counts.get("CANCELLED", 0)
+
+    return {
+        "pending": pending_cnt,
+        "processing": processing_cnt,
+        "retrying": retrying_cnt,
+        "waitingEligible": waiting_cnt,
+        "done": done_cnt,
+        "failed": failed_cnt,
+        "cancelled": cancelled_cnt,
+        "totalOpen": pending_cnt + processing_cnt + retrying_cnt + waiting_cnt,
+        "staleProcessing": stale_processing,
+        "missingQueueTotal": missing_recoverable + missing_needs_resubmit,
+        "missingQueueRecoverable": missing_recoverable,
+        "missingQueueNeedsResubmit": missing_needs_resubmit,
+        "needsIntervention": failed_cnt + stale_processing + missing_needs_resubmit,
+        "verifiedEligibleExperts": verified_eligible_experts,
+        "autoAssignmentWorkflowEnabled": bool(settings.auto_assignment_workflow_enabled),
+        "worker": worker_runtime,
+        "evaluatedAt": ts,
+    }
+
+
+def _has_verified_submission_evidence(db: Session, course: KhoaHoc, review_round: int) -> bool:
+    """Strict fail-closed check: soVongKiemDuyetHienTai >= 1 alone is NOT sufficient proof
+    of a real provider submission (bulk-seeded rows may carry round=1 with ngayCapNhat == ngayTao
+    and zero workflow history). Require at least one real prior workflow record (a prior
+    HangDoiPhanCong job, a prior PhanCongKiemDuyet, or a prior DanhGiaChuyenGia)."""
+    cid = int(course.maKhoaHoc)
+    prior_job = db.scalar(
+        select(func.count(HangDoiPhanCong.maCongViec)).where(
+            HangDoiPhanCong.loaiDoiTuong == "COURSE",
+            HangDoiPhanCong.maKhoaHoc == cid,
+        )
+    )
+    if int(prior_job or 0) > 0:
+        return True
+    prior_pc = db.scalar(
+        select(func.count(PhanCongKiemDuyet.maPhanCong)).where(
+            PhanCongKiemDuyet.maKhoaHoc == cid,
+        )
+    )
+    if int(prior_pc or 0) > 0:
+        return True
+    prior_dg = db.scalar(
+        select(func.count(DanhGiaChuyenGia.maDanhGia)).where(
+            DanhGiaChuyenGia.maKhoaHoc == cid,
+        )
+    )
+    if int(prior_dg or 0) > 0:
+        return True
+    return False
+
+
+def admin_recover_course_queue_job(
+    db: Session,
+    *,
+    admin_user_id: int,
+    course_id: int,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Fail-closed recovery: ONLY recover a missing queue job when the PENDING course has
+    BOTH review_round >= 1 AND real corroborating submission/workflow evidence."""
+    from models import BaiHoc
+
+    ts = now or _utc_now()
+    course, _ = assignment_repository.get_target(db, "COURSE", course_id, for_update=True)
+    if course is None:
+        raise WorkflowNotFoundError("Không tìm thấy khóa học.")
+    assert isinstance(course, KhoaHoc)
+    if course.trangThaiDuyet != "PENDING":
+        raise WorkflowConflictError(
+            f"Khóa học #{course_id} đang ở trạng thái {course.trangThaiDuyet}, không ở trạng thái chờ duyệt (PENDING)."
+        )
+    review_round = int(course.soVongKiemDuyetHienTai or 0)
+    if review_round < 1:
+        raise WorkflowConflictError(
+            f"Khóa học #{course_id} chưa có vòng kiểm duyệt hợp lệ (vòng hiện tại = 0). "
+            "Không thể tự tạo lệnh phân công; hãy yêu cầu Nhà phát triển khóa học gửi duyệt lại."
+        )
+    if not _has_verified_submission_evidence(db, course, review_round):
+        raise WorkflowConflictError(
+            f"Khóa học #{course_id} thiếu bằng chứng gửi kiểm duyệt hợp lệ trong lịch sử nghiệp vụ "
+            "(chỉ có vòng=1 từ dữ liệu nạp sẵn, không có lịch sử tác vụ/phân công/đánh giá). "
+            "Từ chối tự khôi phục (fail-closed); hãy yêu cầu Nhà phát triển khóa học gửi duyệt lại."
+        )
+    if course.maDanhMuc is None:
+        raise WorkflowConflictError("Khóa học chưa có danh mục hợp lệ.")
+    lesson_count = int(
+        db.scalar(select(func.count(BaiHoc.maBaiHoc)).where(BaiHoc.maKhoaHoc == course_id)) or 0
+    )
+    if lesson_count < 1:
+        raise WorkflowConflictError("Khóa học chưa có bài học nào để kiểm duyệt.")
+    if assignment_repository.get_active_assignment(db, "COURSE", course_id) is not None:
+        raise WorkflowConflictError("Khóa học đã có chuyên gia phụ trách đang hoạt động.")
+
+    submit_ts = course.ngayCapNhat or course.ngayTao or ts
+    try:
+        job, _ = assignment_queue_service.enqueue_assignment_job(
+            db,
+            target_type="COURSE",
+            target_id=int(course.maKhoaHoc),
+            review_round=review_round,
+            event_type="SUBMIT",
+            now=submit_ts,
+        )
+        db.commit()
+    except assignment_queue_service.QueueValidationError as exc:
+        db.rollback()
+        raise WorkflowConflictError(str(exc)) from exc
+    except Exception:
+        db.rollback()
+        raise
+
+    items = admin_list_queue_jobs(db, target_type="COURSE", limit=100, offset=0)
+    for item in items:
+        if item["maCongViec"] == int(job.maCongViec):
+            return item
+    return {
+        "maCongViec": int(job.maCongViec),
+        "loaiDoiTuong": job.loaiDoiTuong,
+        "maKhoaHoc": job.maKhoaHoc,
+        "maTaiLieu": job.maTaiLieu,
+        "soVongKiemDuyet": int(job.soVongKiemDuyet),
+        "loaiSuKien": job.loaiSuKien,
+        "maPhanCongNguon": job.maPhanCongNguon,
+        "khoaChongTrung": job.khoaChongTrung,
+        "trangThai": job.trangThai,
+        "uuTien": int(job.uuTien),
+        "soLanThu": int(job.soLanThu),
+        "soLanThuToiDa": int(job.soLanThuToiDa),
+        "thoiDiemChayTiepTheo": job.thoiDiemChayTiepTheo,
+        "maWorker": job.maWorker,
+        "leaseGeneration": int(job.leaseGeneration),
+        "hanXuLy": job.hanXuLy,
+        "lyDoCho": job.lyDoCho,
+        "loiGanNhat": job.loiGanNhat,
+        "ngayTao": job.ngayTao,
+        "ngayCapNhat": job.ngayCapNhat,
+    }
+
+
+def admin_request_course_resubmit(
+    db: Session,
+    *,
+    admin_user_id: int,
+    course_id: int,
+    reason: str | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Transition a legacy PENDING (round=0) course without valid submission to NEEDS_REVISION
+    and notify its Provider so they can review and resubmit atomically."""
+    ts = now or _utc_now()
+    course, owner_uid = assignment_repository.get_target(db, "COURSE", course_id, for_update=True)
+    if course is None:
+        raise WorkflowNotFoundError("Không tìm thấy khóa học.")
+    assert isinstance(course, KhoaHoc)
+    if course.trangThaiDuyet != "PENDING":
+        raise WorkflowConflictError(
+            f"Khóa học #{course_id} không ở trạng thái chờ duyệt (hiện tại: {course.trangThaiDuyet})."
+        )
+    if assignment_repository.get_active_assignment(db, "COURSE", course_id) is not None:
+        raise WorkflowConflictError("Khóa học đã có phân công chuyên gia đang hoạt động.")
+
+    clean_reason = (reason or "").strip() or (
+        "Khóa học chưa có bằng chứng gửi kiểm duyệt hợp lệ trong quy trình tự động. "
+        "Vui lòng rà soát nội dung và gửi duyệt lại để hệ thống phân công chuyên gia kiểm duyệt."
+    )
+    try:
+        course.trangThaiDuyet = "NEEDS_REVISION"
+        course.trangThaiHienThi = "HIDDEN"
+        course.lyDoTuChoi = clean_reason[:500]
+        course.ngayCapNhat = ts
+        if owner_uid is not None:
+            notification_service.create_notification_idempotent(
+                db,
+                recipient_user_id=int(owner_uid),
+                notification_type="COURSE_RESUBMIT_REQUIRED",
+                title=f"Cần gửi kiểm duyệt lại khóa học: {course.tieuDe}",
+                body=clean_reason,
+                event_key=f"ADMIN_REQUEST_RESUBMIT:COURSE:{course_id}:{int(ts.timestamp())}",
+                payload={"courseId": int(course_id), "adminUserId": int(admin_user_id)},
+                now=ts,
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "maKhoaHoc": int(course.maKhoaHoc),
+        "tieuDe": course.tieuDe,
+        "trangThaiDuyet": course.trangThaiDuyet,
+        "lyDoTuChoi": course.lyDoTuChoi,
+        "notifiedProviderUserId": owner_uid,
+    }
+
+
+def admin_preview_target_candidates(
+    db: Session,
+    *,
+    target_type: TargetType,
+    target_id: int,
+) -> dict[str, Any]:
+    """Read-only preview of eligible experts and exclusion reasons for Admin inspection."""
+    from service import assignment_service
+
+    preview = assignment_service.rank_candidates(db, target_type, target_id)
+    expert_ids = [c.maChuyenGia for c in preview.rankedCandidates] + [
+        e.maChuyenGia for e in preview.excludedCandidates
+    ]
+    name_map: dict[int, str] = {}
+    if expert_ids:
+        rows = (
+            db.scalars(
+                select(ChuyenGia)
+                .options(joinedload(ChuyenGia.nguoiDung))
+                .where(ChuyenGia.maChuyenGia.in_(expert_ids))
+            )
+            .unique()
+            .all()
+        )
+        for cg in rows:
+            if cg.nguoiDung:
+                name_map[int(cg.maChuyenGia)] = cg.nguoiDung.hoTen or cg.nguoiDung.tenTaiKhoan
+    return {
+        "targetType": target_type,
+        "targetId": target_id,
+        "categoryId": preview.categoryId,
+        "reviewRound": preview.reviewRound,
+        "targetError": preview.targetReason.value if preview.targetReason else None,
+        "eligibleCount": len(preview.rankedCandidates),
+        "eligibleCandidates": [
+            {
+                "maChuyenGia": c.maChuyenGia,
+                "hoTen": name_map.get(c.maChuyenGia, f"Chuyên gia #{c.maChuyenGia}"),
+                "matchType": c.score.matchType,
+                "matchedSpecialtyName": c.score.matchedSpecialtyName,
+                "activeAssignments": c.score.activeAssignments,
+                "maxAssignments": c.score.maxAssignments,
+                "totalScore": float(c.score.totalScore),
+            }
+            for c in preview.rankedCandidates
+        ],
+        "excludedCount": len(preview.excludedCandidates),
+        "excludedSample": [
+            {
+                "maChuyenGia": e.maChuyenGia,
+                "hoTen": name_map.get(e.maChuyenGia, f"Chuyên gia #{e.maChuyenGia}"),
+                "reasons": [r.value for r in e.reasons],
+            }
+            for e in preview.excludedCandidates[:15]
+        ],
     }

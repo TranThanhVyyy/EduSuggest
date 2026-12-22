@@ -167,7 +167,7 @@ def _material_corpus_fingerprint(db) -> str:
                 '    coalesce("ngayTao"::text, \'\'), coalesce("ngayCapNhat"::text, \'\')), E\'\\n\' '
                 '    ORDER BY "maTaiLieu"'
                 '  ), \'\')) '
-                '  FROM "TaiLieu" WHERE "trangThaiDuyet"=\'APPROVED\' AND "trangThaiHienThi"=\'VISIBLE\''
+                '  FROM "TaiLieu" WHERE "trangThaiDuyet"=\'APPROVED\' AND "trangThaiHienThi"=\'VISIBLE\' AND "maKhoaHoc" IS NULL AND "maBaiHoc" IS NULL'
                 '), '
                 '('
                 '  SELECT md5(coalesce(string_agg('
@@ -182,7 +182,7 @@ def _material_corpus_fingerprint(db) -> str:
     row = db.execute(
         text(
             'SELECT '
-            '(SELECT count(*) FROM "TaiLieu" WHERE "trangThaiDuyet"=\'APPROVED\' AND "trangThaiHienThi"=\'VISIBLE\'), '
+            '(SELECT count(*) FROM "TaiLieu" WHERE "trangThaiDuyet"=\'APPROVED\' AND "trangThaiHienThi"=\'VISIBLE\' AND "maKhoaHoc" IS NULL AND "maBaiHoc" IS NULL), '
             '(SELECT coalesce(max("ngayCapNhat"), max("ngayTao")) FROM "TaiLieu"), '
             '(SELECT count(*) FROM "DanhMuc")'
         )
@@ -464,10 +464,12 @@ def _material_feature(material: TaiLieu) -> MaterialFeatures:
 def recommend_materials(
     db, user_id: int, course_id: int, lesson_id: int | None, limit: int
 ) -> MaterialRecommendationResponse:
-    course = workflow_repository.get_recommendation_course(db, course_id)
+    course = workflow_repository.get_recommendation_course(
+        db, course_id, include_hidden_approved=True
+    )
     if course is None:
         raise WorkflowNotFoundError("Course was not found.")
-    if workflow_repository.get_enrollment(db, user_id, course_id) is None:
+    if workflow_repository.get_enrollment(db, user_id, course_id, active_only=True) is None:
         raise WorkflowForbiddenError("Enroll in this course before requesting its materials.")
 
     source_lesson = None
@@ -570,7 +572,9 @@ def recommend_standalone_materials(
 def recommend_similar_materials(
     db, material_id: int, limit: int = 10
 ) -> list[RecommendedMaterial]:
-    target_material = workflow_repository.get_public_material(db, material_id)
+    target_material = workflow_repository.get_public_material(
+        db, material_id, standalone_only=True
+    )
     if target_material is None:
         raise WorkflowNotFoundError("Material was not found.")
 

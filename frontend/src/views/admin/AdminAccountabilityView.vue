@@ -42,6 +42,11 @@ const DISCIPLINE_META = {
   LOCKED: { label: 'Đã khóa', tone: 'danger' },
 }
 
+const violationTypeLabels = {
+  DECLINED_ASSIGNMENT: 'Từ chối nhiệm vụ',
+  EXPIRED_ACCEPTANCE: 'Quá hạn tiếp nhận',
+}
+
 const VIOLATION_STATUS_META = {
   PENDING_REVIEW: { label: 'Chờ xem xét', tone: 'warning' },
   CONFIRMED: { label: 'Đã xác nhận', tone: 'danger' },
@@ -126,7 +131,7 @@ onMounted(loadTab)
         <p class="text-xs font-semibold uppercase tracking-wider text-teal">Kỷ luật & Trách nhiệm</p>
         <h1 class="mt-1 text-2xl font-bold tracking-tight text-navy">Quản lý vi phạm và kỷ luật chuyên gia</h1>
         <p class="mt-1 text-sm text-muted">
-          Cửa sổ trượt 168 giờ (7 ngày liên tục) · Cảnh báo từ 2 · Cảnh báo cuối ở 3 · Tự động khóa từ 4 · Chỉ ADMIN mở khóa.
+          Cửa sổ trượt 7 ngày liên tục · Cảnh báo từ 2 · Cảnh báo cuối ở 3 · Tự động khóa từ 4 · Chỉ ADMIN mở khóa.
         </p>
       </div>
       <button
@@ -150,7 +155,7 @@ onMounted(loadTab)
           v-for="tab in [
             { id: 'experts', label: 'Trạng thái chuyên gia' },
             { id: 'violations', label: 'Danh sách vi phạm' },
-            { id: 'audit', label: 'Nhật ký kỷ luật (chỉ đọc)' },
+            { id: 'audit', label: 'Nhật ký kỷ luật' },
           ]"
           :key="tab.id"
           type="button"
@@ -173,7 +178,7 @@ onMounted(loadTab)
         <option value="">Tất cả trạng thái</option>
         <option value="PENDING_REVIEW">Chờ xem xét</option>
         <option value="CONFIRMED">Đã xác nhận (CONFIRMED)</option>
-        <option value="EXEMPTED">Đã miễn trừ (EXEMPTED)</option>
+        <option value="EXEMPTED">Đã miễn trừ</option>
       </select>
     </div>
 
@@ -203,8 +208,7 @@ onMounted(loadTab)
           <tbody class="divide-y divide-border/70">
             <tr v-for="exp in experts" :key="exp.maChuyenGia" class="hover:bg-subtle/40">
               <td class="px-4 py-3">
-                <p class="font-semibold text-navy">{{ exp.hoTen || `Chuyên gia #${exp.maChuyenGia}` }}</p>
-                <p class="font-mono text-[11px] text-muted">Mã chuyên gia #{{ exp.maChuyenGia }}</p>
+                <p class="font-semibold text-navy">{{ exp.hoTen || 'Chuyên gia kiểm duyệt' }}</p>
               </td>
               <td class="px-4 py-3">
                 <div class="flex flex-wrap gap-1.5">
@@ -218,7 +222,7 @@ onMounted(loadTab)
                   />
                 </div>
               </td>
-              <td class="px-4 py-3 font-mono font-semibold text-navy tabular-nums">Chu kỳ #{{ exp.currentCycle }}</td>
+              <td class="px-4 py-3 font-semibold text-navy tabular-nums">Chu kỳ {{ exp.currentCycle }}</td>
               <td class="px-4 py-3 font-mono font-bold text-navy tabular-nums">{{ exp.confirmedViolationsInWindow }}</td>
               <td class="px-4 py-3 font-mono text-amber-dark font-semibold tabular-nums">{{ exp.pendingReviewCount }}</td>
               <td class="px-4 py-3">
@@ -275,21 +279,20 @@ onMounted(loadTab)
           <tbody class="divide-y divide-border/70">
             <tr v-for="vp in violations" :key="vp.maViPham" class="hover:bg-subtle/40">
               <td class="px-4 py-3">
-                <p class="font-mono font-bold text-navy">VP#{{ vp.maViPham }}</p>
-                <p class="text-[11px] text-muted">CG#{{ vp.maChuyenGia }} · PC#{{ vp.maPhanCong }}</p>
+                <p class="font-semibold text-navy">{{ vp.tenChuyenGia || 'Chuyên gia kiểm duyệt' }}</p>
               </td>
               <td class="px-4 py-3 max-w-sm">
-                <p class="font-semibold text-navy">{{ vp.loaiViPham }}</p>
+                <p class="font-semibold text-navy">{{ violationTypeLabels[vp.loaiViPham] || 'Vi phạm khác' }}</p>
                 <p v-if="vp.maLyDoTuChoi" class="font-mono text-[11px] text-muted">{{ vp.maLyDoTuChoi }}</p>
                 <p v-if="vp.lyDo" class="mt-0.5 text-slate-600">{{ vp.lyDo }}</p>
                 <p v-if="vp.ghiChuXuLy" class="mt-0.5 text-[11px] text-teal-dark">Ghi chú ADMIN: {{ vp.ghiChuXuLy }}</p>
               </td>
-              <td class="px-4 py-3 font-mono font-semibold text-navy tabular-nums">#{{ vp.chuKyKyLuatSo }}</td>
+              <td class="px-4 py-3 font-semibold text-navy tabular-nums">Chu kỳ {{ vp.chuKyKyLuatSo }}</td>
               <td class="px-4 py-3 tabular-nums text-ink">{{ formatDateTimeVi(vp.ngayViPham) }}</td>
               <td class="px-4 py-3">
                 <UiStatusBadge
                   :tone="VIOLATION_STATUS_META[vp.trangThaiXuLy]?.tone || 'neutral'"
-                  :label="VIOLATION_STATUS_META[vp.trangThaiXuLy]?.label || vp.trangThaiXuLy"
+                  :label="VIOLATION_STATUS_META[vp.trangThaiXuLy]?.label || 'Chưa xác định'"
                 />
               </td>
               <td class="px-4 py-3 text-right">
@@ -323,7 +326,7 @@ onMounted(loadTab)
     <template v-else>
       <UiAlert
         variant="info"
-        message="Nhật ký kỷ luật (NhatKyKyLuatChuyenGia) là dữ liệu bất biến (chỉ ghi thêm), không cho phép chỉnh sửa hoặc xóa."
+        message="Nhật ký kỷ luật không cho phép chỉnh sửa hoặc xóa."
       />
       <UiEmptyState
         v-if="auditLogs.length === 0"
@@ -346,9 +349,9 @@ onMounted(loadTab)
             <tr v-for="log in auditLogs" :key="log.maNhatKy" class="hover:bg-subtle/40">
               <td class="px-4 py-3 tabular-nums text-ink">{{ formatDateTimeVi(log.ngayTao) }}</td>
               <td class="px-4 py-3 font-mono font-semibold text-navy">{{ log.hanhDong }}</td>
-              <td class="px-4 py-3 font-mono text-navy">CG#{{ log.maChuyenGia }} · Chu kỳ #{{ log.chuKyKyLuatSo }}</td>
+              <td class="px-4 py-3 text-navy">{{ log.tenChuyenGia || 'Chuyên gia kiểm duyệt' }} · Chu kỳ {{ log.chuKyKyLuatSo }}</td>
               <td class="px-4 py-3 text-muted">{{ log.nguonTacDong }}</td>
-              <td class="px-4 py-3 font-mono text-[11px]">{{ log.trangThaiTruoc || '—' }} → {{ log.trangThaiSau || '—' }}</td>
+              <td class="px-4 py-3 text-xs">{{ DISCIPLINE_META[log.trangThaiTruoc]?.label || VIOLATION_STATUS_META[log.trangThaiTruoc]?.label || (log.trangThaiTruoc === 'ACTIVE' ? 'Đang hoạt động' : '—') }} → {{ DISCIPLINE_META[log.trangThaiSau]?.label || VIOLATION_STATUS_META[log.trangThaiSau]?.label || (log.trangThaiSau === 'ACTIVE' ? 'Đang hoạt động' : '—') }}</td>
               <td class="px-4 py-3 max-w-sm text-slate-700">{{ log.lyDo || '—' }}</td>
             </tr>
           </tbody>
@@ -362,7 +365,7 @@ onMounted(loadTab)
         <h2 class="text-base font-bold text-navy">{{ modalTitle() }}</h2>
         <p class="mt-1 text-xs leading-relaxed text-muted">
           <span v-if="modalType === 'lock'">Tài khoản sẽ bị khóa, toàn bộ nhiệm vụ đang mở sẽ được thu hồi và hành động này được lưu vào nhật ký kỷ luật.</span>
-          <span v-else-if="modalType === 'unlock'">Tài khoản sẽ mở khóa về ACTIVE, tăng chu kỳ kỷ luật mới và vô hiệu hóa mọi phiên JWT phát hành trước mốc mở khóa.</span>
+          <span v-else-if="modalType === 'unlock'">Tài khoản sẽ hoạt động trở lại, bắt đầu chu kỳ kỷ luật mới và kết thúc các phiên đăng nhập trước thời điểm mở khóa.</span>
           <span v-else-if="modalType === 'confirm'">Xác nhận vi phạm sẽ tính vào cửa sổ 168 giờ hiện tại và đánh giá lại ngưỡng cảnh báo/khóa.</span>
           <span v-else>Miễn trừ vi phạm sẽ không tính vào ngưỡng kỷ luật của chuyên gia.</span>
         </p>

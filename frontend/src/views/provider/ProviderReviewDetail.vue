@@ -1,8 +1,9 @@
 <script setup>
-import { onMounted, ref } from 'vue'
-import { ArrowLeft, Clock3 } from 'lucide-vue-next'
+import { computed, onMounted, ref } from 'vue'
+import { ArrowLeft, BookOpen, Clock3 } from 'lucide-vue-next'
 import { useRoute } from 'vue-router'
 import {
+  PROVIDER_STATUS,
   PROVIDER_STATUS_LABELS,
 } from '@/service/providerApiService'
 import { loadProviderCourse, loadProviderReviews, mapProviderReview, providerErrorMessage } from '@/service/providerApiService'
@@ -13,6 +14,11 @@ const course = ref(null)
 const timeline = ref([])
 const loadError = ref('')
 const isLoading = ref(true)
+const hasStatusNote = computed(() =>
+  course.value?.status === PROVIDER_STATUS.changesRequested
+  && Boolean(course.value.reviewFeedback?.trim())
+  && !timeline.value.length,
+)
 
 onMounted(async () => {
   try {
@@ -46,7 +52,16 @@ function formatDate(value) {
         <h2 class="mt-1 text-2xl font-bold tracking-tight text-navy">{{ route.name === 'provider-course-feedback' ? 'Phản hồi chuyên gia' : 'Chi tiết tiến trình kiểm duyệt' }}</h2>
         <p class="mt-2 text-sm text-muted">{{ course.title }}</p>
       </div>
-      <RouterLink :to="{ name: 'provider-reviews' }" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-navy hover:bg-background"><ArrowLeft :size="15" aria-hidden="true" /> Danh sách kiểm duyệt</RouterLink>
+      <div class="flex flex-wrap items-center gap-2 sm:ml-auto sm:justify-end">
+        <RouterLink
+          :to="{ name: 'provider-course-detail', params: { id: course.id } }"
+          class="ui-button ui-button--primary inline-flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold"
+        >
+          <BookOpen :size="15" aria-hidden="true" />
+          Xem khóa học
+        </RouterLink>
+        <RouterLink :to="{ name: 'provider-reviews' }" class="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-navy hover:bg-background"><ArrowLeft :size="15" aria-hidden="true" /> Danh sách kiểm duyệt</RouterLink>
+      </div>
     </section>
 
     <section class="grid gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(280px,0.7fr)]">
@@ -59,11 +74,11 @@ function formatDate(value) {
           <div><dt class="text-xs text-muted">Ngày gửi</dt><dd class="mt-1 text-sm font-semibold text-navy">{{ formatDate(course.submittedAt) }}</dd></div>
           <div><dt class="text-xs text-muted">Chuyên gia phụ trách</dt><dd class="mt-1 text-sm font-semibold text-navy">{{ course.reviewerName || 'Chưa phân công' }}</dd></div>
           <div><dt class="text-xs text-muted">Ngày cập nhật</dt><dd class="mt-1 text-sm font-semibold text-navy">{{ formatDate(course.reviewedAt || course.updatedAt) }}</dd></div>
-          <div><dt class="text-xs text-muted">Trạng thái hiển thị</dt><dd class="mt-1 text-sm font-semibold text-navy">{{ course.visibility ? (course.visibility === 'visible' ? 'Đang hiển thị' : 'Đã ẩn') : 'Chưa hiển thị' }}</dd></div>
+          <div><dt class="text-xs text-muted">Trạng thái hiển thị</dt><dd class="mt-1 text-sm font-semibold text-navy">{{ course.visibility ? (String(course.visibility).toUpperCase() === 'VISIBLE' ? 'Đang hiển thị' : 'Đã ẩn') : 'Chưa hiển thị' }}</dd></div>
         </dl>
         <section class="mt-6 rounded-xl border border-slate-200 bg-background p-4">
-          <h3 class="font-bold text-navy">Nhận xét từ chuyên gia</h3>
-          <p class="mt-2 whitespace-pre-line text-sm leading-6 text-muted">{{ course.reviewFeedback || 'Chưa có nhận xét cho khóa học này.' }}</p>
+          <h3 class="font-bold text-navy">{{ hasStatusNote ? 'Ghi chú trạng thái' : 'Nhận xét từ chuyên gia' }}</h3>
+          <p class="mt-2 whitespace-pre-line text-sm leading-6 text-muted">{{ course.reviewFeedback || timeline[0]?.detail || 'Chưa có nhận xét cho khóa học này.' }}</p>
         </section>
       </article>
 
@@ -79,6 +94,10 @@ function formatDate(value) {
             </div>
           </li>
         </ol>
+        <div v-else-if="hasStatusNote" class="mt-4 space-y-1">
+          <p class="text-sm font-semibold text-navy">Yêu cầu chỉnh sửa</p>
+          <p class="text-xs leading-5 text-muted">Trạng thái hiện tại của khóa học. Chưa có bản ghi kiểm duyệt tương ứng.</p>
+        </div>
         <p v-else class="mt-4 text-sm text-muted">Chưa có lịch sử kiểm duyệt.</p>
       </article>
     </section>

@@ -27,6 +27,7 @@ import UiSkeleton from '@/components/ui/UiSkeleton.vue'
 import UiEmptyState from '@/components/ui/UiEmptyState.vue'
 import UiCourseCover from '@/components/ui/UiCourseCover.vue'
 import api from '@/service/api'
+import { formatCourseLevel } from '@/utils/courseDisplay'
 
 const route = useRoute()
 const resource = computed(() => route.meta.adminResource)
@@ -122,12 +123,13 @@ const searchQuery = ref('')
 const selectedFilter = ref('')
 const visibilityFilter = ref('')
 
-// Server-side pagination state (used for materials)
+// Pagination state (server-side for materials, client-side for other resources)
 const currentPage = ref(1)
-const pageSize = 20
+const pageSize = ref(10)
 const totalItems = ref(0)
 const totalPages = ref(0)
 let searchTimer = null
+let rowsRequest = 0
 
 const columns = computed(() => {
   if (resource.value === 'categories') {
@@ -171,6 +173,9 @@ function unwrapResponseError(error, fallback) {
 }
 
 async function loadRows({ resetFilters = false } = {}) {
+  const request = ++rowsRequest
+  const requestedResource = resource.value
+  const isCurrentRequest = () => request === rowsRequest && requestedResource === resource.value
   loading.value = true
   errorMessage.value = ''
   if (resetFilters) {
@@ -184,30 +189,35 @@ async function loadRows({ resetFilters = false } = {}) {
   try {
     if (resource.value === 'categories') {
       const { data } = await api.get('/admin/categories')
+      if (!isCurrentRequest()) return
       rows.value = data
       totalItems.value = data.length
       totalPages.value = data.length ? 1 : 0
     } else if (resource.value === 'courses') {
       const { data } = await api.get('/admin/courses')
+      if (!isCurrentRequest()) return
       rows.value = data
       totalItems.value = data.length
       totalPages.value = data.length ? 1 : 0
     } else if (resource.value === 'reviewers') {
       const { data } = await api.get('/admin/experts')
-      rows.value = data
+      if (!isCurrentRequest()) return
+      rows.value = [...data].sort((first, second) => second.maNguoiDung - first.maNguoiDung)
       totalItems.value = data.length
       totalPages.value = data.length ? 1 : 0
     } else if (isUserResource.value) {
       const { data } = await api.get('/admin/users')
+      if (!isCurrentRequest()) return
       const targetRole = resource.value === 'users' ? 'USER' : 'PROVIDER'
       rows.value = data.filter((user) => user.tenVaiTro === targetRole)
       totalItems.value = rows.value.length
       totalPages.value = rows.value.length ? 1 : 0
     } else if (resource.value === 'materials') {
-      const params = { page: currentPage.value, page_size: pageSize }
+      const params = { page: currentPage.value, page_size: pageSize.value }
       if (searchQuery.value.trim()) params.query = searchQuery.value.trim()
       if (selectedFilter.value) params.status = selectedFilter.value
       const { data } = await api.get('/admin/materials', { params })
+      if (!isCurrentRequest()) return
       const items = Array.isArray(data) ? data : (data.items || [])
       const total = Array.isArray(data) ? data.length : Number(data.total ?? 0)
       const pages = Array.isArray(data) ? (data.length ? 1 : 0) : Number(data.total_pages ?? 0)
@@ -224,10 +234,18 @@ async function loadRows({ resetFilters = false } = {}) {
       totalPages.value = 0
     }
   } catch (error) {
+    if (!isCurrentRequest()) return
     errorMessage.value = unwrapResponseError(error, `Không thể tải dữ liệu ${title.value.toLocaleLowerCase('vi')}.`)
   } finally {
-    loading.value = false
+    if (isCurrentRequest()) loading.value = false
   }
+}
+
+function getRowKey(row) {
+  if (resource.value === 'courses') return `course-${row.maKhoaHoc}`
+  if (resource.value === 'materials') return `material-${row.maTaiLieu}`
+  if (resource.value === 'categories') return `category-${row.maDanhMuc}`
+  return `${resource.value}-${row.maNguoiDung ?? row.maKhoaHoc ?? row.maTaiLieu ?? row.maDanhMuc}`
 }
 
 const filteredRows = computed(() => {
@@ -537,22 +555,45 @@ function handleEscape(event) {
   }
 }
 
+const effectiveTotalItems = computed(() =>
+  isServerPaginated.value ? totalItems.value : filteredRows.value.length,
+)
+const effectiveTotalPages = computed(() =>
+  isServerPaginated.value
+    ? Math.max(1, totalPages.value)
+    : Math.max(1, Math.ceil(filteredRows.value.length / pageSize.value)),
+)
+const displayedRows = computed(() => {
+  if (isServerPaginated.value) return filteredRows.value
+  const start = (currentPage.value - 1) * pageSize.value
+  return filteredRows.value.slice(start, start + pageSize.value)
+})
+
 watch(resource, () => loadRows({ resetFilters: true }))
 watch(currentPage, () => {
   if (isServerPaginated.value) loadRows()
 })
-watch(selectedFilter, () => {
-  if (!isServerPaginated.value) return
+watch(pageSize, () => {
   if (currentPage.value !== 1) currentPage.value = 1
-  else loadRows()
+  else if (isServerPaginated.value) loadRows()
+})
+watch([selectedFilter, visibilityFilter], () => {
+  if (currentPage.value !== 1) currentPage.value = 1
+  else if (isServerPaginated.value) loadRows()
 })
 watch(searchQuery, () => {
-  if (!isServerPaginated.value) return
+  if (!isServerPaginated.value) {
+    currentPage.value = 1
+    return
+  }
   if (searchTimer) clearTimeout(searchTimer)
   searchTimer = setTimeout(() => {
     if (currentPage.value !== 1) currentPage.value = 1
     else loadRows()
   }, 250)
+})
+watch(effectiveTotalPages, (pages) => {
+  if (!isServerPaginated.value && currentPage.value > pages) currentPage.value = pages
 })
 
 onMounted(() => {
@@ -748,8 +789,8 @@ onBeforeUnmount(() => {
 
           <tbody class="divide-y divide-border/60">
             <tr
-              v-for="row in filteredRows"
-              :key="row.maDanhMuc || row.maNguoiDung || row.maKhoaHoc || row.maTaiLieu"
+              v-for="row in displayedRows"
+              :key="getRowKey(row)"
               class="align-middle transition-colors duration-150 hover:bg-background/70"
             >
               <td
@@ -765,9 +806,8 @@ onBeforeUnmount(() => {
                       class="h-11 w-16 rounded-lg"
                     />
                     <div class="min-w-0">
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        <span class="font-mono text-[11px] text-slate-400">#{{ row.maKhoaHoc }}</span>
-                        <span v-if="row.tenDanhMuc" class="rounded bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-teal-dark">
+                      <div v-if="row.tenDanhMuc" class="flex flex-wrap items-center gap-1.5">
+                        <span class="rounded bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-teal-dark">
                           {{ row.tenDanhMuc }}
                         </span>
                       </div>
@@ -786,7 +826,7 @@ onBeforeUnmount(() => {
                       {{ row.soLuongBaiHoc ?? 0 }} bài học
                       <span v-if="row.thoiLuong"> · {{ row.thoiLuong }} phút</span>
                     </p>
-                    <p v-if="row.trinhDo" class="text-[11px] text-slate-400">{{ row.trinhDo }}</p>
+                    <p v-if="row.trinhDo" class="text-[11px] text-slate-400">{{ formatCourseLevel(row.trinhDo) }}</p>
                   </div>
                 </template>
 
@@ -1006,12 +1046,22 @@ onBeforeUnmount(() => {
         </table>
       </div>
 
-      <PaginationControls
-        v-if="isServerPaginated && totalPages > 1"
-        v-model="currentPage"
-        :total-pages="totalPages"
-        :total-items="totalItems"
-      />
+      <div
+        v-if="effectiveTotalItems > 0"
+        class="flex flex-wrap items-center justify-between gap-2 border-t border-border/70 px-4 py-2"
+      >
+        <select v-model.number="pageSize" aria-label="Số dòng mỗi trang" class="ui-input h-8 w-24 text-xs">
+          <option :value="10">10 / trang</option>
+          <option :value="20">20 / trang</option>
+          <option :value="50">50 / trang</option>
+          <option :value="100">100 / trang</option>
+        </select>
+        <PaginationControls
+          v-model="currentPage"
+          :total-pages="effectiveTotalPages"
+          :total-items="effectiveTotalItems"
+        />
+      </div>
     </div>
 
     <!-- Category Editor Modal -->

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
-import { BookOpen, CheckCircle2, Clock3, RefreshCw } from 'lucide-vue-next'
+import { ArrowLeft, BookOpen, CheckCircle2, Clock3, RefreshCw } from 'lucide-vue-next'
 import CourseProgressCard from '@/components/user/CourseProgressCard.vue'
 import UiAlert from '@/components/ui/UiAlert.vue'
 import UiEmptyState from '@/components/ui/UiEmptyState.vue'
@@ -83,6 +83,13 @@ onMounted(load)
     <!-- Page Header -->
     <section class="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
       <div>
+        <RouterLink
+          :to="{ name: 'user-dashboard' }"
+          class="mb-2.5 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#64748B] transition-colors hover:text-[#0D9488] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D9488]/40 rounded-sm"
+        >
+          <ArrowLeft :size="14" aria-hidden="true" />
+          <span>Quay lại </span>
+        </RouterLink>
         <p class="ui-eyebrow">Học tập của tôi</p>
         <h1 class="ui-page-title mt-1.5">Khóa học của tôi & Tiến độ</h1>
         <p class="mt-2 text-sm text-muted">

@@ -6,11 +6,48 @@ const props = defineProps({
   result: { type: Object, default: null },
   loading: { type: Boolean, default: false },
   error: { type: String, default: '' },
-  title: { type: String, default: 'Kiểm tra độ tương đồng nội dung (TF-IDF & Cosine)' },
+  title: { type: String, default: 'Kiểm tra khóa học trùng lặp' },
+  subtitle: {
+    type: String,
+    default: 'Đối chiếu nội dung với các khóa học bạn đã tạo để tránh đăng tải trùng lặp.',
+  },
 })
+
+const LEVEL_LABELS_VI = {
+  BEGINNER: 'Cơ bản',
+  INTERMEDIATE: 'Trung cấp',
+  ADVANCED: 'Nâng cao',
+  ALL_LEVELS: 'Mọi trình độ',
+}
+
+const REVIEW_STATUS_LABELS_VI = {
+  DRAFT: 'Bản nháp',
+  PENDING: 'Chờ duyệt',
+  APPROVED: 'Đã duyệt',
+  REJECTED: 'Bị từ chối',
+  NEEDS_REVISION: 'Cần chỉnh sửa',
+}
+
+function formatLevel(level) {
+  if (!level) return ''
+  return LEVEL_LABELS_VI[String(level).toUpperCase()] || level
+}
+
+function formatReviewStatus(status) {
+  if (!status) return ''
+  return REVIEW_STATUS_LABELS_VI[String(status).toUpperCase()] || status
+}
 
 const levelStyle = computed(() => {
   const lvl = props.result?.warningLevel || 'NONE'
+  if (props.result && props.result.hasComparableCourses === false) {
+    return {
+      border: 'border-border bg-surface',
+      badge: 'bg-subtle text-slate-600 border-border',
+      label: 'Chưa có khóa để đối chiếu',
+      icon: Info,
+    }
+  }
   if (lvl === 'DUPLICATE_REVIEW') {
     return {
       border: 'border-red-300 bg-red-50/70',
@@ -47,12 +84,17 @@ const levelStyle = computed(() => {
 <template>
   <section
     :class="['min-w-0 overflow-hidden rounded-xl border p-4 space-y-3 text-xs transition-colors', levelStyle.border]"
-    aria-label="Cảnh báo khóa học có nội dung tương tự"
+    aria-label="Kiểm tra khóa học trùng lặp"
   >
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="flex items-center gap-2 font-bold text-navy">
-        <Sparkles :size="15" class="text-teal shrink-0" aria-hidden="true" />
-        <span>{{ title }}</span>
+    <div class="flex flex-wrap items-start justify-between gap-2">
+      <div class="space-y-0.5">
+        <div class="flex items-center gap-2 font-bold text-navy">
+          <Sparkles :size="15" class="text-teal shrink-0" aria-hidden="true" />
+          <span>{{ title }}</span>
+        </div>
+        <p v-if="subtitle" class="text-[11px] text-slate-500">
+          {{ subtitle }}
+        </p>
       </div>
       <span
         v-if="loading"
@@ -89,17 +131,17 @@ const levelStyle = computed(() => {
           <div class="flex flex-wrap items-start justify-between gap-2">
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-1.5">
-                <span class="font-bold text-navy break-words">#{{ m.maKhoaHoc }} — {{ m.tieuDe }}</span>
+                <span class="font-bold text-navy break-words">{{ m.tieuDe }}</span>
                 <span v-if="m.isOwnCourse" class="rounded bg-subtle px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
                   Khóa của bạn
                 </span>
-                <span v-else-if="!m.isPublic && m.trangThaiDuyet" class="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                  {{ m.trangThaiDuyet }}
+                <span v-if="m.trangThaiDuyet" class="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                  {{ formatReviewStatus(m.trangThaiDuyet) }}
                 </span>
               </div>
               <p class="mt-0.5 text-[11px] text-slate-500">
                 <span v-if="m.tenDanhMuc">{{ m.tenDanhMuc }}</span>
-                <span v-if="m.trinhDo"> • {{ m.trinhDo }}</span>
+                <span v-if="m.trinhDo"> • {{ formatLevel(m.trinhDo) }}</span>
                 <span> • {{ m.soBaiHoc }} bài học</span>
               </p>
             </div>
@@ -108,8 +150,8 @@ const levelStyle = computed(() => {
                 {{ m.scorePercent }}%
               </span>
               <a
-                v-if="m.publicUrl"
-                :href="m.publicUrl"
+                v-if="m.editUrl || m.publicUrl"
+                :href="m.editUrl || m.publicUrl"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="inline-flex items-center gap-1 text-[11px] font-semibold text-teal hover:underline"
@@ -136,15 +178,8 @@ const levelStyle = computed(() => {
         </article>
       </div>
 
-      <p
-        v-if="result.hiddenSimilarCount > 0"
-        class="rounded-md border border-border bg-canvas px-3 py-2 text-[11px] text-slate-600"
-      >
-        Hệ thống ghi nhận thêm <strong>{{ result.hiddenSimilarCount }}</strong> khóa học chưa công khai của đơn vị khác có nội dung liên quan (chi tiết riêng tư được bảo vệ; Chuyên gia kiểm duyệt sẽ rà soát khi gửi duyệt).
-      </p>
-
       <p class="text-[11px] text-slate-500">
-        Chỉ số tương đồng chỉ mang tính tham khảo học thuật, không phải kết luận đạo văn và không chặn lưu bản nháp.
+        Chỉ số tương đồng dùng để hỗ trợ rà soát trùng lặp trong phạm vi khóa học cùng Nhà phát triển và không chặn lưu bản nháp.
       </p>
     </template>
   </section>

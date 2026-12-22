@@ -150,6 +150,7 @@ def _cleanup_race_fixture(ids: dict) -> None:
         cs.execute(delete(NhatKyKyLuatChuyenGia).where(NhatKyKyLuatChuyenGia.maChuyenGia == ids["exp_id"]))
         cs.execute(delete(ViPhamChuyenGia).where(ViPhamChuyenGia.maChuyenGia == ids["exp_id"]))
         cs.execute(delete(HangDoiPhanCong).where(HangDoiPhanCong.maKhoaHoc == ids["course_id"]))
+        cs.execute(text('DELETE FROM "QuyenHuongHoaHong" WHERE "maKhoaHoc" = :cid'), {"cid": ids["course_id"]})
         cs.execute(delete(DanhGiaChuyenGia).where(DanhGiaChuyenGia.maKhoaHoc == ids["course_id"]))
         cs.execute(delete(PhanCongKiemDuyet).where(PhanCongKiemDuyet.maKhoaHoc == ids["course_id"]))
         cs.execute(delete(KhoaHoc).where(KhoaHoc.maKhoaHoc == ids["course_id"]))

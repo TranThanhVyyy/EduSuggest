@@ -3,7 +3,6 @@ import { computed, onMounted, ref } from 'vue'
 import {
   Activity,
   AlertTriangle,
-  CalendarOff,
   CheckCircle2,
   ChevronRight,
   Clock,
@@ -31,7 +30,7 @@ const workload = ref([])
 
 const ASSIGNMENT_STATUS_LABELS = {
   ASSIGNED: { label: 'Chờ tiếp nhận', bar: 'bg-warning' },
-  ACCEPTED: { label: 'Đã tiếp nhận', bar: 'bg-info' },
+  ACCEPTED: { label: 'Đang kiểm duyệt', bar: 'bg-teal' },
   IN_PROGRESS: { label: 'Đang kiểm duyệt', bar: 'bg-teal' },
   COMPLETED: { label: 'Đã hoàn thành', bar: 'bg-success' },
   DECLINED: { label: 'Chuyên gia từ chối', bar: 'bg-danger' },
@@ -133,15 +132,6 @@ const attentionItems = computed(() => {
       icon: ShieldAlert,
       route: { name: 'admin-accountability' },
       tone: 'warning',
-    },
-    {
-      key: 'availability',
-      label: 'Yêu cầu tạm ngừng',
-      detail: 'Đang chờ quản trị viên phê duyệt',
-      count: Number(overview.value.pendingAvailabilityRequests || 0),
-      icon: CalendarOff,
-      route: { name: 'admin-availability' },
-      tone: 'info',
     },
   ]
 })

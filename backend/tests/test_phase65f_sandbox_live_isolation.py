@@ -30,7 +30,7 @@ def _test_engine():
 
 
 def test_schema_guard_and_assignment_worker_aligned_to_f6a7b8c9d0e1():
-    assert REQUIRED_ALEMBIC_REVISION == "e1f2a3b4c5d6"
+    assert REQUIRED_ALEMBIC_REVISION == "b4c5d6e7f8a9"
     assert REQUIRED_PRODUCTION_ALEMBIC_REVISION == REQUIRED_ALEMBIC_REVISION
     eng = _test_engine()
     try:
@@ -43,7 +43,7 @@ def test_schema_guard_and_assignment_worker_aligned_to_f6a7b8c9d0e1():
             tbl_count = c.execute(
                 text("SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")
             ).scalar_one()
-            assert tbl_count == 46
+            assert tbl_count == 50
     finally:
         eng.dispose()
 

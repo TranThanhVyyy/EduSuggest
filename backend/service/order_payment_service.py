@@ -1484,13 +1484,31 @@ def process_vnpay_ipn(
     return VNPayIpnResponse(RspCode="00", Message="Confirm Success")
 
 
+def _is_sandbox_return_settlement_allowed() -> bool:
+    """Strictly opt-in SANDBOX-only switch to settle HMAC-verified Return URL callbacks on localhost.
+
+    ALWAYS returns False when PAYMENT_MODE != 'SANDBOX' or ALLOW_SANDBOX_RETURN_SETTLEMENT is not truthy.
+    """
+    import os
+
+    settings = get_settings()
+    if (settings.payment_mode or "").upper() != "SANDBOX":
+        return False
+    if not bool(settings.vnpay_sandbox_enabled):
+        return False
+    flag = (os.environ.get("ALLOW_SANDBOX_RETURN_SETTLEMENT") or "").strip().lower()
+    return flag in {"1", "true", "yes"}
+
+
 def verify_vnpay_return_readonly(
     db: Session,
     user: NguoiDung,
     query_params: dict[str, str],
 ) -> VNPayReturnVerifyResponse:
-    """Read-only Return URL verification for Frontend UX.
-    STRICTLY NEVER modifies DonHang, ThanhToan, or DangKyKhoaHoc!
+    """Return URL verification for Frontend UX.
+    By default strictly read-only. ONLY when ALLOW_SANDBOX_RETURN_SETTLEMENT=True AND PAYMENT_MODE=SANDBOX,
+    settles a valid HMAC-SHA512 signed VNPAY_SANDBOX success callback via _apply_verified_callback
+    (to handle localhost thesis demos where VNPay IPN cannot reach 127.0.0.1 and Sandbox QueryDR returns 99).
     """
     _assert_active_learner(user)
     _assert_vnpay_sandbox_allowed(db)
@@ -1499,6 +1517,7 @@ def verify_vnpay_return_readonly(
         query_params.get("vnp_command")
         or (query_params.get("vnp_txn_ref") and not query_params.get("vnp_TxnRef"))
     )
+    verified = None
     try:
         if is_token_return:
             token_cb = verify_vnpay_token_callback(query_params)
@@ -1533,6 +1552,22 @@ def verify_vnpay_return_readonly(
         )
 
     order = commerce_repository.get_order_by_id(db, int(payment.maDonHang), for_update=False)
+    settled_via_sandbox_return = False
+    if (
+        verified is not None
+        and verified.signature_valid
+        and verified.outcome == "PAID"
+        and _is_sandbox_return_settlement_allowed()
+        and order is not None
+        and order.moiTruongThanhToan == "SANDBOX"
+        and (payment.congThanhToan or "").upper() == "VNPAY_SANDBOX"
+        and order.trangThai in {"PENDING", "FAILED"}
+    ):
+        _apply_verified_callback(db, verified, expected_gateway="VNPAY_SANDBOX")
+        db.expire_all()
+        order = commerce_repository.get_order_by_id(db, int(payment.maDonHang), for_update=False)
+        settled_via_sandbox_return = True
+
     return VNPayReturnVerifyResponse(
         signatureValid=True,
         maDonHang=payment.maDonHang,
@@ -1540,9 +1575,142 @@ def verify_vnpay_return_readonly(
         vnpResponseCode=verified_resp_code,
         trangThaiDonHangHienTai=order.trangThai if order else None,
         thongDiep=(
-            "Đã xác minh chữ ký URL trả về. Trạng thái chính thức luôn được lấy từ hệ thống."
+            "Đã xác minh chữ ký VNPAY Sandbox và hoàn tất đơn hàng."
+            if settled_via_sandbox_return
+            else "Đã xác minh chữ ký URL trả về. Trạng thái chính thức luôn được lấy từ hệ thống."
         ),
     )
+
+
+_QUERYDR_COOLDOWN_SECONDS = 5
+_querydr_last_called_at: dict[int, float] = {}
+
+
+def sync_vnpay_order_via_querydr(
+    db: Session,
+    user: NguoiDung,
+    order_id: int,
+    *,
+    client_ip: str = "127.0.0.1",
+) -> OrderResponse:
+    """Authoritatively verify a PENDING VNPAY_SANDBOX order via server-to-server QueryDR.
+
+    Security & financial invariants (VNPay v2.1.0):
+    - NEVER trusts browser Return URL query parameters to mark PAID.
+    - Rate-limited per order_id (cooldown) to prevent unbounded outbound QueryDR calls.
+    - Distinguishes vnp_ResponseCode (API result: '00' ok, '91' not found, '99' unknown)
+      from vnp_TransactionStatus ('00' captured, '01' incomplete, '02/04/07/09' failed/reversed).
+    - NEVER marks FAILED or EXPIRED on indeterminate responses (e.g. '99' or network error).
+    - Expired orders that QueryDR proves PAID ('00'/'00') still flow through _apply_verified_callback
+      so late captured funds are recorded into reconciliation (NEVER silently dropped).
+    """
+    import time
+
+    from service.payment_providers import _format_vnpay_datetime, execute_vnpay_querydr
+
+    _assert_active_learner(user)
+    order = _get_owned_order_or_raise(db, user, order_id, for_update=False)
+    if order.trangThai == "PAID":
+        return _to_order_response(order)
+
+    payments = sorted(
+        list(order.thanhToans or []),
+        key=lambda p: int(p.maThanhToan),
+        reverse=True,
+    )
+    vnpay_payment = next(
+        (p for p in payments if (p.congThanhToan or "").upper() == "VNPAY_SANDBOX"),
+        None,
+    )
+    if vnpay_payment is None:
+        return get_my_order_detail(db, user, order_id)
+
+    _assert_vnpay_sandbox_allowed(db)
+
+    # Anti-spam cooldown per order_id (skip cooldown when order already terminal)
+    now_mono = time.monotonic()
+    last_call = _querydr_last_called_at.get(int(order_id))
+    if last_call is not None and (now_mono - last_call) < _QUERYDR_COOLDOWN_SECONDS:
+        return get_my_order_detail(db, user, order_id)
+    _querydr_last_called_at[int(order_id)] = now_mono
+
+    # Snapshot needed fields BEFORE network I/O (zero DB locks held during HTTPS call)
+    txn_ref = str(vnpay_payment.maGiaoDichNoiBo)
+    expected_amount = Decimal(vnpay_payment.soTien)
+    created_at_utc = vnpay_payment.ngayTao or order.ngayTao or _utc_now()
+    txn_date_vnp = _format_vnpay_datetime(created_at_utc)
+    txn_no = vnpay_payment.maGiaoDichCong
+
+    try:
+        qdr = execute_vnpay_querydr(
+            txn_ref=txn_ref,
+            transaction_date_vnp=txn_date_vnp,
+            order_info=f"Kiem tra giao dich don hang {order.maSoDonHang}",
+            client_ip=client_ip,
+            transaction_no=txn_no,
+        )
+    except PaymentProviderError:
+        # Indeterminate network/gateway error: fail closed, do NOT blindly expire or fail!
+        return _to_order_response(order)
+
+    sig_valid = bool(qdr.get("signature_valid"))
+    resp_code = str(qdr.get("response_code") or "")
+    txn_status = str(qdr.get("transaction_status") or "")
+    qdr_amount = qdr.get("amount_vnd")
+    gateway_txn_id = qdr.get("gateway_txn_id")
+    safe_payload = dict(qdr.get("safe_payload") or {})
+    safe_payload["source"] = "QUERYDR_SYNC"
+
+    if sig_valid and resp_code == "00":
+        if txn_status == "00":
+            # Even if order is past TTL, _apply_verified_callback records late reconciliation (never drops captured funds)
+            verified = CallbackVerificationResult(
+                gateway="VNPAY_SANDBOX",
+                is_simulated=False,
+                internal_txn_ref=txn_ref,
+                gateway_txn_id=str(gateway_txn_id) if gateway_txn_id else None,
+                order_id=int(order.maDonHang),
+                amount=qdr_amount if isinstance(qdr_amount, Decimal) else expected_amount,
+                currency="VND",
+                outcome="PAID",
+                response_code="00",
+                signature_valid=True,
+                safe_payload=safe_payload,
+            )
+            _apply_verified_callback(db, verified, expected_gateway="VNPAY_SANDBOX")
+            return get_my_order_detail(db, user, order_id)
+        if txn_status in {"02", "04", "07", "09"}:
+            verified = CallbackVerificationResult(
+                gateway="VNPAY_SANDBOX",
+                is_simulated=False,
+                internal_txn_ref=txn_ref,
+                gateway_txn_id=str(gateway_txn_id) if gateway_txn_id else None,
+                order_id=int(order.maDonHang),
+                amount=qdr_amount if isinstance(qdr_amount, Decimal) else expected_amount,
+                currency="VND",
+                outcome="FAILED",
+                response_code=txn_status,
+                signature_valid=True,
+                safe_payload=safe_payload,
+            )
+            _apply_verified_callback(db, verified, expected_gateway="VNPAY_SANDBOX")
+            return get_my_order_detail(db, user, order_id)
+        if txn_status == "01":
+            # Confirmed incomplete at gateway -> expire ONLY if past TTL
+            locked_order = _get_owned_order_or_raise(db, user, order_id, for_update=True)
+            if _expire_order_if_past_ttl(locked_order, _utc_now()):
+                db.commit()
+            return get_my_order_detail(db, user, order_id)
+
+    # ResponseCode '91' (transaction not found at VNPay) -> safe to expire ONLY if past TTL
+    if resp_code == "91":
+        locked_order = _get_owned_order_or_raise(db, user, order_id, for_update=True)
+        if _expire_order_if_past_ttl(locked_order, _utc_now()):
+            db.commit()
+        return _to_order_response(locked_order)
+
+    # For indeterminate ResponseCode (e.g. '99', '94', '97') or invalid signature: fail closed, keep current state
+    return _to_order_response(order)
 
 
 # ---------------------------------------------------------------------------

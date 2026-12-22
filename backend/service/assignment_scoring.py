@@ -16,7 +16,7 @@ from schemas.assignment import (
     ScoreBreakdown,
 )
 
-SCORING_VERSION = "3.2.0"
+SCORING_VERSION = "4.0.0-priority-rr"
 
 # Fairness horizon (168 hours = 7 days) is an independent algorithm constant,
 # intentionally decoupled from CauHinhPhanCong.khoangThongKeGio (accountability window).
@@ -120,9 +120,9 @@ def compute_candidate_score(
         "chuyên môn chính" if candidate.matchType == "PRIMARY" else "chuyên môn phụ"
     )
     explanation = (
-        f"Chuyên gia phù hợp {match_label} ({candidate.matchedSpecialtyName}) "
-        f"với danh mục nội dung, đang xử lý {active}/{candidate.maxAssignments} nhiệm vụ, "
-        f"có {normalized_years} năm kinh nghiệm và nhận tổng điểm {total_score:.2f}/100."
+        f"Khớp {match_label} ({candidate.matchedSpecialtyName}) "
+        f"· Đang xử lý {active}/{candidate.maxAssignments} nhiệm vụ "
+        f"· Ưu tiên cân tải & xoay vòng."
     )
 
     return ScoreBreakdown(
@@ -155,23 +155,19 @@ def ranking_sort_key(
     candidate: CandidateInput,
     breakdown: ScoreBreakdown,
     *,
-    absolute_primary_priority: bool,
+    absolute_primary_priority: bool = True,
 ) -> tuple:
-    """Deterministic multi-criteria ranking & tie-breaker key.
+    """Deterministic Priority Tiering + Least-Loaded Round-Robin sort key.
 
     Order:
-      0. (Optional, if absolute_primary_priority=True) PRIMARY before SECONDARY.
-      1. Higher TotalScore first.
-      2. Lower ActiveAssignments first.
-      3. Never-assigned first; otherwise older lastAssignedAt first.
-      4. Higher SpecialtyScore first.
+      1. Specialty tier: PRIMARY before SECONDARY.
+      2. Least-loaded: lower ActiveAssignments first (balances load evenly).
+      3. Round-Robin fairness: never-assigned first, else oldest lastAssignedAt first.
+      4. Higher experience years first.
       5. Lower maChuyenGia ascending (final deterministic tie-breaker).
     """
-    primary_group = (
-        (0 if breakdown.matchType == "PRIMARY" else 1)
-        if absolute_primary_priority
-        else 0
-    )
+    _ = absolute_primary_priority  # Priority tiering always prefers PRIMARY over SECONDARY
+    primary_group = 0 if breakdown.matchType == "PRIMARY" else 1
     if breakdown.lastAssignedAt is None:
         fairness_tie = (0, datetime.min)
     else:
@@ -179,10 +175,9 @@ def ranking_sort_key(
 
     return (
         primary_group,
-        -breakdown.totalScore,
         breakdown.activeAssignments,
         fairness_tie,
-        -breakdown.specialtyScore,
+        -breakdown.yearsExperience,
         candidate.maChuyenGia,
     )
 
